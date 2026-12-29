@@ -1,0 +1,60 @@
+plugins {
+    id 'com.android.application'
+}
+
+def webAssetsDir = layout.buildDirectory.dir('generated/webappAssets').get().asFile
+
+android {
+    namespace 'com.latioght.photoselector'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.latioght.photoselector'
+        minSdk 24
+        targetSdk 34
+        versionCode 5
+        versionName '5.0'
+    }
+
+    buildTypes {
+        debug {
+            // GitHub Actions 산출물: debug 서명 APK → 갤럭시에 바로 설치 가능
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            // 저장소 루트의 웹 앱(빌드 시 복사된 사본) + 브리지 셰임(src/main/assets)
+            assets.srcDirs += [webAssetsDir, file('src/main/assets')]
+        }
+    }
+}
+
+// 빌드 시 저장소 루트의 포토 셀렉터 웹 앱 파일을 assets 로 복사
+// → APK 안에 앱 전체가 들어가 오프라인에서도 즉시 실행
+tasks.register('copyWebApp', Copy) {
+    from(rootProject.projectDir.parentFile) {
+        include 'index.html', 'manifest.json', 'sw.js'
+        include '*.js', '*.css'
+        include 'icons/**'
+        exclude 'android/**', '.github/**', 'build/**'
+    }
+    into webAssetsDir
+}
+
+tasks.named('preBuild').configure {
+    dependsOn 'copyWebApp'
+}
+
+dependencies {
+    // 외부 라이브러리 없이 순수 Android SDK WebView 만 사용 (빌드 가볍고 빠름)
+}
