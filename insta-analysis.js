@@ -84,6 +84,11 @@
   /* helpers on seed                                                   */
   /* ---------------------------------------------------------------- */
 
+  var PRO_BAND_COLORS = ['#5F6672', '#6B7280', '#7A8391', '#7286A3', '#6489B5', '#598FC7', '#4E97DB', '#4EA1FF', '#5CB0FF', '#72BCFF', '#8BC9FF', '#B4DCFF'];
+  function themeBands() {
+    var bs = bands(); if (!bs) return;
+    for (var i = 0; i < bs.length; i++) bs[i].c = PRO_BAND_COLORS[Math.min(i, PRO_BAND_COLORS.length - 1)];
+  }
   function bands() { return st.seed.meta.bands; }
   function bandIdxOf(score) {
     var bs = bands();
@@ -140,7 +145,7 @@
     function yOf(v) { return padY + (200 - v) / 300 * (cssH - padY * 2); }
     function xOf(i) { return padX + (N === 1 ? 0 : i / (N - 1)) * (cssW - padX * 2); }
     // 50점 기준선
-    ctx.strokeStyle = 'rgba(139,195,74,0.35)'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(78,161,255,0.35)'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, yOf(50)); ctx.lineTo(cssW, yOf(50)); ctx.stroke(); ctx.setLineDash([]);
     // 구간선
     var seg = [];
@@ -148,9 +153,9 @@
       if (seg.length < 2) { seg = []; return; }
       ctx.beginPath();
       seg.forEach(function (p, i) { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
-      ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+      ctx.strokeStyle = '#4EA1FF'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
       var g = ctx.createLinearGradient(0, 0, 0, cssH);
-      g.addColorStop(0, 'rgba(125,211,252,0.28)'); g.addColorStop(1, 'rgba(125,211,252,0)');
+      g.addColorStop(0, 'rgba(78,161,255,0.28)'); g.addColorStop(1, 'rgba(78,161,255,0)');
       ctx.lineTo(seg[seg.length - 1].x, cssH); ctx.lineTo(seg[0].x, cssH); ctx.closePath();
       ctx.fillStyle = g; ctx.fill();
       seg = [];
@@ -165,7 +170,7 @@
     if (last) {
       ctx.beginPath(); ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
       ctx.fillStyle = bandColor(last.m.mean); ctx.fill();
-      ctx.strokeStyle = '#0E0F12'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.strokeStyle = '#0F1012'; ctx.lineWidth = 1.5; ctx.stroke();
     }
     cv.dataset.drawn = '1';
   }
@@ -200,7 +205,7 @@
       '<span class="is-cnt"><b>' + s.photos.length + '</b> 사진 슬라이드</span>' +
       '<span class="is-cnt">동영상 ' + s.total.video_slides + '개 제외</span>' +
       '<span class="is-cnt">2023.06 ~ 2026.11</span>' +
-      (st.source === 'cloud' ? '<span class="is-cnt is-cnt-sync">☁️ 서버 DB 로드</span>' : '<span class="is-cnt is-cnt-sync">내장 시드</span>') +
+      (st.source === 'cloud' ? '<span class="is-cnt is-cnt-sync"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg> 서버 DB 로드</span>' : '<span class="is-cnt is-cnt-sync">내장 시드</span>') +
       '</div>';
     h += '<div class="ia-anchors mono">' +
       '<span class="ia-anchor" style="color:' + anchorColor(11) + '">200 전문가·프로</span>' +
@@ -256,9 +261,9 @@
 
     // 기준선: 200 · 140 · 50
     [
-      { v: 200, t: '200 전문가', c: '#ff6b6b' },
-      { v: 140, t: '140 하이 아마추어', c: '#f2a14a' },
-      { v: 50, t: '50 잘 찍는다', c: '#8bc34a' }
+      { v: 200, t: '200 전문가', c: anchorColor(11) },
+      { v: 140, t: '140 하이 아마추어', c: anchorColor(9) },
+      { v: 50, t: '50 잘 찍는다', c: anchorColor(6) }
     ].forEach(function (g) {
       var gy = Math.round(yOf(g.v)) + 0.5;
       ctx.setLineDash(g.v === 200 ? [] : [5, 4]);
@@ -293,7 +298,7 @@
     ms.forEach(function (m, i) {
       if (!m.n) return;
       var h = (m.n / maxN) * ph * 0.30;
-      ctx.fillStyle = 'rgba(127,179,213,0.20)';
+      ctx.fillStyle = 'rgba(78,161,255,0.20)';
       ctx.fillRect(xOf(i) - bw / 2, padT + ph - h, bw, h);
     });
     // 선: 빈 달은 끊김
@@ -302,9 +307,9 @@
       if (seg.length >= 2) {
         ctx.beginPath();
         seg.forEach(function (p, i) { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
-        ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 2.2; ctx.lineJoin = 'round'; ctx.stroke();
+        ctx.strokeStyle = '#4EA1FF'; ctx.lineWidth = 2.2; ctx.lineJoin = 'round'; ctx.stroke();
         ctx.lineTo(seg[seg.length - 1].x, padT + ph); ctx.lineTo(seg[0].x, padT + ph); ctx.closePath();
-        ctx.fillStyle = 'rgba(125,211,252,0.10)'; ctx.fill();
+        ctx.fillStyle = 'rgba(78,161,255,0.10)'; ctx.fill();
       }
       seg = [];
     }
@@ -331,7 +336,7 @@
         var lx = Math.max(padL + tw / 2 + 1, Math.min(padL + pw - tw / 2 - 1, p.x));
         ctx.fillStyle = 'rgba(7,8,11,0.78)';
         ctx.fillRect(lx - tw / 2 - 2, p.y - 17, tw + 4, 11);
-        ctx.fillStyle = p === maxPt ? '#f7c948' : 'rgba(235,240,248,0.95)';
+        ctx.fillStyle = p === maxPt ? '#9ED8FF' : 'rgba(235,240,248,0.95)';
         ctx.fillText(lab, lx, p.y - 7);
       }
     });
@@ -347,7 +352,7 @@
       ctx.fillText(lab, lx, padT + ph + 8);
     });
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(127,179,213,0.75)';
+    ctx.fillStyle = 'rgba(78,161,255,0.75)';
     ctx.font = '8.5px ui-monospace, monospace';
     ctx.fillText('막대 = 그 달 사진 장수(최대 ' + maxN + '장)', padL + 2, padT + ph + 21);
   }
@@ -514,7 +519,7 @@
         '<p class="ia-top-note">' + esc(w.note) + '</p>' +
         '<p class="ia-top-meta mono">#' + w.i + ' · ' + esc(w.c) + ' s' + w.s + ' · 25점 간격 ' + bandRange(bands()[bandIdxOf(w.sc)]) + '점</p>' +
         '</div>' +
-        '<a class="ia-top-link" href="https://www.instagram.com/p/' + esc(w.c) + '/" target="_blank" rel="noopener" aria-label="인스타 게시물 열기">↗</a>' +
+        '<a class="ia-ext-link" href="https://www.instagram.com/p/' + esc(w.c) + '/" rel="noopener noreferrer" aria-label="인스타 게시물 열기 · ' + esc(w.c) + ' s' + w.s + '"><svg class="ic" aria-hidden="true"><use href="#glyph-arrow-up-right"></use></svg></a>' +
         '</article>';
     });
     box.innerHTML = h;
@@ -597,11 +602,13 @@
       '<div class="ia-row-score mono" style="color:' + b.c + '"><span class="ia-row-num">' + fmt1(p.sc) + '</span><span class="ia-row-band" style="color:' + b.c + '">' + esc(b.n) + '</span></div>' +
       '<div class="ia-row-main">' +
       '<p class="ia-row-top"><span class="ia-row-no mono">#' + p.i + '</span><span class="ia-row-date mono">' + p.d + '</span>' +
-      '<a class="ia-row-code mono" href="https://www.instagram.com/p/' + esc(p.c) + '/" target="_blank" rel="noopener">' + esc(p.c) + ' s' + p.s + ' ↗</a></p>' +
+      '<span class="ia-row-code mono">' + esc(p.c) + ' s' + p.s + '</span></p>' +
       (p.cap ? '<p class="ia-row-cap">' + esc(p.cap) + '</p>' : '') +
       '<p class="ia-row-meta mono">' + p.w + '×' + p.h + (ratio ? ' · ' + ratio : '') + '</p>' +
       (p.tp ? '<p class="ia-row-tip"><b>보완</b> ' + esc(p.tp) + '</p>' : '') +
-      '</div></div>';
+      '</div>' +
+      '<a class="ia-ext-link" href="https://www.instagram.com/p/' + esc(p.c) + '/" rel="noopener noreferrer" aria-label="인스타 게시물 열기 · ' + esc(p.c) + ' s' + p.s + '"><svg class="ic" aria-hidden="true"><use href="#glyph-arrow-up-right"></use></svg></a>' +
+      '</div>';
   }
 
   function renderList(which) {
@@ -699,6 +706,7 @@
       st.dom.viewInsta = $('viewInsta'); st.dom.viewRecords = $('viewRecords');
       st.seed = loadSeed();
       if (!st.seed) { if (root.console) console.warn('PSInstaSeed missing'); return; }
+      themeBands();
       bind();
       renderHome();
       renderHero();

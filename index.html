@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0e1014">
+<meta name="theme-color" content="#0F1012">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -21,11 +21,16 @@
 
   <header class="topbar v4-top">
     <div class="brand">
-      <div class="brand-row">
-        <h1>포토 셀렉터 <span class="ver">v6</span></h1>
-        <span id="syncChip" class="sync-chip mono" role="status" aria-live="polite">☁️ 서버 저장됨</span>
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="8" fill="#16171A" stroke="#2A2D34"/><circle cx="16" cy="16" r="8.4" fill="none" stroke="#4EA1FF" stroke-width="1.6"/><path d="M16 7.6v5.2M23.3 11.8l-4.5 2.6M23.3 20.2l-4.5-2.6M16 24.4v-5.2M8.7 20.2l4.5-2.6M8.7 11.8l4.5 2.6" fill="none" stroke="#F2F4F7" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </span>
+      <div class="brand-text">
+        <div class="brand-row">
+          <h1>포토 셀렉터 <span class="ver">v7</span></h1>
+          <span id="syncChip" class="sync-chip mono" role="status" aria-live="polite"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg><span class="sync-txt">서버 저장됨</span></span>
+        </div>
+        <p class="sub" id="headSummary">셀렉 · EXIF · 구도30 · 캐논피킹 · 스튜디오 · 인스타 @latioght 723장 분석</p>
       </div>
-      <p class="sub" id="headSummary">셀렉 · EXIF · 구도30 · 캐논피킹 · 스튜디오 · 인스타 @latioght 723장 분석</p>
     </div>
     <button id="addBtn" class="btn btn-primary btn-add" type="button">
       <svg class="glyph" aria-hidden="true"><use href="#glyph-plus"></use></svg><span>사진 추가</span>
@@ -33,11 +38,38 @@
   </header>
 
   <nav class="tabbar" role="tablist" aria-label="화면">
-    <button id="tabAnalyze" class="tab is-on" type="button" role="tab" aria-selected="true">셀렉 <span id="selTabCount" class="tab-count">0</span></button>
-    <button id="tabStudio" class="tab" type="button" role="tab" aria-selected="false">스튜디오</button>
-    <button id="tabInsta" class="tab" type="button" role="tab" aria-selected="false">인스타 <span id="instaTabCount" class="tab-count">0</span></button>
-    <button id="tabRecords" class="tab" type="button" role="tab" aria-selected="false">기록 <span id="recCount" class="tab-count">0</span></button>
+    <button id="tabAnalyze" class="tab is-on" type="button" role="tab" aria-selected="true"><svg class="glyph tab-ic" aria-hidden="true"><use href="#glyph-grid"></use></svg><span>셀렉</span> <span id="selTabCount" class="tab-count">0</span></button>
+    <button id="tabStudio" class="tab" type="button" role="tab" aria-selected="false"><svg class="glyph tab-ic" aria-hidden="true"><use href="#glyph-aperture"></use></svg><span>스튜디오</span></button>
+    <button id="tabInsta" class="tab" type="button" role="tab" aria-selected="false"><svg class="glyph tab-ic" aria-hidden="true"><use href="#glyph-chart"></use></svg><span>인스타</span> <span id="instaTabCount" class="tab-count">0</span></button>
+    <button id="tabRecords" class="tab" type="button" role="tab" aria-selected="false"><svg class="glyph tab-ic" aria-hidden="true"><use href="#glyph-list"></use></svg><span>기록</span> <span id="recCount" class="tab-count">0</span></button>
   </nav>
+
+  <!-- ===== 데스크톱(≥900px) 3단 레이아웃: 좌측 앨범·필터 패널 ===== -->
+  <aside id="leftPanel" class="side-panel left-panel" aria-label="앨범과 필터">
+    <div class="lp-brand">
+      <p class="lp-kicker mono">LIBRARY</p>
+      <p class="lp-title">앨범 · 필터</p>
+    </div>
+    <section class="lp-sec">
+      <div class="lp-sec-head"><h2 class="lp-h">앨범</h2><span id="lpAlbumCount" class="mono lp-cnt"></span></div>
+      <div id="albumList" class="album-list"></div>
+    </section>
+    <section class="lp-sec">
+      <div class="lp-sec-head"><h2 class="lp-h">필터</h2></div>
+      <p id="lpFilterNote" class="lp-note">아직 불러온 사진이 없어요.</p>
+      <button id="lpFilterBtn" class="btn btn-sm btn-block" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-sliders"></use></svg><span>필터 · 정렬 열기</span></button>
+    </section>
+    <section class="lp-sec">
+      <div class="lp-sec-head"><h2 class="lp-h">인스타 분석</h2></div>
+      <button id="lpInstaBtn" class="btn btn-sm btn-block" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-chart"></use></svg><span>@latioght 723장 보기</span></button>
+    </section>
+  </aside>
+
+  <!-- ===== 데스크톱(≥900px) 3단 레이아웃: 우측 인스펙터 ===== -->
+  <aside id="rightPanel" class="side-panel right-panel" aria-label="인스펙터">
+    <div class="rp-head"><h2 class="lp-h">인스펙터</h2><span id="rpBadge" class="mono lp-cnt">—</span></div>
+    <div id="inspector" class="inspector"></div>
+  </aside>
 
   <!-- ============ 셀렉 화면 ============ -->
   <main id="viewAnalyze">
@@ -45,7 +77,7 @@
     <section id="homeInstaCard" class="home-insta" aria-label="인스타 @latioght 실력 요약">
       <div class="hi-top">
         <div class="hi-title"><span class="hi-count mono" id="hiCount">723장 · 게시물 194개</span></div>
-        <button id="hiGo" class="hi-go" type="button">그래프·기록 보기 →</button>
+        <button id="hiGo" class="hi-go" type="button">그래프·기록 보기 <svg class="glyph" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg></button>
       </div>
       <div class="hi-main">
         <div class="hi-score">
@@ -63,7 +95,7 @@
       <div id="dropzone" class="dropzone hero-cta" tabindex="0" role="button" aria-label="갤러리에서 사진 고르기">
         <span class="hero-ico"><svg class="glyph" aria-hidden="true"><use href="#glyph-gallery"></use></svg></span>
         <p class="dz-title">갤러리에서 사진 가져오기</p>
-        <p class="dz-sub">한 번에 <b>최대 1,000장</b>까지 · 앨범 통째로도 OK<br>사진은 기기 밖으로 나가지 않고 <b>기기·서버 DB에 저장</b>돼요</p>
+        <p class="dz-sub">한 번에 <b>최대 2,000장</b>까지 · 앨범 통째로도 OK<br>사진은 기기 밖으로 나가지 않고 <b>기기·서버 DB에 저장</b>돼요</p>
       </div>
       <div class="import-grid two">
         <button id="folderBtn" class="import-btn" type="button">
@@ -109,6 +141,14 @@
         <p id="progressSpeed" class="progress-speed mono"></p>
         <p id="progressCurrent" class="progress-current mono"></p>
       </div>
+
+      <section id="albumBarWrap" class="album-bar-wrap" hidden aria-label="앨범별 보기">
+        <div class="album-bar-head">
+          <h3 class="ab-title"><svg class="ic" aria-hidden="true"><use href="#glyph-album"></use></svg>앨범별 보기</h3>
+          <span id="albumBarCount" class="mono ab-count"></span>
+        </div>
+        <div id="albumBar" class="album-bar"></div>
+      </section>
 
       <div class="toolbar">
         <div id="segBar" class="seg" role="tablist" aria-label="보기">
@@ -516,7 +556,7 @@
     <div id="recEmpty" class="rec-empty">기록이 여기에 쌓여요. 사진을 고르면 점수·썸네일·메모가 기기(IndexedDB)에 저장되고, 점수·메모·픽·태그는 서버 DB에도 자동 저장돼 다른 기기에서도 보여요.</div>
 
     <div id="cloudRecWrap" class="cloud-rec" hidden>
-      <h3 class="cloud-rec-h">☁️ 서버 DB에 저장된 내 기록 <span id="cloudRecCount" class="mono"></span></h3>
+      <h3 class="cloud-rec-h"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg> 서버 DB에 저장된 내 기록 <span id="cloudRecCount" class="mono"></span></h3>
       <p class="cloud-rec-sub">이 기기의 IndexedDB에 없는, 다른 기기에서 평가한 사진 기록이에요.</p>
       <div id="cloudRecList" class="rec-list"></div>
     </div>
@@ -536,7 +576,7 @@
       <div class="add-cards">
         <button id="addPickBtn" type="button" class="add-card is-primary">
           <span class="ac-ico"><svg class="glyph" aria-hidden="true"><use href="#glyph-gallery"></use></svg></span>
-          <span class="ac-body"><b>사진 고르기</b><small>여러 장 골라 한 번에 불러오기 (최대 1,000장)</small></span>
+          <span class="ac-body"><b>사진 고르기</b><small>여러 장 골라 한 번에 불러오기 (최대 2,000장)</small></span>
           <svg class="glyph ac-chev" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg>
         </button>
         <button id="addFolderBtn" type="button" class="add-card">
@@ -711,7 +751,7 @@
           <svg class="glyph chev" aria-hidden="true"><use href="#glyph-chevron-down"></use></svg>
         </summary>
         <div id="dExifTable" class="exif-table"></div>
-        <button id="dExifFrameBtn" class="btn btn-sm exif-frame-btn" type="button">EXIF 프레임 만들기 →</button>
+        <button id="dExifFrameBtn" class="btn btn-sm exif-frame-btn" type="button">EXIF 프레임 만들기 <svg class="glyph" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg></button>
       </details>
 
       <section class="score-head">
@@ -816,8 +856,8 @@
         <svg class="glyph" aria-hidden="true"><use href="#glyph-x"></use></svg><span id="dExclLbl">제외</span>
       </button>
       <span class="spacer"></span>
-      <button id="dPrev" class="btn btn-sm btn-nav" aria-label="이전 사진">◀ 이전</button>
-      <button id="dNext" class="btn btn-sm btn-nav" aria-label="다음 사진">다음 ▶</button>
+      <button id="dPrev" class="btn btn-sm btn-nav" aria-label="이전 사진"><svg class="glyph" aria-hidden="true"><use href="#glyph-chevron-left"></use></svg><span>이전</span></button>
+      <button id="dNext" class="btn btn-sm btn-nav" aria-label="다음 사진"><span>다음</span><svg class="glyph" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg></button>
     </footer>
   </section>
 </div>
@@ -847,41 +887,73 @@
 <!-- SVG symbols -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
+    <!-- v7 프로 아이콘: 모두 1.5px 선폭 모노크롬 라인 SVG -->
     <symbol id="glyph-chevron-down" viewBox="0 0 24 24">
-      <path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
     <symbol id="glyph-chevron-right" viewBox="0 0 24 24">
-      <path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
     <symbol id="glyph-chevron-left" viewBox="0 0 24 24">
-      <path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
     <symbol id="glyph-x" viewBox="0 0 24 24">
-      <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
     </symbol>
     <symbol id="glyph-star" viewBox="0 0 24 24">
-      <path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M12 4.4l2.4 4.8 5.3.8-3.8 3.7.9 5.3-4.8-2.5-4.8 2.5.9-5.3L4.3 10l5.3-.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
     </symbol>
     <symbol id="glyph-gallery" viewBox="0 0 24 24">
-      <rect x="3.5" y="5" width="17" height="14" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/>
-      <circle cx="8.5" cy="9.6" r="1.7" fill="currentColor"/>
-      <path d="M4.5 16.5l4.6-4 3.3 2.8 2.6-2.2 4.5 3.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="3.5" y="5" width="17" height="14" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <circle cx="8.6" cy="9.7" r="1.5" fill="currentColor"/>
+      <path d="M4.6 16.4l4.5-3.9 3.2 2.7 2.5-2.1 4.4 3.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
     <symbol id="glyph-folder" viewBox="0 0 24 24">
-      <path d="M3.5 7.2c0-1 .8-1.8 1.8-1.8h4.1l2 2.2h7.3c1 0 1.8.8 1.8 1.8v7.4c0 1-.8 1.8-1.8 1.8H5.3c-1 0-1.8-.8-1.8-1.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M3.5 7.2c0-1 .8-1.8 1.8-1.8h4.1l2 2.2h7.3c1 0 1.8.8 1.8 1.8v7.4c0 1-.8 1.8-1.8 1.8H5.3c-1 0-1.8-.8-1.8-1.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
     </symbol>
     <symbol id="glyph-zip" viewBox="0 0 24 24">
-      <path d="M6 3.8h8.2l4.3 4.3v11.1c0 .9-.7 1.6-1.6 1.6H6c-.9 0-1.6-.7-1.6-1.6V5.4c0-.9.7-1.6 1.6-1.6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-      <path d="M14 3.8v4.5h4.5M9.5 7h1.6M9.5 9.4h1.6M9.5 11.8h1.6M10.3 14.2v2.4h2.2v-2.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M6 3.8h8.2l4.3 4.3v11.1c0 .9-.7 1.6-1.6 1.6H6c-.9 0-1.6-.7-1.6-1.6V5.4c0-.9.7-1.6 1.6-1.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M14 3.8v4.5h4.5M9.6 7h1.4M9.6 9.3h1.4M9.6 11.6h1.4M10.4 14.1v2.5h2.1v-2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
     <symbol id="glyph-plus" viewBox="0 0 24 24">
-      <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
     </symbol>
     <symbol id="glyph-sliders" viewBox="0 0 24 24">
-      <path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h.01" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
-      <circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
-      <circle cx="10" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
-      <circle cx="18" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+      <path d="M4 7h9M18 7h2M4 12h4M11 12h9M4 17h11M20 17h.01" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      <circle cx="15.5" cy="7" r="1.9" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <circle cx="9.5" cy="12" r="1.9" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <circle cx="17.5" cy="17" r="1.9" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    </symbol>
+    <symbol id="glyph-arrow-up-right" viewBox="0 0 24 24">
+      <path d="M7.5 16.5l9-9M9.8 7.5h6.7v6.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="glyph-grid" viewBox="0 0 24 24">
+      <rect x="4" y="4" width="6.6" height="6.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="13.4" y="4" width="6.6" height="6.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="4" y="13.4" width="6.6" height="6.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="13.4" y="13.4" width="6.6" height="6.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    </symbol>
+    <symbol id="glyph-aperture" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M12 3.5v5.4M20.4 7.8l-4.7 2.7M20.4 16.2l-4.7-2.7M12 20.5v-5.4M3.6 16.2l4.7-2.7M3.6 7.8l4.7 2.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="glyph-chart" viewBox="0 0 24 24">
+      <path d="M4 19.5V4.5M4 19.5h16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M6.5 15.5l3.6-4.1 3 2.4 4.6-6.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="17.7" cy="7.6" r="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    </symbol>
+    <symbol id="glyph-list" viewBox="0 0 24 24">
+      <path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      <circle cx="4.8" cy="6.5" r="1.1" fill="currentColor"/>
+      <circle cx="4.8" cy="12" r="1.1" fill="currentColor"/>
+      <circle cx="4.8" cy="17.5" r="1.1" fill="currentColor"/>
+    </symbol>
+    <symbol id="glyph-cloud" viewBox="0 0 24 24">
+      <path d="M7.2 18.5h9.6a3.9 3.9 0 0 0 .6-7.75 5.6 5.6 0 0 0-10.8-1.6A4.8 4.8 0 0 0 7.2 18.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="glyph-album" viewBox="0 0 24 24">
+      <rect x="4" y="7" width="16" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M7 4.5h10M9.2 11.2h5.6M9.2 14.6h3.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
     </symbol>
   </defs>
 </svg>

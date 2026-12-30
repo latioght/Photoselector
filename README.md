@@ -1,7 +1,21 @@
-# 📸 포토 셀렉터 v6
+# 📸 포토 셀렉터 v7
 
 갤럭시 앨범 사진을 한 번에 **셀렉 · 채점 · EXIF · 구도 30 · 캐논 피킹 · 스튜디오**까지 다루고,
 **@latioght 인스타 723장 실력 분석 그래프**와 **서버 DB 동기화**를 내장한 사진 셀렉 도구입니다.
+
+## v7 새 기능
+
+- **일괄 가져오기 2,000장 확장** — 1회 최대 `2,000장`까지(기존 1,000장), 배치·메모리 해제·진행률·일시정지·취소 그대로.
+- **앨범 자동 분류 · 앨범별 보기** — 폴더(ZIP·드래그 포함) 경로(`webkitRelativePath`)로 앨범을 자동 분류하고, `전체 / 앨범별` 카드(커버·장수·평균점수)로 필터합니다. 모바일은 셀렉 화면의 가로 앨범 스트립, 데스크톱은 좌측 라이브러리 패널.
+- **Evoto / Lightroom 감성 프로 UI/UX** — 뉴트럴 다크룸 차콜(`#0F1012` / `#16171A` / `#1E2024` / `#2A2D34`) + 단일 포인트 컬러 라이트룸 블루(`#4EA1FF`), Pretendard + JetBrains Mono(tabular-nums), 1.5px 모노크롬 라인 SVG 아이콘(이모지 제거, `↗` 포함).
+- **적응형 레이아웃 (`<html data-wide>`)** — 390px 모바일은 컴팩트 상단바·하단 탭·44px 터치, ≥900px 데스크톱은 **좌측 앨범·필터 / 중앙 사진 그리드 / 우측 인스펙터(점수·히스토그램·EXIF·보완점)** 3단 구조.
+- **새 프로 로고/앱 아이콘** — 다크 그래파이트 라운드 스퀘어 + 블루 링·화이트 조리개. PWA 아이콘 6종 + Android 런처(5밀도, adaptive foreground/background) 모두 교체.
+- **v6.1 바로가기 수정 유지** — `↗`는 `target="_blank"` 없는 순수 `<a href="https://www.instagram.com/p/<code>/">`(44×44px).
+
+## v6.1 수정 (외부 바로가기 버튼)
+
+- **`↗` 바로가기 버튼 먹통 수정** — `target="_blank"`(새 창 요청)을 떼고 **평범한 `<a href="https://www.instagram.com/p/<code>/">` + `rel="noopener noreferrer"`** 로만 렌더링합니다. Pickle 미니앱 WebView에서 외부 링크 확인창이 정상적으로 뜹니다.
+- **기록 탭에도 큰 `↗` 버튼** — `상위 대표작`과 같은 44×44px 둥근 사각 `↗` 버튼(`.ia-ext-link`)을 `사진 기록 · @latioght` 각 행 오른쪽에 추가하고, 작은 파란 글씨 링크는 게시물 코드만 남긴 회색 글씨로 정리했습니다.
 
 ## v6 새 기능
 
@@ -45,7 +59,7 @@
 │   ├── app/src/main/java/com/latioght/photoselector/MainActivity.java
 │   └── app/src/main/assets/ps-android-shim.js   # blob 저장 · 폴더 선택 브리지
 └── .github/workflows/
-    ├── build-apk.yml           # assembleDebug → PhotoSelector-v6.apk → Artifact + Release
+    ├── build-apk.yml           # assembleDebug → PhotoSelector-v7.apk → Artifact + Release
     └── deploy-pages.yml        # GitHub Pages (main) 자동 배포
 ```
 

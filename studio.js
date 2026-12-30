@@ -566,9 +566,9 @@
         '<img class="fi-thumb" src="' + f.thumb + '" alt="">' +
         '<span class="fi-name mono">' + String(f.name).replace(/[<>&"]/g, '') + '</span>' +
         '<span class="fi-moves">' +
-        '<button type="button" class="fi-btn" data-mv="-1" aria-label="왼쪽으로" ' + (i === 0 ? 'disabled' : '') + '>◀</button>' +
-        '<button type="button" class="fi-btn" data-mv="1" aria-label="오른쪽으로" ' + (i === frames.length - 1 ? 'disabled' : '') + '>▶</button>' +
-        '<button type="button" class="fi-btn fi-rm" data-rm="1" aria-label="빼기">✕</button>' +
+        '<button type="button" class="fi-btn" data-mv="-1" aria-label="왼쪽으로" ' + (i === 0 ? 'disabled' : '') + '><svg class="glyph" aria-hidden="true"><use href="#glyph-chevron-left"></use></svg></button>' +
+        '<button type="button" class="fi-btn" data-mv="1" aria-label="오른쪽으로" ' + (i === frames.length - 1 ? 'disabled' : '') + '><svg class="glyph" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg></button>' +
+        '<button type="button" class="fi-btn fi-rm" data-rm="1" aria-label="빼기"><svg class="glyph" aria-hidden="true"><use href="#glyph-x"></use></svg></button>' +
         '</span></div>';
     });
     box.innerHTML = h;
@@ -785,7 +785,7 @@
       return (i + 1) + '→' + (i + 2) + ': 겹침 ' + Math.round(m.overlapFrac * 100) + '% · 세로 ' + (m.dyPx >= 0 ? '+' : '') + m.dyPx + 'px · NCC ' + fmt2(m.ncc);
     }).join('  |  ');
     var avgNcc = matches.reduce(function (a, m) { return a + m.ncc; }, 0) / matches.length;
-    dom.panoInfo.textContent = '자동 정렬 — ' + txt + (avgNcc < 0.5 ? '  ⚠ 상관도가 낮아요 — 순서·겹침을 확인하세요' : '');
+    dom.panoInfo.textContent = '자동 정렬 — ' + txt + (avgNcc < 0.5 ? ' · 상관도가 낮아요 — 순서·겹침을 확인하세요' : '');
     toast('자동 정렬 완료 (평균 NCC ' + fmt2(avgNcc) + ')');
   }
 

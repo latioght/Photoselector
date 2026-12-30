@@ -450,7 +450,7 @@
     // line
     ctx.beginPath();
     series.forEach(function (s, i) { var x = xOf(i), y = yOf(s.avg); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-    ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 2.2; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.strokeStyle = '#4EA1FF'; ctx.lineWidth = 2.2; ctx.lineJoin = 'round'; ctx.stroke();
     // area
     ctx.lineTo(xOf(n - 1), padT + ph); ctx.lineTo(xOf(0), padT + ph); ctx.closePath();
     ctx.fillStyle = 'rgba(125,211,252,0.10)'; ctx.fill();
@@ -458,7 +458,7 @@
     series.forEach(function (s, i) {
       var x = xOf(i), y = yOf(s.avg);
       ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = s.avg >= 80 ? '#34D399' : (s.avg >= 50 ? '#7dd3fc' : '#FB923C');
+      ctx.fillStyle = s.avg >= 80 ? '#3ECF8E' : (s.avg >= 50 ? '#4EA1FF' : '#C98F62');
       ctx.fill();
       ctx.strokeStyle = 'rgba(10,12,16,0.9)'; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
