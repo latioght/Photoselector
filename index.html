@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>포토 셀렉터</title>
-<meta name="description" content="갤럭시 앨범 사진을 한 번에 실시간으로 셀렉·채점·EXIF·구도 30·캐논 피킹·스튜디오까지. @latioght 인스타 723장 실력 분석과 서버 DB 동기화, 2단 캐시 미리보기를 내장했어요.">
+<meta name="description" content="갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·캐논 피킹·커스텀 앨범·스튜디오까지. @latioght 인스타 723장과 내 사진을 병합한 주간/월간/연간 성장 그래프, 서버 DB 동기화, 2단 캐시 미리보기, 온디바이스 비전 엔진 v7을 내장했어요.">
 <meta name="application-name" content="포토 셀렉터">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -22,14 +22,14 @@
   <header class="topbar v4-top">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 32 32"><defs><linearGradient id="psMarkBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#131B2C"/><stop offset="1" stop-color="#090D16"/></linearGradient></defs><rect x="0.75" y="0.75" width="30.5" height="30.5" rx="7.4" fill="url(#psMarkBg)"/><rect x="2.4" y="2.4" width="27.2" height="27.2" rx="5.8" fill="none" stroke="#4EA1FF" stroke-width="1.1" stroke-opacity="0.88"/><text x="15.3" y="21.4" text-anchor="middle" font-family="Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif" font-size="14.2" font-weight="800" letter-spacing="-0.6" fill="#F4F7FB">Ps</text><rect x="10.6" y="24.3" width="10.8" height="1.15" rx="0.55" fill="#4EA1FF"/></svg>
+        <svg viewBox="0 0 32 32"><defs><linearGradient id="psMarkBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#131B2C"/><stop offset="1" stop-color="#090D16"/></linearGradient></defs><rect x="0.75" y="0.75" width="30.5" height="30.5" rx="7.4" fill="url(#psMarkBg)"/><rect x="2.4" y="2.4" width="27.2" height="27.2" rx="5.8" fill="none" stroke="#4EA1FF" stroke-width="1.1" stroke-opacity="0.88"/><text x="15.3" y="21.4" text-anchor="middle" font-family="'Inter', 'Noto Sans KR', 'Pretendard', system-ui, sans-serif" font-size="14.2" font-weight="800" letter-spacing="-0.6" fill="#F4F7FB">Ps</text><rect x="10.6" y="24.3" width="10.8" height="1.15" rx="0.55" fill="#4EA1FF"/></svg>
       </span>
       <div class="brand-text">
         <div class="brand-row">
-          <h1>포토 셀렉터 <span class="ver">v8</span></h1>
+          <h1>포토 셀렉터 <span class="ver">v9</span></h1>
           <span id="syncChip" class="sync-chip mono" role="status" aria-live="polite"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg><span class="sync-txt">서버 저장됨</span></span>
         </div>
-        <p class="sub" id="headSummary">실시간 스트리밍 분석 · 2단 캐시 미리보기 · 스튜디오 · 인스타 @latioght 723장 분석</p>
+        <p class="sub" id="headSummary">실시간 스트리밍 분석 · 최대 10,000장 · 커스텀 앨범 · EXIF/GPS · 주간 그래프 · 엔진 v7</p>
       </div>
     </div>
     <button id="addBtn" class="btn btn-primary btn-add" type="button">
@@ -52,6 +52,9 @@
     </div>
     <section class="lp-sec">
       <div class="lp-sec-head"><h2 class="lp-h">앨범</h2><span id="lpAlbumCount" class="mono lp-cnt"></span></div>
+      <div class="album-lp-actions">
+        <button id="lpNewAlbumBtn" class="btn btn-sm btn-block" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-plus"></use></svg><span>새 앨범 만들기</span></button>
+      </div>
       <div id="albumList" class="album-list"></div>
     </section>
     <section class="lp-sec">
@@ -95,7 +98,7 @@
       <div id="dropzone" class="dropzone hero-cta" tabindex="0" role="button" aria-label="갤러리에서 사진 고르기">
         <span class="hero-ico"><svg class="glyph" aria-hidden="true"><use href="#glyph-gallery"></use></svg></span>
         <p class="dz-title">갤러리에서 사진 가져오기</p>
-        <p class="dz-sub">한 번에 <b>최대 2,000장</b>까지 · 앨범 통째로도 OK<br>분석 중에도 사진이 <b>실시간으로</b> 나타나고, 기기 밖으로 나가지 않고 <b>기기·서버 DB에 저장</b>돼요</p>
+        <p class="dz-sub">한 번에 <b>최대 10,000장</b>까지 · 앨범 통째로도 OK<br>분석 중에도 사진이 <b>실시간으로</b> 나타나고, 기기 밖으로 나가지 않고 <b>기기·서버 DB에 저장</b>돼요</p>
       </div>
       <div class="import-grid two">
         <button id="folderBtn" class="import-btn" type="button">
@@ -112,7 +115,9 @@
 
       <ul class="empty-points">
         <li><b>2단 캐시 저장</b> — 카드용 360px 초경량 썸네일 + 화면별 미리보기(세로 1080×2340 · 가로 2340×1080, WebP q0.84)로 IndexedDB에 보관하고 점수·메모·설정은 서버 DB에 동기화돼요</li>
-        <li><b>EXIF 판독</b> — 바디·렌즈·초점거리(35mm 환산)·f값·셔터·ISO·노출보정을 읽어 채점</li>
+        <li><b>EXIF 풀 판독 + 촬영 환경</b> — 바디·렌즈·f값·셔터·ISO·노출보정에 <b>촬영 일시·GPS 좌표(지도 링크)·촬영 환경 태그</b>(저조도·야간, 역광 보정, 대낮·강광, 망원 압축, 삼각대 장노출…)까지 읽어 채점에 반영</li>
+        <li><b>커스텀 앨범</b> — 새 앨범을 만들고 이름 붙이기·사진 담기/이동/해제, 갤러리 앨범(Pictures/포토셀렉터/앨범명)이나 ZIP으로 내보내기</li>
+        <li><b>온디바이스 비전 v7</b> — Saliency 주의집중·보케 품질·하이라이트/섀도우 롤오프·60-30-10 배색·Hough-lite 기울기·EXIF 인식 채점 + 전문가 코멘트</li>
         <li><b>구도 30지표</b> — 3분할·황금비·황금나선·리딩라인·여백·헤드룸까지 픽셀로 측정 + 디테일 크롭 제안</li>
         <li><b>백그라운드 분석</b> — 화면을 내려도 분석이 이어지고, 진행률이 페이지 타이틀·Android 알림바에 표시돼요</li>
         <li><b>캐논 라이브뷰</b> — 초점 피킹(R/Y/B)·지브라 패턴·RGB+휘도 히스토그램</li>
@@ -132,7 +137,10 @@
       <section id="albumBarWrap" class="album-bar-wrap" hidden aria-label="앨범별 보기">
         <div class="album-bar-head">
           <h3 class="ab-title"><svg class="ic" aria-hidden="true"><use href="#glyph-album"></use></svg>앨범별 보기</h3>
-          <span id="albumBarCount" class="mono ab-count"></span>
+          <span class="ab-head-actions">
+            <button id="albumNewBtn" class="btn btn-sm ab-new-btn" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-plus"></use></svg><span>새 앨범</span></button>
+            <span id="albumBarCount" class="mono ab-count"></span>
+          </span>
         </div>
         <div id="albumBar" class="album-bar"></div>
       </section>
@@ -144,11 +152,22 @@
           <button type="button" class="seg-btn" role="tab" data-filter="burstbest" aria-selected="false">연사 베스트 <span class="cnt" id="fcount-burstbest">0</span></button>
           <button type="button" class="seg-btn" role="tab" data-filter="needs" aria-selected="false">보완 <span class="cnt" id="fcount-needs">0</span></button>
         </div>
+        <button id="selectModeBtn" type="button" class="btn btn-sm filter-btn" aria-pressed="false" aria-label="여러 장 선택해서 앨범에 담기">
+          <span>선택</span>
+        </button>
         <button id="filterBtn" type="button" class="btn btn-sm filter-btn" aria-label="필터·정렬 열기">
           <svg class="glyph" aria-hidden="true"><use href="#glyph-sliders"></use></svg>
           <span>필터·정렬</span>
           <span id="filterDot" class="fdot" hidden></span>
         </button>
+      </div>
+
+      <div id="selectBar" class="select-bar" hidden role="region" aria-label="선택한 사진">
+        <span class="select-count"><b id="selCount">0</b>장 선택</span>
+        <button id="selAddAlbum" type="button" class="btn btn-sm btn-primary">앨범에 담기</button>
+        <button id="selMoveAlbum" type="button" class="btn btn-sm">이동</button>
+        <button id="selRemoveAlbum" type="button" class="btn btn-sm">앨범에서 빼기</button>
+        <button id="selCancel" type="button" class="btn btn-sm btn-quiet">취소</button>
       </div>
 
       <p id="summaryLine" class="summary mono"></p>
@@ -352,17 +371,31 @@
       <div class="insta-chart-head">
         <h3>실력 성장 그래프 <span class="ia-scale-tag mono">-100~200점</span></h3>
         <div class="seg insta-gran" id="iaGran" role="tablist" aria-label="그래프 단위">
-          <button type="button" class="seg-btn is-on" role="tab" data-gran="month" aria-selected="true">월별</button>
-          <button type="button" class="seg-btn" role="tab" data-gran="year" aria-selected="false">연별</button>
+          <button type="button" class="seg-btn" role="tab" data-gran="week" aria-selected="false">주간</button>
+          <button type="button" class="seg-btn is-on" role="tab" data-gran="month" aria-selected="true">월간</button>
+          <button type="button" class="seg-btn" role="tab" data-gran="year" aria-selected="false">연간</button>
         </div>
       </div>
-      <div class="insta-chart-wrap"><canvas id="iaChart" class="insta-chart ia-chart" aria-label="@latioght 월별 42개월 성장 곡선 / 연도별 막대 그래프"></canvas></div>
+      <div class="ia-src-row">
+        <span class="ia-src-lab">소스</span>
+        <div id="iaSource" class="chips ia-src-chips" role="group" aria-label="그래프 소스 필터">
+          <button type="button" class="chip is-on" data-src="all" aria-pressed="true">전체 (인스타+로컬)</button>
+          <button type="button" class="chip" data-src="insta" aria-pressed="false">인스타 (@latioght)</button>
+          <button type="button" class="chip" data-src="local" aria-pressed="false">내 사진 (EXIF)</button>
+        </div>
+      </div>
+      <p id="iaChartSummary" class="ia-chart-summary mono">—</p>
+      <div class="insta-chart-wrap"><canvas id="iaChart" class="insta-chart ia-chart" aria-label="주간 · 월간 · 연간 실력 성장 그래프"></canvas><div id="iaTip" class="ia-tip" hidden role="status"></div></div>
       <p class="insta-chart-legend mono">
         <span class="lg lg-200">━ 200 전문가·프로</span>
         <span class="lg lg-140">┅ 140 하이 아마추어</span>
         <span class="lg lg-50">┅ 50 잘 찍는다</span>
         <span class="lg lg-m100">━ -100 촬영 실패</span>
       </p>
+      <details id="iaPeriodBox" class="ia-period-box">
+        <summary><span>구간별 데이터 표 <span id="iaPeriodSummary" class="wsum mono"></span></span><svg class="glyph chev" aria-hidden="true"><use href="#glyph-chevron-down"></use></svg></summary>
+        <div class="ia-period-wrap"><table id="iaPeriodTable" class="ia-period-table"></table></div>
+      </details>
     </section>
 
     <section class="ia-card" aria-label="연도별 평균">
@@ -402,7 +435,7 @@
 
     <section class="ia-card" aria-label="@latioght 사진 목록">
       <div class="ia-card-head">
-        <h3 class="ia-h3">@latioght 사진 목록 <span class="ia-h3-sub" id="iaListCount">0 / 723장</span></h3>
+        <h3 class="ia-h3"><span id="iaListTitle">@latioght 사진 목록</span> <span class="ia-h3-sub" id="iaListCount">0 / 723장</span></h3>
         <div class="select-wrap">
           <select id="iaSort" class="select" aria-label="사진 정렬">
             <option value="date_desc">최신순</option>
@@ -516,6 +549,14 @@
     </div>
 
     <section class="ia-records" aria-label="@latioght 723장 기록">
+      <div class="ia-src-row">
+        <span class="ia-src-lab">소스</span>
+        <div id="iaRecSource" class="chips ia-src-chips" role="group" aria-label="기록 소스 필터">
+          <button type="button" class="chip is-on" data-src="all" aria-pressed="true">전체 (인스타+로컬)</button>
+          <button type="button" class="chip" data-src="insta" aria-pressed="false">인스타 (@latioght)</button>
+          <button type="button" class="chip" data-src="local" aria-pressed="false">내 사진 (EXIF)</button>
+        </div>
+      </div>
       <div class="ia-rec-bar">
         <p id="iaRecCount" class="ia-rec-count mono">전체 723장</p>
         <div class="select-wrap">
@@ -579,7 +620,7 @@
       <div class="add-cards">
         <button id="addPickBtn" type="button" class="add-card is-primary">
           <span class="ac-ico"><svg class="glyph" aria-hidden="true"><use href="#glyph-gallery"></use></svg></span>
-          <span class="ac-body"><b>사진 고르기</b><small>여러 장 골라 한 번에 불러오기 (최대 2,000장)</small></span>
+          <span class="ac-body"><b>사진 고르기</b><small>여러 장 골라 한 번에 불러오기 (최대 10,000장)</small></span>
           <svg class="glyph ac-chev" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg>
         </button>
         <button id="addFolderBtn" type="button" class="add-card">
@@ -776,6 +817,12 @@
         <ol id="dRecipe" class="recipe-list"></ol>
       </section>
 
+      <section class="expert-box" id="dExpertBox" aria-label="전문가 코멘트">
+        <h3 class="sec-title">전문가 코멘트 <span id="dExpertWhy" class="wsum mono"></span></h3>
+        <ul id="dExpertGood" class="expert-good"></ul>
+        <ol id="dExpertFixes" class="expert-fixes"></ol>
+      </section>
+
       <details id="compBox" class="acc-box comp-box" open>
         <summary>
           <span class="acc-title">구도 30지표 · 디테일 크롭</span>
@@ -814,6 +861,14 @@
         <div id="dGenreChips" class="chips" role="group" aria-label="장면 장르 수동 변경"></div>
         <div id="dSubtags" class="subtag-row" aria-label="자동 감지 서브태그"></div>
         <p id="dWeights" class="mono weights-used">—</p>
+      </section>
+
+      <section class="album-detail-box" id="dAlbumBox" aria-label="내 앨범">
+        <div class="genre-head">
+          <h3 class="sec-title sec-inline">내 앨범</h3>
+          <span id="dAlbumCount" class="wsum mono"></span>
+        </div>
+        <div id="dAlbums" class="chips" role="group" aria-label="이 사진이 들어간 앨범"></div>
       </section>
 
       <details id="metricsBox" class="acc-box">
@@ -881,6 +936,30 @@
     <footer class="sheet-foot">
       <span class="spacer"></span>
       <button id="burstDone" class="btn btn-sm">닫기</button>
+    </footer>
+  </section>
+</div>
+
+<!-- ============ v9: 앨범 만들기 · 이름 변경 · 담기/이동 선택 시트 ============ -->
+<div id="albumBackdrop" class="backdrop" hidden>
+  <section class="sheet album-sheet" role="dialog" aria-modal="true" aria-labelledby="albumSheetTitle">
+    <header class="sheet-head">
+      <h2 id="albumSheetTitle" class="sheet-title sheet-title-ko">앨범</h2>
+      <button id="albumSheetClose" class="icon-close" aria-label="닫기">
+        <svg class="glyph" aria-hidden="true"><use href="#glyph-x"></use></svg>
+      </button>
+    </header>
+    <div class="sheet-body">
+      <p id="albumSheetNote" class="tool-info mono"></p>
+      <div id="albumSheetList" class="album-pick-list"></div>
+      <div class="album-new-row">
+        <input id="albumNewName" class="txt-input" type="text" maxlength="30" placeholder="새 앨범 이름 (예: 여수 밤바다)" aria-label="새 앨범 이름">
+        <button id="albumNewCreate" class="btn btn-sm btn-primary" type="button">만들기</button>
+      </div>
+    </div>
+    <footer class="sheet-foot">
+      <span class="spacer"></span>
+      <button id="albumSheetDone" class="btn btn-sm" type="button">닫기</button>
     </footer>
   </section>
 </div>

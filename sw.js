@@ -2,7 +2,7 @@
  * 전략: 같은 출처 GET 요청은 네트워크 우선(network-first) → 실패 시 캐시 폴백.
  * 온라인일 때는 항상 최신 파일을 받고, 오프라인일 때만 캐시를 사용합니다.
  * 앱 파일을 바꿀 때는 CACHE 버전을 올려 주세요(install 때 이전 캐시 정리). */
-var CACHE = 'photo-selector-v8';
+var CACHE = 'photo-selector-v9';
 var PRECACHE = [
   './',
   './index.html',
@@ -23,7 +23,12 @@ var PRECACHE = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
-  './icons/favicon-32.png'
+  './icons/favicon-32.png',
+  './fonts/inter-400.woff2',
+  './fonts/inter-500.woff2',
+  './fonts/inter-600.woff2',
+  './fonts/inter-700.woff2',
+  './fonts/inter-800.woff2'
 ];
 
 self.addEventListener('install', function (event) {

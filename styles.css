@@ -6,9 +6,50 @@
    고른 것: 1) 암실 콘택트 시트 + 루페.
    바탕 #0F1012(암실), 프레임 #16171A, 실처럼 가는 헤어라인 #2A2D34, 고른 컷 앰버 #4EA1FF,
    S등급 에메랄드 #3ECF8E, 보완 경고 코랄 #EC787C.
-   v8: 글씨체는 상업용 산세리프 Pretendard 하나로 통일 — UI·숫자·라벨·캔버스까지
-   같은 스택(Apple SD Gothic Neo · Noto Sans KR 폴백) + tabular-nums 고정폭 숫자.
+   v9: 숫자는 완전 모던 고딕체 — 번들 Inter(라틴·숫자) → "Noto Sans KR" → Pretendard 순의 전용 숫자 스택
+   ("Inter", "Noto Sans KR", "Pretendard", system-ui) + lining-nums tabular-nums · tnum/lnum/cv05.
    장식은 두지 않고 프레임과 숫자만으로 말한다. */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/inter-400.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/inter-500.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/inter-600.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/inter-700.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("fonts/inter-800.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
   --ground: #0F1012;
@@ -26,9 +67,10 @@
   --r-lg: 18px;
   --r-md: 12px;
   --r-sm: 8px;
-  --font: Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  --mono: var(--font);
-  --display: var(--font);
+  --font: "Inter", "Noto Sans KR", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+  --num: "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif;
+  --mono: var(--num);
+  --display: var(--num);
 }
 
 * { box-sizing: border-box; }
@@ -46,19 +88,20 @@ body {
   line-height: 1.45;
   word-break: keep-all;
   overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1, "cv05" 1;
   -webkit-tap-highlight-color: transparent;
   min-height: 100dvh;
 }
 body.sheet-open { overflow: hidden; }
 
-button, input, select, textarea { font: inherit; color: inherit; font-variant-numeric: tabular-nums; }
+button, input, select, textarea { font: inherit; color: inherit; font-variant-numeric: lining-nums tabular-nums; font-feature-settings: "tnum" 1, "lnum" 1, "cv05" 1; }
 button { -webkit-appearance: none; appearance: none; }
 [hidden] { display: none !important; }
 
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 
-.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--num); font-variant-numeric: lining-nums tabular-nums; font-feature-settings: "tnum" 1, "lnum" 1, "cv05" 1; }
 .glyph { width: 20px; height: 20px; flex: none; }
 
 #app {
@@ -2175,7 +2218,7 @@ input[type="range"]::-moz-range-thumb {
 /* v7–v8 — Evoto / Lightroom 감성 적응형 프로 UI                      */
 /*  · 뉴트럴 다크룸 차콜(#0F1012 / #16171A / #1E2024 / #2A2D34)       */
 /*  · 단일 포인트 컬러 라이트룸 블루(#4EA1FF) + 절제된 등급색           */
-/*  · Pretendard 단일 서체(UI·숫자·EXIF 모두 tabular-nums 고정폭)        */
+/*  · 숫자 전용 모던 고딕 "Inter"(번들) + Noto Sans KR/Pretendard 폴백 · tabular-nums 고정폭   */
 /*  · 1.5px 모노크롬 라인 SVG 아이콘 · ≥900px 3단(Lightroom) 레이아웃   */
 /* ================================================================ */
 
@@ -2197,9 +2240,10 @@ input[type="range"]::-moz-range-thumb {
   --coral: #EC787C;
   --gold: #D7B36A;
   --copper: #C98F62;
-  --font: Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  --mono: var(--font);
-  --display: var(--font);
+  --font: "Inter", "Noto Sans KR", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+  --num: "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif;
+  --mono: var(--num);
+  --display: var(--num);
   --r-lg: 12px;
   --r-md: 10px;
   --r-sm: 6px;
@@ -2210,6 +2254,8 @@ body {
   font-family: var(--font);
   letter-spacing: -0.005em;
   -webkit-font-smoothing: antialiased;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1, "cv05" 1;
 }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
@@ -2746,7 +2792,7 @@ input[type="range"]::-webkit-slider-runnable-track { background: var(--line); }
 
 /* ================================================================ */
 /* v8 — 슬림 플로팅 진행 바 · 실시간 스트리밍 카드 · 프로 UI 정돈      */
-/*  · 단일 Pretendard 산세리프 + tabular-nums (모노/필기체 0)          */
+/*  · 숫자 전용 모던 고딕 "Inter" + tabular-nums (필기체/모노 0)        */
 /*  · 카드 호버/프레스·보더·그림자 정돈 · 진행 바는 화면 위에 떠서      */
 /*    작업을 가리지 않음 (분석 중에도 카드 탭 → 상세 즉시 열기)          */
 /* ================================================================ */
@@ -2801,10 +2847,10 @@ input[type="range"]::-webkit-slider-runnable-track { background: var(--line); }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .progress-line #progressLabel { color: var(--text); font-weight: 700; }
-.progress-count { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.progress-count { color: var(--text); font-weight: 700; font-variant-numeric: lining-nums tabular-nums; letter-spacing: 0; }
 .progress-hint { color: var(--faint); font-weight: 500; }
 .progress-actions { display: inline-flex; gap: 5px; flex: none; }
 .progress-actions .btn {
@@ -2824,7 +2870,7 @@ input[type="range"]::-webkit-slider-runnable-track { background: var(--line); }
   font-size: 10px;
   color: var(--faint);
   min-width: 0;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .progress-sub #progressSpeed { color: var(--emerald); white-space: nowrap; }
 .progress-sub #progressCurrent { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; min-width: 0; }
@@ -2894,7 +2940,7 @@ body.is-analyzing #progressWrap:not([hidden]) { display: flex; }
 .filter-btn { flex: none; min-height: 40px; height: 40px; padding: 0 10px; font-size: 11.5px; border-radius: 8px; background: var(--surface-2); }
 .filter-btn .glyph { width: 15px; height: 15px; }
 .fdot { width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--accent-soft); }
-.summary { margin: 8px 3px 2px; font-size: 10.5px; color: var(--faint); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.summary { margin: 8px 3px 2px; font-size: 10.5px; color: var(--faint); line-height: 1.5; font-variant-numeric: lining-nums tabular-nums; }
 .album-bar-wrap { margin: 8px 0 8px; }
 .export-bar { margin-top: 14px; gap: 7px; }
 .export-bar .btn { min-height: 38px; font-size: 12px; background: var(--surface); border-color: var(--line-soft); }
@@ -2902,7 +2948,7 @@ body.is-analyzing #progressWrap:not([hidden]) { display: flex; }
 
 /* 셀렉 화면 상단 요약 카드 */
 .home-insta { border-radius: 12px; padding: 13px 14px 12px; border-color: var(--line-soft); }
-.hi-num { letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.hi-num { letter-spacing: -0.03em; font-variant-numeric: lining-nums tabular-nums; }
 
 /* 기록·인스타 카드도 같은 반경·보더 리듬 */
 .rec, .ia-top-card, .ia-row { border-radius: 9px; }
@@ -2913,3 +2959,99 @@ body.is-analyzing #progressWrap:not([hidden]) { display: flex; }
 /* ---------- v8: 분석 중 그리드에 실시간으로 꽂히는 카드 ---------- */
 .card.is-live { animation: psCardIn .26s ease-out both; }
 @keyframes psCardIn { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
+
+/* ================================================================== */
+/* v9: 커스텀 앨범 · 선택 모드 · 앨범 시트 · 전문가 코멘트 · 주간 그래프   */
+/* ================================================================== */
+
+/* 커스텀 앨범 카드 (앨범 목록 · 가로 스트립 공용) */
+.album-lp-actions { margin-bottom: 6px; }
+.album-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.album-item .album-card { width: 100%; }
+.album-bar .album-item { flex: none; width: 172px; }
+.album-bar .album-item .album-card { min-height: 52px; border: 1px solid var(--line-soft); background: var(--surface); border-radius: 10px; }
+.album-bar .album-item .album-card.is-on { background: var(--accent-soft); border-color: var(--accent); }
+.album-ops { display: flex; gap: 4px; padding: 0 1px; }
+.album-op { flex: 1 1 0; min-height: 28px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--line-soft); background: var(--surface-2); color: var(--muted); font-size: 10px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.album-op:hover { color: var(--text); border-color: var(--line); }
+.album-op.is-armed { color: var(--coral); border-color: var(--coral); }
+.album-op.is-export { color: #9CCBFF; }
+.album-badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 999px; border: 1px solid rgba(78,161,255,.45); color: #9CCBFF; font-size: 9px; font-weight: 700; vertical-align: 1px; }
+.ab-head-actions { display: inline-flex; align-items: center; gap: 6px; }
+.ab-new-btn { min-height: 30px; padding: 0 8px; font-size: 10.5px; }
+.ab-new-btn .glyph { width: 13px; height: 13px; }
+
+/* 선택 모드 (여러 장 골라 앨범에 담기/이동/빼기) */
+.card .thumb { position: relative; }
+.card-check { position: absolute; top: 6px; left: 6px; width: 24px; height: 24px; border-radius: 7px; border: 1.5px solid rgba(255,255,255,.78); background: rgba(8,10,14,.55); display: none; place-items: center; z-index: 4; color: #fff; font-size: 14px; font-weight: 800; line-height: 1; }
+body.select-mode .card-check { display: grid; }
+.card.is-checked .card-check { background: var(--amber); border-color: var(--amber); color: var(--amber-ink); }
+.card.is-checked { outline: 2px solid var(--amber); outline-offset: 1px; }
+body.select-mode .card-actions { display: none; }
+.select-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px; margin: 6px 0 4px; border-radius: 10px; background: var(--accent-soft); border: 1px solid var(--accent-line); position: sticky; top: 54px; z-index: 14; }
+.select-count { font-size: 12px; font-weight: 700; margin-right: auto; }
+.select-count b { font-family: var(--num); font-size: 14px; }
+#selectModeBtn[aria-pressed="true"] { background: var(--amber); color: var(--amber-ink); border-color: var(--amber); }
+
+/* 앨범 만들기/고르기 시트 */
+.album-pick-list { display: grid; gap: 6px; }
+.album-pick-item { display: flex; align-items: center; gap: 10px; min-height: 46px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer; font-size: 13px; font-weight: 600; }
+.album-pick-item:hover { border-color: var(--accent); }
+.album-pick-item .ap-count { margin-left: auto; font-size: 11px; color: var(--muted); }
+.album-pick-item .ap-new { color: var(--amber); }
+.album-new-row { display: flex; gap: 6px; align-items: center; }
+.album-new-row .txt-input { flex: 1; min-width: 0; min-height: 40px; }
+.album-detail-box { margin-top: 14px; padding: 12px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--surface); }
+.album-detail-box .genre-head { margin-bottom: 8px; }
+.album-detail-box .chips { gap: 5px; }
+
+/* 전문가 코멘트 */
+.expert-box { margin-top: 12px; padding: 12px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--surface); }
+.expert-box .sec-title { margin: 0 0 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.expert-box .wsum { font-size: 10px; font-weight: 500; color: var(--muted); }
+.expert-good { margin: 0 0 8px; padding: 0; list-style: none; display: grid; gap: 4px; }
+.expert-good li { font-size: 12px; line-height: 1.5; color: #BEE3C9; background: rgba(62,207,142,.08); border-left: 2px solid var(--emerald); padding: 4px 8px; border-radius: 0 6px 6px 0; }
+.expert-fixes { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.expert-fixes li { font-size: 12px; line-height: 1.5; color: var(--text); background: var(--surface-2); border-radius: 6px; padding: 5px 8px; }
+
+/* EXIF GPS · 촬영 환경 태그 */
+.exif-map-link { color: var(--amber); text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
+.exif-env-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.exif-env-tag { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); }
+.exif-sub { display: block; margin-top: 2px; font-size: 10.5px; color: var(--muted); }
+
+/* 인스타/기록 소스 필터 · 주간 그래프 · 툴팁 · 구간 표 */
+.ia-src-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 6px; }
+.ia-src-lab { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; color: var(--faint); flex: none; }
+.ia-src-chips { gap: 5px; }
+.ia-src-chips .chip { min-height: 32px; padding: 0 8px; font-size: 10.5px; gap: 3px; }
+.ia-src-chips { gap: 4px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+.ia-src-chips::-webkit-scrollbar { display: none; }
+.ia-src-chips .chip { flex: none; white-space: nowrap; }
+.ia-chart-summary { margin: 2px 2px 6px; font-size: 11px; line-height: 1.5; color: var(--muted); }
+.insta-chart-wrap { position: relative; }
+.ia-tip { position: absolute; z-index: 6; pointer-events: none; background: #0B0C0E; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 11px; line-height: 1.45; color: var(--text); box-shadow: 0 6px 18px rgba(0,0,0,.5); white-space: normal; width: max-content; max-width: 240px; transform: translate(-50%, -110%); }
+.ia-tip b { color: #9ED8FF; }
+.ia-period-box { margin-top: 8px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--surface-2); padding: 6px 8px; }
+.ia-period-box summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; font-size: 11.5px; font-weight: 700; color: var(--text); list-style: none; min-height: 34px; }
+.ia-period-box summary::-webkit-details-marker { display: none; }
+.ia-period-box .chev { width: 15px; height: 15px; color: var(--muted); transition: transform .15s ease; }
+.ia-period-box[open] .chev { transform: rotate(180deg); }
+.ia-period-wrap { max-height: 228px; overflow: auto; margin-top: 4px; }
+.ia-period-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.ia-period-table th, .ia-period-table td { padding: 4px 6px; border-bottom: 1px solid var(--line-soft); text-align: right; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
+.ia-period-table th:first-child, .ia-period-table td:first-child { text-align: left; }
+.ia-period-table th { position: sticky; top: 0; background: var(--surface-2); color: var(--muted); font-weight: 600; font-size: 10px; }
+.ia-period-table td.mean { font-weight: 700; }
+.ia-period-table tr.is-selected td { background: rgba(78,161,255,.12); }
+
+/* 로컬(내 사진) 병합 기록 행 */
+.ia-row.is-local { border-left: 2px solid rgba(78,161,255,.55); }
+.ia-src-badge { display: inline-block; font-size: 9.5px; padding: 1px 6px; border-radius: 999px; background: rgba(78,161,255,.12); border: 1px solid rgba(78,161,255,.42); color: #9CCBFF; font-weight: 700; white-space: nowrap; }
+.ia-src-badge.is-mtime, .ia-src-badge.is-imported { background: rgba(154,161,173,.12); border-color: var(--line); color: var(--muted); }
+.ia-row-warn { color: #F0B36A; font-size: 10.5px; }
+
+/* v9 보정: 툴바 '선택' 버튼 라벨 유지 · GPS 없는 로컬 행의 빈 바로가기 자리 */
+#selectModeBtn span { display: inline; white-space: nowrap; }
+#selectModeBtn { padding: 0 10px; font-weight: 700; }
+.ia-ext-link.is-empty { visibility: hidden; }

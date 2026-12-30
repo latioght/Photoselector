@@ -12,6 +12,7 @@ import android.content.pm.ResolveInfo;
 import android.os.Parcelable;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -65,12 +66,18 @@ import java.util.concurrent.ConcurrentHashMap;
  *   finishAnalysisProgress / cancelAnalysisProgress → AnalysisForegroundService 로
  *   상단 알림바 진행률(포토 셀렉터 분석 중 · 142 / 2,000장) + WakeLock 으로
  *   백그라운드에서도 분석이 이어진다.
+ * - v9: JS 브리지 window.PSAndroid.saveToGalleryAlbum(albumName, filename, dataUrlOrBase64)
+ *   → MediaStore.Images.Media(RELATIVE_PATH = "Pictures/포토셀렉터/<앨범명>") 로 실제 갤러리 앨범에 저장.
+ *   Android 10+ Scoped Storage 대응(IS_PENDING) + 9 이하는 WRITE_EXTERNAL_STORAGE 확인 후 MediaScanner 등록.
+ *   폴더 선택 한도 MAX_FOLDER_FILES 1500 → 10000 (10,000장 일괄 가져오기).
  */
 public class MainActivity extends Activity {
 
     private static final String VIRTUAL_HOST = "photoselector.local";
     private static final String START_URL = "https://photoselector.local/index.html";
     private static final String DOWNLOAD_SUBDIR = "PhotoSelector";
+    /** v9: 커스텀 앨범을 저장할 갤러리 루트 — Pictures/포토셀렉터/<앨범명>/ */
+    private static final String GALLERY_ROOT = "포토셀렉터";
     private static final String SAMSUNG_GALLERY_PKG = "com.sec.android.gallery3d";
 
     private static final int REQ_FILE_CHOOSER = 1001;
@@ -78,7 +85,7 @@ public class MainActivity extends Activity {
     private static final int REQ_STORAGE_WRITE = 1003;
     private static final int REQ_NOTIFICATIONS = 1004;
 
-    private static final int MAX_FOLDER_FILES = 1500;
+    private static final int MAX_FOLDER_FILES = 10000;
     private static final int MAX_FOLDER_DEPTH = 12;
 
     private WebView webView;
@@ -968,6 +975,119 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        /**
+         * v9: 커스텀 앨범 → 실제 갤러리 앨범 저장.
+         *  - Android 10+ (Q): MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+         *    RELATIVE_PATH = "Pictures/포토셀렉터/" + sanitize(albumName), IS_PENDING 1 → 0
+         *  - Android 9 이하: WRITE_EXTERNAL_STORAGE 확인 → Pictures/포토셀렉터/<앨범명>/ 파일 저장 + MediaScanner 등록
+         *
+         * @param albumName       사용자 커스텀 앨범 이름 (예: "여수 밤바다")
+         * @param filename        저장할 파일 이름 (예: "IMG_1234.jpg")
+         * @param dataUrlOrBase64 "data:image/webp;base64,...." 또는 순수 base64
+         * @return 1 저장 성공 / 0 실패 (권한 요청 중 포함)
+         */
+        @JavascriptInterface
+        public int saveToGalleryAlbum(String albumName, String filename, String dataUrlOrBase64) {
+            try {
+                if (dataUrlOrBase64 == null || dataUrlOrBase64.isEmpty()) return 0;
+                String mime = "image/jpeg";
+                String b64 = dataUrlOrBase64;
+                if (dataUrlOrBase64.startsWith("data:")) {
+                    int comma = dataUrlOrBase64.indexOf(',');
+                    if (comma < 0) return 0;
+                    String head = dataUrlOrBase64.substring(5, comma);
+                    int semi = head.indexOf(';');
+                    if (semi > 0) {
+                        String m = head.substring(0, semi).trim();
+                        if (!m.isEmpty()) mime = m;
+                    }
+                    b64 = dataUrlOrBase64.substring(comma + 1);
+                }
+                byte[] bytes;
+                try {
+                    bytes = Base64.decode(b64, Base64.DEFAULT);
+                } catch (Exception e) {
+                    return 0;
+                }
+                if (bytes == null || bytes.length == 0) return 0;
+
+                String album = sanitizeFileName(albumName == null ? "" : albumName.trim());
+                if (album.isEmpty() || album.equals("photo-selector.bin")) album = "기본 앨범";
+                if (album.length() > 60) album = album.substring(0, 60);
+                String fname = sanitizeFileName(
+                        (filename == null || filename.trim().isEmpty())
+                                ? ("photo_" + System.currentTimeMillis() + ".jpg") : filename);
+                if (fname.equals("photo-selector.bin")) fname = "photo_" + System.currentTimeMillis() + ".jpg";
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.Images.Media.DISPLAY_NAME, fname);
+                    cv.put(MediaStore.Images.Media.MIME_TYPE, mime);
+                    cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/" + GALLERY_ROOT + "/" + album);
+                    cv.put(MediaStore.Images.Media.IS_PENDING, 1);
+                    Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                    if (uri == null) return 0;
+                    OutputStream os = null;
+                    try {
+                        os = getContentResolver().openOutputStream(uri);
+                        if (os == null) {
+                            try { getContentResolver().delete(uri, null, null); } catch (Exception e) { }
+                            return 0;
+                        }
+                        os.write(bytes);
+                        os.flush();
+                        os.close();
+                        os = null;
+                        ContentValues done = new ContentValues();
+                        done.put(MediaStore.Images.Media.IS_PENDING, 0);
+                        getContentResolver().update(uri, done, null, null);
+                        return 1;
+                    } catch (Exception e) {
+                        if (os != null) { try { os.close(); } catch (Exception e2) { } }
+                        try { getContentResolver().delete(uri, null, null); } catch (Exception e3) { }
+                        return 0;
+                    }
+                } else {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                            && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            != PackageManager.PERMISSION_GRANTED) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                requestPermissions(new String[]{
+                                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                                }, REQ_STORAGE_WRITE);
+                            }
+                        });
+                        return 0;
+                    }
+                    File dir = new File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                            GALLERY_ROOT + "/" + album);
+                    if (!dir.exists() && !dir.mkdirs()) return 0;
+                    File f = uniqueFile(dir, fname);
+                    FileOutputStream fos = null;
+                    try {
+                        fos = new FileOutputStream(f);
+                        fos.write(bytes);
+                        fos.flush();
+                        fos.close();
+                        fos = null;
+                        try {
+                            MediaScannerConnection.scanFile(MainActivity.this,
+                                    new String[]{ f.getAbsolutePath() }, new String[]{ mime }, null);
+                        } catch (Exception eScan) { }
+                        return 1;
+                    } catch (Exception e) {
+                        if (fos != null) { try { fos.close(); } catch (Exception e2) { } }
+                        return 0;
+                    }
+                }
+            } catch (Throwable t) {
+                return 0;
+            }
+        }
     }
 
     private void closeLocked(boolean deletePartial) {        if (dlOut != null) {
@@ -1055,7 +1175,7 @@ public class MainActivity extends Activity {
             return;
         }
         final String js = "(function(){try{"
-                + "var ids=['backdrop','addBackdrop','filterBackdrop','burstBackdrop'];var open=false;"
+                + "var ids=['backdrop','addBackdrop','filterBackdrop','burstBackdrop','albumBackdrop'];var open=false;"
                 + "for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]);if(el&&!el.hidden)open=true;}"
                 + "if(document.querySelector('dialog[open]'))open=true;"
                 + "if(document.body&&document.body.classList.contains('sheet-open'))open=true;"

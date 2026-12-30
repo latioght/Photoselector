@@ -1,4 +1,10 @@
-/* PhotoEngine v6 — pure-pixel local vision for the Photo Selector mini-app.
+/* PhotoEngine v7 — pure-pixel local vision for the Photo Selector mini-app.
+ * v7 (v9 app) on-device expert pass (analyzeVision): 24×24 saliency map + subject /
+ * background separation & bokeh quality, highlight/shadow rolloff & dynamic-range
+ * stops, 60-30-10 colour harmony + complementary/analogous type + skin chroma
+ * vector (Cb/Cr) + colour cast, Hough-lite edge-angle histogram tilt, EXIF-aware
+ * scoring (high-ISO noise tolerance · handheld shutter threshold · aperture depth
+ * expectation) and an expert comment (strength lines + TOP-3 numeric fixes).
  * v6 (v8 app) precision tuning: robust median-Laplacian noise estimate, centre
  * motion-blur anisotropy, Otsu bimodality for silhouette / high-contrast
  * protection, saliency-based subject contrast, face-confidence from skin
@@ -21,7 +27,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var VERSION = 6;
+  var VERSION = 7;
   var METRICS = ['sharp', 'exposure', 'composition', 'color', 'wb', 'mood'];
   var LABELS = {
     sharp: '초점·선명도',
@@ -117,6 +123,12 @@
   function f2(n) { return (Math.round(n * 100) / 100).toFixed(2); }
   function pct(f, d) { return (f * 100).toFixed(d === undefined ? 1 : d) + '%'; }
   function fmtK(k) { return fmtInt(Math.round(k / 100) * 100) + 'K'; }
+  function exShutterText(ex) {
+    if (!ex || !ex.exposureTime) return '';
+    var t = ex.exposureTime;
+    if (t >= 0.5) { var v = Math.round(t * 10) / 10; return (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1)) + 's'; }
+    return '1/' + Math.round(1 / t) + 's';
+  }
 
   function curveLookup(x) {
     x = clamp(x, 0, 100);
@@ -376,10 +388,16 @@
       return '1/' + Math.round(1 / t) + 's';
     }
     var extra = [];
-    if (ex.iso >= 1600) extra.push('고ISO ' + ex.iso);
+    var env = Array.isArray(ex.envTags) ? ex.envTags : [];
+    for (var i2 = 0; i2 < env.length && extra.length < 2; i2++) {
+      var et = env[i2];
+      if (et.indexOf('측광') !== -1 || et === '수동 WB' || et === '수동 노출' || et === '조리개 우선' || et === '셔터 우선' || et === '일반 촬영') continue;
+      extra.push(et.split('(')[0]);
+    }
+    if (ex.iso >= 1600 && extra.indexOf('고ISO ' + ex.iso) === -1) extra.push('고ISO ' + ex.iso);
     if (ex.exposureTime && ex.exposureTime < 0.25 && !(raw.sceneAuto && raw.sceneAuto.genre === 'astro')) extra.push('장노출 ' + shTxt(ex.exposureTime));
     if (ex.fNumber >= 16) extra.push('조리개 f/' + ex.fNumber);
-    var MAX = 4;
+    var MAX = 5;
     for (var i = 0; i < extra.length && raw.subtags.length < MAX; i++) {
       if (raw.subtags.indexOf(extra[i]) === -1) raw.subtags.push(extra[i]);
     }
@@ -979,6 +997,302 @@
     }
     raw.subtags = rest.slice(0, 5);
     return raw;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* v7 on-device expert vision pass: saliency · bokeh · rolloff · DR    */
+  /* · 60-30-10 colour harmony · skin vector · Hough-lite tilt           */
+  /* ------------------------------------------------------------------ */
+
+  var _vBuf = { n: 0, gray: null, mag: null };
+  function visionBuffers(n) {
+    if (_vBuf.n !== n) {
+      _vBuf.n = n;
+      _vBuf.gray = new Float32Array(n);
+      _vBuf.mag = new Float32Array(n);
+    }
+    return _vBuf;
+  }
+
+  var FAMILY_NAMES = ['빨강', '주황', '노랑', '초록', '청록', '파랑', '보라', '마젠타', '중성(무채색)'];
+  var FAMILY_CENTERS = [0, 27, 54, 110, 178, 225, 272, 318, 0];
+
+  function analyzeVision(data, width, height, raw) {
+    var w = width | 0, h = height | 0, n = w * h;
+    if (n <= 0 || !data || data.length < n * 4) return null;
+    var buf = visionBuffers(n);
+    var gray = buf.gray, mag = buf.mag;
+    var hist = new Uint32Array(256);
+    var sumY = 0;
+    var i, p, yy, xx;
+    for (i = 0, p = 0; i < n; i++, p += 4) {
+      var yv = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2];
+      gray[i] = yv; sumY += yv;
+      var yi = yv < 0 ? 0 : (yv > 255 ? 255 : yv | 0);
+      hist[yi]++;
+    }
+    var mean = sumY / n;
+    function pctAt(q) { var t = n * q, a = 0; for (var k = 0; k < 256; k++) { a += hist[k]; if (a >= t) return k; } return 255; }
+    var p01 = pctAt(0.01), p05 = pctAt(0.05), p99 = pctAt(0.99), p995 = pctAt(0.995);
+
+    /* ---- highlight / shadow rolloff & clipping area ---- */
+    var hiClipN = 0, loClipN = 0;
+    for (var hb = 253; hb < 256; hb++) hiClipN += hist[hb];
+    for (var lb = 0; lb <= 2; lb++) loClipN += hist[lb];
+    var clipHiArea = hiClipN / n, clipLoArea = loClipN / n;
+    var hiSoftN = 0, loSoftN = 0;
+    for (var h2 = 232; h2 <= 252; h2++) hiSoftN += hist[h2];
+    for (var l2 = 3; l2 <= 22; l2++) loSoftN += hist[l2];
+    var hiShoulder = (hiSoftN + hiClipN) > n * 0.002 ? hiSoftN / (hiSoftN + hiClipN * 1.2 + 1) : 0.82;
+    var loShoulder = (loSoftN + loClipN) > n * 0.002 ? loSoftN / (loSoftN + loClipN * 0.9 + 1) : 0.82;
+    var nearWhite = 0; for (var w2 = 250; w2 <= 254; w2++) nearWhite += hist[w2];
+    var harshHi = hist[255] / (hist[255] + nearWhite * 0.7 + 1);
+    var nearBlack = 0; for (var b2 = 1; b2 <= 5; b2++) nearBlack += hist[b2];
+    var harshLo = hist[0] / (hist[0] + nearBlack * 0.7 + 1);
+    var rollHi = clamp(hiShoulder * (1 - 0.40 * harshHi), 0, 1);
+    var rollLo = clamp(loShoulder * (1 - 0.40 * harshLo), 0, 1);
+    var drStops = Math.log2((p995 + 8) / (p01 + 8));
+
+    /* ---- Sobel pass + 24×24 saliency grid + Hough-lite angle histogram ---- */
+    var SG = 24;
+    var sal = new Float32Array(SG * SG);
+    var cellX = new Int32Array(w), cellY = new Int32Array(h);
+    for (var cx0 = 0; cx0 < w; cx0++) cellX[cx0] = Math.min(SG - 1, Math.floor(cx0 / w * SG));
+    for (var cy0 = 0; cy0 < h; cy0++) cellY[cy0] = Math.min(SG - 1, Math.floor(cy0 / h * SG));
+    var RAD2DEG = 180 / Math.PI;
+    var HB = 49; /* -12° .. +12° in 0.5° bins */
+    var hAng = new Float64Array(HB), vAng = new Float64Array(HB);
+    var hTot = 0, vTot = 0;
+    var sumMag = 0, magN = 0;
+    for (yy = 1; yy < h - 1; yy++) {
+      var row = yy * w, srow = cellY[yy] * SG;
+      for (xx = 1; xx < w - 1; xx++) {
+        var idx = row + xx;
+        var c = gray[idx];
+        var gx = (gray[idx - w + 1] + 2 * gray[idx + 1] + gray[idx + w + 1]) - (gray[idx - w - 1] + 2 * gray[idx - 1] + gray[idx + w - 1]);
+        var gy = (gray[idx + w - 1] + 2 * gray[idx + w] + gray[idx + w + 1]) - (gray[idx - w - 1] + 2 * gray[idx - w] + gray[idx - w + 1]);
+        var m = Math.sqrt(gx * gx + gy * gy);
+        mag[idx] = m;
+        sumMag += m; magN++;
+        sal[srow + cellX[xx]] += m + 0.30 * Math.abs(c - mean);
+        if (m > 16) {
+          /* near-axis edge check without trig: |gx/gy| ≤ tan(12°) = 0.2126 */
+          var agx = gx < 0 ? -gx : gx, agy = gy < 0 ? -gy : gy;
+          if (agy >= agx * 1.25 && agx <= agy * 0.2126) {
+            /* 수평 에지: 시계 방향 편차 φ = atan2(-gx, gy) — 정규화(gy>0) 후 atan 테일러 5차 */
+            var th = gy < 0 ? gx / (-gy) : -gx / gy;
+            var th2 = th * th;
+            var dh = (th - th * th2 / 3 + th * th2 * th2 / 5) * RAD2DEG; /* 시계 방향 = + */
+            var bi = Math.round((dh + 12) * 2); if (bi < 0) bi = 0; if (bi >= HB) bi = HB - 1;
+            hAng[bi] += m; hTot += m;
+          } else if (agx >= agy * 1.25 && agy <= agx * 0.2126) {
+            /* 수직 에지: φ = atan2(gy, gx) (gx 부호 정규화 시에도 비율 동일) */
+            var tv = gy / gx;
+            var tv2 = tv * tv;
+            var dv = (tv - tv * tv2 / 3 + tv * tv2 * tv2 / 5) * RAD2DEG;
+            var bj = Math.round((dv + 12) * 2); if (bj < 0) bj = 0; if (bj >= HB) bj = HB - 1;
+            vAng[bj] += m; vTot += m;
+          }
+        }
+      }
+    }
+    var edgeMean = magN ? sumMag / magN : 0;
+
+    function tiltPeak(arr, tot) {
+      var best = -1, bi = 0;
+      for (var k = 1; k < HB - 1; k++) {
+        var v3 = arr[k - 1] + arr[k] + arr[k + 1];
+        if (v3 > best) { best = v3; bi = k; }
+      }
+      if (best <= 0 || tot <= 0) return { deg: 0, share: 0, conf: 0, energy: 0 };
+      var wsum = 0, wv = 0;
+      for (var j = Math.max(0, bi - 2); j <= Math.min(HB - 1, bi + 2); j++) { wsum += arr[j]; wv += arr[j] * (-12 + j * 0.5); }
+      var deg = wsum > 0 ? wv / wsum : 0;
+      var inPeak = 0;
+      for (var j2 = Math.max(0, bi - 3); j2 <= Math.min(HB - 1, bi + 3); j2++) inPeak += arr[j2];
+      var share = tot > 0 ? inPeak / tot : 0;
+      var energy = tot / Math.max(1, magN);
+      var conf = clamp(share * 1.55, 0, 1) * clamp(energy / 6, 0.1, 1);
+      return { deg: Math.round(deg * 10) / 10, share: Math.round(share * 1000) / 1000, conf: Math.round(conf * 100) / 100, energy: Math.round(energy * 10) / 10 };
+    }
+    var hp = tiltPeak(hAng, hTot), vp = tiltPeak(vAng, vTot);
+    var tiltAxis = 'none', tiltSigned2 = 0, tiltConf = 0, tiltShare = 0;
+    if (hp.conf >= 0.12 && hp.conf >= vp.conf) { tiltAxis = 'h'; tiltSigned2 = hp.deg; tiltConf = hp.conf; tiltShare = hp.share; }
+    else if (vp.conf >= 0.12) { tiltAxis = 'v'; tiltSigned2 = vp.deg; tiltConf = vp.conf; tiltShare = vp.share; }
+    if (Math.abs(tiltSigned2) < 0.25) tiltSigned2 = 0;
+
+    /* ---- saliency → subject mask, background separation & bokeh quality ---- */
+    var salMean = 0, salPeak = 0, peakIdx = 0, salTot = 0;
+    for (var sk = 0; sk < SG * SG; sk++) { salMean += sal[sk]; salTot += sal[sk]; if (sal[sk] > salPeak) { salPeak = sal[sk]; peakIdx = sk; } }
+    salMean /= (SG * SG);
+    var salSq = 0;
+    for (var sk2 = 0; sk2 < SG * SG; sk2++) { var dQ = sal[sk2] - salMean; salSq += dQ * dQ; }
+    var salStd = Math.sqrt(salSq / (SG * SG));
+    var salSorted = Array.prototype.slice.call(sal).sort(function (a, b) { return b - a; });
+    var topN = Math.max(1, Math.round(SG * SG * 0.10));
+    var topSum = 0; for (var tk = 0; tk < topN; tk++) topSum += salSorted[tk];
+    var salConc = salTot > 1e-6 ? topSum / salTot : 0.10;
+    var salStrength = salMean > 1e-6 ? salPeak / salMean : 1;
+    var mask = new Uint8Array(SG * SG);
+    var thrS = salMean + 0.55 * salStd;
+    var subjCells = 0, sCxW = 0, sCyW = 0, sW = 0;
+    for (var mk = 0; mk < SG * SG; mk++) {
+      if (sal[mk] >= thrS && sal[mk] > salMean * 1.05) {
+        mask[mk] = 1; subjCells++; sW += sal[mk];
+        sCxW += ((mk % SG) + 0.5) * sal[mk]; sCyW += (Math.floor(mk / SG) + 0.5) * sal[mk];
+      }
+    }
+    var sCx = sW > 0 ? (sCxW / sW) / SG : ((peakIdx % SG) + 0.5) / SG;
+    var sCy = sW > 0 ? (sCyW / sW) / SG : (Math.floor(peakIdx / SG) + 0.5) / SG;
+    /* dilate: background cells touching a subject cell are transition, not background */
+    var bgMask = new Uint8Array(SG * SG);
+    for (var by0 = 0; by0 < SG; by0++) {
+      for (var bx0 = 0; bx0 < SG; bx0++) {
+        var cid = by0 * SG + bx0;
+        if (mask[cid]) continue;
+        var touch = false;
+        for (var ny0 = -1; ny0 <= 1 && !touch; ny0++) for (var nx0 = -1; nx0 <= 1; nx0++) {
+          var qy = by0 + ny0, qx = bx0 + nx0;
+          if (qy < 0 || qy >= SG || qx < 0 || qx >= SG) continue;
+          if (mask[qy * SG + qx]) { touch = true; break; }
+        }
+        if (!touch) bgMask[cid] = 1;
+      }
+    }
+    var subjMagS = 0, subjMagN = 0, bgMagS = 0, bgMagN = 0, bgMagSq = 0;
+    for (yy = 1; yy < h - 1; yy += 2) {
+      var rw = yy * w, sry = cellY[yy] * SG;
+      for (xx = 1; xx < w - 1; xx += 2) {
+        var ci = sry + cellX[xx];
+        var mq = mag[rw + xx];
+        if (mask[ci]) { subjMagS += mq; subjMagN++; }
+        else if (bgMask[ci]) { bgMagS += mq; bgMagN++; bgMagSq += mq * mq; }
+      }
+    }
+    var subjMag = subjMagN ? subjMagS / subjMagN : 0;
+    var bgMag = bgMagN ? bgMagS / bgMagN : 0;
+    var bgClutter = bgMagN ? Math.sqrt(Math.max(0, bgMagSq / bgMagN - bgMag * bgMag)) : 0;
+    var sepRatio = (subjMag + 0.5) / (bgMag + 0.5);
+    var subjectSharpN = ramp(subjMag, 9, 44);
+    var bgSmoothN = 1 - ramp(bgMag, 5, 26);
+    var bokehQ = clamp(0.32 * subjectSharpN + 0.38 * bgSmoothN + 0.30 * ramp(sepRatio, 1.15, 3.2), 0, 1);
+    /* subject anchor fit: 3분할 교점 4곳 · 중앙 */
+    var anchors = [[1 / 3, 1 / 3], [2 / 3, 1 / 3], [1 / 3, 2 / 3], [2 / 3, 2 / 3], [0.5, 0.5]];
+    var bestDist = 9, anchorWhere = 'center';
+    var diag = Math.sqrt(w * w + h * h);
+    for (var ai = 0; ai < anchors.length; ai++) {
+      var adx = (sCx - anchors[ai][0]) * w, ady = (sCy - anchors[ai][1]) * h;
+      var dist = Math.sqrt(adx * adx + ady * ady) / diag;
+      if (dist < bestDist) { bestDist = dist; anchorWhere = ai < 4 ? 'thirds' : 'center'; }
+    }
+    var anchorFit = clamp(1 - bestDist / 0.24, 0, 1);
+    var subjShare = subjCells / (SG * SG);
+    var salScore = clamp(100 * (0.42 * ramp(salConc, 0.10, 0.36) + 0.28 * anchorFit + 0.18 * ramp(salStrength, 1.5, 4.5) + 0.12 * ramp(subjShare, 0.04, 0.30)), 0, 100);
+
+    /* ---- colour families (60-30-10), skin chroma vector, cast ---- */
+    var fam = new Float64Array(9);
+    var skinC = 0, skinCbS = 0, skinCrS = 0, sampleN = 0;
+    var nR = 0, nG = 0, nB = 0, nC = 0;
+    for (yy = 0; yy < h; yy += 2) {
+      var crow = yy * w;
+      for (xx = 0; xx < w; xx += 2) {
+        p = (crow + xx) * 4;
+        var r = data[p], g = data[p + 1], b = data[p + 2];
+        var mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        var mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        var v = mx / 255;
+        var s = mx > 0 ? (mx - mn) / mx : 0;
+        sampleN++;
+        if (s < 0.12 || v < 0.10) fam[8] += 1;
+        else {
+          var hue = hueOf(r, g, b, mx, mn);
+          var fi;
+          if (hue < 15 || hue >= 345) fi = 0;
+          else if (hue < 40) fi = 1;
+          else if (hue < 68) fi = 2;
+          else if (hue < 160) fi = 3;
+          else if (hue < 195) fi = 4;
+          else if (hue < 255) fi = 5;
+          else if (hue < 290) fi = 6;
+          else fi = 7;
+          fam[fi] += s * v + 0.12;
+        }
+        var yc = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        if (yc > 52 && s >= 0.12 && s <= 0.62 && v >= 0.2 && r > g && r > b) {
+          var cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+          var cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+          if (cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173) { skinC++; skinCbS += cb; skinCrS += cr; }
+        }
+        if (s <= 0.16 && v >= 0.22 && v <= 0.97) { nR += r; nG += g; nB += b; nC++; }
+      }
+    }
+    var famTot = 0; for (var fk = 0; fk < 9; fk++) famTot += fam[fk];
+    var shares = [];
+    for (var fk2 = 0; fk2 < 9; fk2++) shares.push({ i: fk2, s: famTot > 0 ? fam[fk2] / famTot : 0 });
+    shares.sort(function (a, b) { return b.s - a.s; });
+    var s1 = shares[0].s, s2 = shares[1].s, s3 = Math.max(0, 1 - s1 - s2);
+    var rule6030 = clamp(100 - (Math.abs(s1 - 0.60) * 110 + Math.abs(s2 - 0.30) * 85 + Math.abs(s3 - 0.10) * 55), 0, 100);
+    var chrom = shares.filter(function (x) { return x.i !== 8; });
+    var harmonyType = '단색·모노', typeScore = 78;
+    if (chrom.length >= 2 && chrom[0].s >= 0.10 && chrom[1].s >= 0.06) {
+      var hA = FAMILY_CENTERS[chrom[0].i], hB = FAMILY_CENTERS[chrom[1].i];
+      var hd = Math.abs(hA - hB); if (hd > 180) hd = 360 - hd;
+      if (hd <= 35) { harmonyType = '유사색 조화'; typeScore = 92; }
+      else if (hd >= 145 && hd <= 215) { harmonyType = '보색 대비'; typeScore = 95; }
+      else if ((hd >= 95 && hd < 145) || (hd > 215 && hd <= 265)) { harmonyType = '삼각 조화'; typeScore = 88; }
+      else { harmonyType = '혼합 배색'; typeScore = 72; }
+    } else if (shares[0].i === 8 && s1 >= 0.6) { harmonyType = '모노크롬'; typeScore = 86; }
+    var harmony2 = clamp(0.60 * rule6030 + 0.40 * typeScore, 0, 100);
+    var harmonyTypeScore = typeScore;
+    var skinVecScore = 0, skinCb = 0, skinCr = 0, skinRatio2 = skinC / Math.max(1, sampleN);
+    if (skinC > 30) {
+      skinCb = Math.round(skinCbS / skinC * 10) / 10; skinCr = Math.round(skinCrS / skinC * 10) / 10;
+      var sdx = (skinCb - 108) / 15, sdy = (skinCr - 150) / 13;
+      skinVecScore = clamp(100 - Math.sqrt(sdx * sdx + sdy * sdy) * 40, 0, 100);
+    }
+    var castRb2 = 0, castTint2 = 0, castMag = 0, castType = '중립', castScore = 84;
+    if (nC > Math.max(40, sampleN * 0.012)) {
+      var rM2 = nR / nC, gM2 = nG / nC, bM2 = nB / nC;
+      castRb2 = (rM2 - bM2) / (rM2 + bM2 + 1e-6);
+      castTint2 = (gM2 - (rM2 + bM2) / 2) / (gM2 + (rM2 + bM2) / 2 + 1e-6);
+      castMag = Math.sqrt(castRb2 * castRb2 + castTint2 * castTint2);
+      if (Math.abs(castRb2) <= 0.05 && Math.abs(castTint2) <= 0.03) castType = '중립';
+      else if (Math.abs(castRb2) * 1.2 >= Math.abs(castTint2)) castType = castRb2 > 0 ? '따뜻함(웜)' : '차가움(쿨)';
+      else castType = castTint2 > 0 ? '녹색 틴트' : '마젠타 틴트';
+      castScore = clamp(100 - (Math.max(0, Math.abs(castRb2) - 0.055) * 480 + Math.max(0, Math.abs(castTint2) - 0.030) * 560), 0, 100);
+    }
+
+    return {
+      v: 7,
+      tonal: {
+        clipHiArea: Math.round(clipHiArea * 1e4) / 1e4, clipLoArea: Math.round(clipLoArea * 1e4) / 1e4,
+        hiShoulder: Math.round(hiShoulder * 1000) / 1000, loShoulder: Math.round(loShoulder * 1000) / 1000,
+        rollHi: Math.round(rollHi * 1000) / 1000, rollLo: Math.round(rollLo * 1000) / 1000,
+        harshHi: Math.round(harshHi * 1000) / 1000, harshLo: Math.round(harshLo * 1000) / 1000,
+        drStops: Math.round(drStops * 100) / 100, p01: p01, p99: p99, p995: p995
+      },
+      saliency: {
+        cx: Math.round(sCx * 100) / 100, cy: Math.round(sCy * 100) / 100,
+        conc: Math.round(salConc * 1000) / 1000, strength: Math.round(salStrength * 100) / 100,
+        subjectShare: Math.round(subjShare * 1000) / 1000, anchorFit: Math.round(anchorFit * 100) / 100,
+        anchorWhere: anchorWhere, subjectSharp: Math.round(subjMag * 10) / 10, bgMag: Math.round(bgMag * 10) / 10,
+        bgClutter: Math.round(bgClutter * 10) / 10, sepRatio: Math.round(sepRatio * 100) / 100,
+        bokehQ: Math.round(bokehQ * 100) / 100, salScore: Math.round(salScore)
+      },
+      color: {
+        rule6030: Math.round(rule6030), harmonyType: harmonyType, harmonyScore: Math.round(harmony2), harmonyTypeScore: typeScore,
+        topShares: [Math.round(s1 * 100), Math.round(s2 * 100), Math.round(s3 * 100)],
+        topNames: [FAMILY_NAMES[shares[0].i], FAMILY_NAMES[shares[1].i], FAMILY_NAMES[shares[2].i]],
+        skinCb: skinCb, skinCr: skinCr, skinVecScore: Math.round(skinVecScore), skinRatio2: Math.round(skinRatio2 * 1000) / 1000,
+        castRb: Math.round(castRb2 * 1000) / 1000, castTint: Math.round(castTint2 * 1000) / 1000,
+        castMag: Math.round(castMag * 1000) / 1000, castType: castType, castScore: Math.round(castScore)
+      },
+      tilt: {
+        axis: tiltAxis, deg: Math.abs(tiltSigned2), signed: tiltSigned2, conf: tiltConf, share: tiltShare,
+        hDeg: hp.deg, hShare: hp.share, hConf: hp.conf, vDeg: vp.deg, vShare: vp.share, vConf: vp.conf
+      },
+      edgeMean: Math.round(edgeMean * 10) / 10
+    };
   }
 
   /* ------------------------------------------------------------------ */
@@ -2127,6 +2441,12 @@
 
   function subSharp(raw, genreId) {
     var sh = raw.sharp, g = GENRES[genreId], ex = raw.exposure;
+    var v7 = raw.vision || null;
+    var exifS = (raw.exif && raw.exif.found) ? raw.exif : null;
+    var exT = exifS ? (exifS.exposureTime || 0) : 0;
+    var exA = exifS ? (exifS.fNumber || 0) : 0;
+    var exIso = exifS ? (exifS.iso || 0) : 0;
+    var exFoc = exifS ? (exifS.focalLength35 || exifS.focalLength || 0) : 0;
     var items = [];
 
     // 1) Laplacian variance (noise-adjusted) — core focus sharpness
@@ -2178,6 +2498,30 @@
       sepRaw = '중앙/외곽 선명도비 ' + f1(b);
       sepNote = '스냅은 심도보다 순간 포착이 중요 — 피사체에 초점이 맞았는지 확인';
     }
+    // v7: saliency-based background separation / bokeh quality (subject mask vs background)
+    if (v7 && v7.saliency) {
+      var vs = v7.saliency;
+      var q; // 0..100 — per-genre expectation of what the background should do
+      var useQ = true;
+      if (g.sep === 'bokeh') q = vs.bokehQ * 100;
+      else if (g.sep === 'deep') { useQ = false; q = 0; }
+      else q = clamp(0.6 * vs.bokehQ * 100 + 0.4 * ramp(vs.subjectSharp, 9, 44) * 100, 0, 100);
+      if (useQ) sepScore = clamp(0.72 * sepScore + 0.28 * q, 0, 100);
+      sepRaw += ' · 피사체 주의집중 ' + Math.round(vs.salScore) + ' · 배경 선명도 ' + f1(vs.bgMag) + ' vs 피사체 ' + f1(vs.subjectSharp) + ' · 보케품질 ' + Math.round(vs.bokehQ * 100);
+      if (g.sep === 'bokeh' && vs.bokehQ >= 0.68) sepNote = '주피사체가 살아 있고 배경이 부드럽게 분리돼요 (보케 품질 ' + Math.round(vs.bokehQ * 100) + ')'; 
+      else if (g.sep === 'bokeh' && vs.bokehQ < 0.45) sepNote = '배경에 선이 많아 피사체 분리가 약해요 → 조리개 개방·배경 단순한 곳으로';
+    }
+    // v7 EXIF aperture depth expectation
+    if (exA > 0) {
+      if (g.sep === 'bokeh') {
+        if (exA <= 2.8 && b < 1.7) sepScore = clamp(sepScore + 5, 0, 100);
+        else if (exA >= 8 && b < 1.6) sepScore = clamp(sepScore - 8, 0, 100);
+        else if (exA <= 2.8 && b >= 1.7) sepScore = clamp(sepScore + 3, 0, 100);
+      } else if (g.sep === 'deep') {
+        if (exA >= 5.6 && exA <= 13) sepScore = clamp(sepScore + 4, 0, 100);
+        else if (exA <= 2.8 && b > 2.2) sepScore = clamp(sepScore - 6, 0, 100);
+      }
+    }
     items.push(subItem('sep', '피사체 분리(보케·심도)', sepScore, sepRaw, sepNote));
 
     // 5) directional shake / motion-blur estimate: only meaningful when the frame is soft
@@ -2202,6 +2546,19 @@
       '방향성 흔들림 거의 없음',
       shakeScore >= 60 ? '방향 선호가 다소 강해요 — 흔들림인지 장면 특성인지 확인' : '한 방향으로 퍼진 듯해요 → 손떨림 보정·셔터속도 확인',
       '강한 방향성 흔들림 의심 → 삼각대/더 빠른 셔터로 재촬영');
+    // v7: EXIF shutter — handheld rule 1/(35mm 환산 초점거리), tripod long-exposure tolerance
+    if (exT > 0) {
+      var handLimit = 1 / Math.max(20, exFoc || 50);
+      if (exT >= 0.5) {
+        if (softC < 0.35) { shakeScore = Math.max(shakeScore, 82); shakeNote = 'EXIF 장노출 ' + exShutterText(exifS) + ' — 삼각대 촬영 전제로 손떨림 판정 완화'; }
+        else shakeNote = 'EXIF 장노출 ' + exShutterText(exifS) + ' — 삼각대 미사용 시 흔들림 위험, 선명도 확인 필요';
+      } else if (exT > handLimit) {
+        var overRatio = exT / handLimit;
+        var handPen = clamp((overRatio - 1) / 3, 0, 1) * (softC > 0.15 ? 16 : 5);
+        shakeScore = clamp(shakeScore - handPen, 25, 100);
+        shakeNote = 'EXIF 셔터 ' + exShutterText(exifS) + ' < 1/' + Math.round(1 / handLimit) + 's(핸드헬드 임계' + (exFoc ? ' · ' + Math.round(exFoc) + 'mm' : '') + ')' + (softC > 0.15 ? ' — 흔들림 위험, 셔터 2스탑 빠르게·삼각대' : ' — IBIS로 버텼지만 한계 근접');
+      }
+    }
     items.push(subItem('shake', '방향성 흔들림 추정', shakeScore,
       '중앙 Y/X 에너지비 ' + f1(Math.max(ratioXY, 1 / ratioXY)) + ' · 전체 편향 ' + Math.round(sh.shake * 100) + '%' + (typeof sh.centerOrientShare === 'number' ? ' · 방향 집중 ' + pct(sh.centerOrientShare, 0) : ''),
       shakeNote));
@@ -2222,12 +2579,15 @@
     // veiling glare from clipped highlights steals detail
     var glareGrace = Math.max(silS, (raw.style && raw.style.highContrast) || 0);
     if (ex.clipHi > 0.06 && glareGrace < 0.45) score -= Math.min(26, (ex.clipHi - 0.06) * 180);
-    if (sh.noiseSigma > 4) score -= Math.min(14, (sh.noiseSigma - 4) * 2.6);
+    // v7: high-ISO noise tolerance — a deliberate ISO 3200+ night exposure is allowed more grain
+    var isoTol = 0;
+    if (exIso >= 1600) isoTol = Math.min(2.2, Math.log2(exIso / 800) * 0.6) * ((ex.darkFrac > 0.15 || g.tone.lowKey) ? 1 : 0.35);
+    if (sh.noiseSigma > 4 + isoTol) score -= Math.min(14, (sh.noiseSigma - 4 - isoTol) * 2.6);
     // v6: a soft frame whose centre is strongly directional is motion blur — a real defect
     // on top of plain softness (isotropic defocus keeps anisoC low).
     if (softC > 0.20 && anisoC > 1.35 && glareGrace < 0.45) score -= Math.min(10, (anisoC - 1.35) * 6 * softC);
     score = clamp(score, 0, 100);
-    return { score: score, items: items };
+    return { score: score, items: items, isoTol: Math.round(isoTol * 100) / 100 };
   }
 
   function subExposure(raw, genreId) {
@@ -2236,6 +2596,10 @@
     var sil = st.silhouette || 0, hc = st.highContrast || 0, hk = st.highKey || 0, lk = st.lowKey || 0;
     var protectHi = Math.max(sil, hc, hk * 0.85);
     var protectLo = Math.max(sil, hc, lk * 0.85);
+    var v7 = raw.vision || null;
+    var exifE = (raw.exif && raw.exif.found) ? raw.exif : null;
+    var exIso = exifE ? (exifE.iso || 0) : 0;
+    var exT = exifE ? (exifE.exposureTime || 0) : 0;
     var items = [];
 
     // 1) mean luminance: highest near the centre of the genre-appropriate range
@@ -2286,8 +2650,17 @@
     var rangeScore = clamp(100 * (rangeBasis - rangeLo) / (rangeTgt - rangeLo), 0, 100);
     // deliberate low-key / high-key / silhouette simply have a narrower or one-sided range
     if (sil >= 0.45 || hk >= 0.5 || lk >= 0.5) rangeScore = Math.max(rangeScore, 78);
+    var drTxt = '';
+    if (v7 && v7.tonal) {
+      var drLo = tone.lowKey ? 0.8 : 1.0, drHi = tone.lowKey ? 2.8 : 3.4;
+      if (tone.p995) { drLo = 0.8; drHi = 3.2; }
+      var drScore = 100 * ramp(v7.tonal.drStops, drLo, drHi);
+      rangeScore = clamp(0.85 * rangeScore + 0.15 * drScore, 0, 100);
+      if (sil >= 0.45 || hk >= 0.5 || lk >= 0.5) rangeScore = Math.max(rangeScore, 78);
+      drTxt = ' · DR ' + f1(v7.tonal.drStops) + '스톱(p1–p99.5)';
+    }
     items.push(subItem('range', '유효 다이내믹 레인지', rangeScore,
-      'p02–p' + (tone.p995 ? '99.5' : '98') + ' ' + Math.round(ex.p02) + '–' + Math.round(pTop) + ' (' + pct(rangeBasis, 0) + ') · 표준편차 ' + Math.round(ex.std),
+      'p02–p' + (tone.p995 ? '99.5' : '98') + ' ' + Math.round(ex.p02) + '–' + Math.round(pTop) + ' (' + pct(rangeBasis, 0) + ') · 표준편차 ' + Math.round(ex.std) + drTxt,
       bandNote(rangeScore,
         '어두운 면부터 밝은 면까지 폭이 넓어요',
         rangeScore >= 60 ? '레인지가 조금 좁아요 → 대비 +10~15·화이트/블랙 조정' : '계조 폭이 좁아 밋밋해요 → 대비 +15, RAW 현상 권장',
@@ -2319,11 +2692,30 @@
         loScore >= 60 ? '어두운 부분 일부가 뭉개졌어요 → 그림자 +20~30' : '섀도우 ' + pct(ex.clipLo) + ' 뭉개짐 → 노출 +0.5EV 또는 그림자 +40',
         '암부 대량 손실(' + pct(ex.clipLo) + ') → 노출 +1EV·HDR/재촬영')));
 
-    // 6) dark noise estimate
+    // 5b) v7 highlight / shadow rolloff — clipping area + gradation smoothness
+    var rollScore = 82, rollRaw = '롤오프 데이터 없음 (v7 분석 필요)';
+    if (v7 && v7.tonal) {
+      var vt = v7.tonal;
+      var rHiN = protectHi >= 0.45 ? Math.max(vt.rollHi, 0.55) : vt.rollHi;
+      var rLoN = protectLo >= 0.45 ? Math.max(vt.rollLo, 0.55) : vt.rollLo;
+      rollScore = clamp(100 * (0.55 * rHiN + 0.45 * rLoN), 0, 100);
+      rollRaw = '하이라이트 롤오프 ' + pct(rHiN, 0) + ' (≥253 클립 ' + pct(vt.clipHiArea, 2) + ' · 날카로움 ' + pct(vt.harshHi, 0) + ') · 섀도우 롤오프 ' + pct(rLoN, 0) + ' (≤2 클립 ' + pct(vt.clipLoArea, 2) + ')';
+      if (vt.clipHiArea >= 0.03 && protectHi < 0.45) rollScore = clamp(rollScore - Math.min(22, (vt.clipHiArea - 0.02) * 500), 0, 100);
+    }
+    items.push(subItem('roll', '하이라이트·섀도우 롤오프', rollScore, rollRaw,
+      bandNote(rollScore,
+        '클립 없이 계조가 부드럽게 이어져요',
+        rollScore >= 60 ? '하이라이트/섀도우 경계가 조금 급해요 → 하이라이트 -15~25, 그림자 +10~20' : '계조가 날카롭게 끊겨요 → 하이라이트 -30 · 그림자 +25 · HDR/RAW 현상',
+        '롤오프가 무너졌어요 — 노출 재설정·RAW 현상 권장')));
+
+    // 6) dark noise estimate (v7: EXIF high-ISO tolerance)
     var noiseEst = ex.darkNoise;
-    var noiseScore = clamp(100 - Math.max(0, noiseEst - 1.6) * 8.5, 0, 100);
+    var isoTolE = 0;
+    if (exIso >= 1600) isoTolE = Math.min(2.2, Math.log2(exIso / 800) * 0.6) * ((ex.darkFrac > 0.15 || tone.lowKey) ? 1 : 0.35);
+    var noiseScore = clamp(100 - Math.max(0, noiseEst - 1.6 - isoTolE) * 8.5, 0, 100);
+    var noiseTolTxt = isoTolE > 0.05 ? ' · EXIF ISO ' + exIso + ' 허용치 +' + f1(isoTolE) + 'σ' : '';
     items.push(subItem('noise', '암부 노이즈 추정', noiseScore,
-      'σ≈' + f1(ex.noiseSigma) + ' · 색노이즈 ' + f1(ex.chromaNoise),
+      'σ≈' + f1(ex.noiseSigma) + ' · 색노이즈 ' + f1(ex.chromaNoise) + noiseTolTxt,
       bandNote(noiseScore,
         '노이즈가 적어 깨끗해요',
         noiseScore >= 60 ? '노이즈가 약간 보여요 → 노이즈 리덕션 -10~20' : '암부 노이즈 높음(추정 σ ' + f1(noiseEst) + ') → 노이즈 리덕션·셔터스피드 조정·ISO 낮추기',
@@ -2357,10 +2749,10 @@
     items.push(subItem('backlight', '역광·피사체 노출 밸런스', blScore, blRaw, blNote));
 
     var wts = tone.lowKey
-      ? { mean: 0.18, zone: 0.12, range: 0.16, hi: 0.15, lo: 0.11, noise: 0.18, backlight: 0.10 }
-      : { mean: 0.23, zone: 0.14, range: 0.20, hi: 0.17, lo: 0.09, noise: 0.09, backlight: 0.08 };
+      ? { mean: 0.15, zone: 0.10, range: 0.14, hi: 0.13, lo: 0.10, noise: 0.16, backlight: 0.08, roll: 0.14 }
+      : { mean: 0.20, zone: 0.12, range: 0.17, hi: 0.15, lo: 0.08, noise: 0.08, backlight: 0.07, roll: 0.13 };
     var score = wts.mean * meanScore + wts.zone * zoneScore + wts.range * rangeScore +
-      wts.hi * hiScore + wts.lo * loScore + wts.noise * noiseScore + wts.backlight * blScore;
+      wts.hi * hiScore + wts.lo * loScore + wts.noise * noiseScore + wts.backlight * blScore + wts.roll * rollScore;
     return { score: clamp(score, 0, 100), items: items };
   }
 
@@ -2399,7 +2791,25 @@
           '여백·깊이·리드룸이 살아 있는 구도예요',
           spc >= 55 ? '공간 활용에 다듬을 부분이 있어요 — 구도 30지표 참고' : '화면이 빽빽하거나 평면적이에요 → 여백·전경 요소로 공간 만들기',
           '공간·깊이감이 부족해요')));
-      var score = 0.44 * stS + 0.19 * bal + 0.21 * hyg + 0.16 * spc;
+      // v7: Hough-lite edge-angle histogram tilt + saliency anchor
+      var v7c = raw.vision || null;
+      var houghScore = 78, houghRaw = 'Hough-lite 데이터 없음 (v7 분석 필요)', houghNote = '기울기 정밀 판정 건너뜀';
+      if (v7c && v7c.tilt) {
+        var vt = v7c.tilt;
+        houghScore = vt.axis === 'none' ? 84 : clamp(100 - vt.deg * 11, 8, 100);
+        houghRaw = vt.axis === 'none' ? '뚜렷한 수평·수직 에지 없음 (신뢰 ' + pct(vt.conf, 0) + ')' : '수평 ' + f1(vt.hDeg) + '°(신뢰 ' + pct(vt.hConf, 0) + ') · 수직 ' + f1(vt.vDeg) + '°(신뢰 ' + pct(vt.vConf, 0) + ') · 채택 ' + (vt.axis === 'h' ? '수평' : '수직') + ' ' + f1(vt.deg) + '°';
+        houghNote = vt.axis === 'none' ? '기준선이 불명확해 중립 처리' : (vt.deg >= 2.5 ? (vt.signed > 0 ? '시계' : '반시계') + ' 방향 ' + f1(vt.deg) + '° 기울어짐 → ' + (vt.signed > 0 ? '반시계' : '시계') + ' ' + f1(vt.deg) + '° 회전 보정' : (vt.deg >= 0.8 ? '미세 기울기 ' + f1(vt.deg) + '° → 회전 보정 권장' : '수평·수직이 반듯해요 (Hough-lite 정밀)'));
+      }
+      items.push(subItem('hough', '수평·수직 정밀 기울기 (Hough-lite)', houghScore, houghRaw, houghNote));
+      var salScoreC = 80, salRaw = 'Saliency 데이터 없음 (v7 분석 필요)', salNote = '주피사체 집중도 판정 건너뜀';
+      if (v7c && v7c.saliency) {
+        var vs = v7c.saliency;
+        salScoreC = vs.salScore;
+        salRaw = '주피사체 (' + Math.round(vs.cx * 100) + '%, ' + Math.round(vs.cy * 100) + '%) · 집중도 ' + Math.round(vs.conc * 100) + '% · 주의집중 강도 ' + f1(vs.strength) + ' · 교점 적합 ' + Math.round(vs.anchorFit * 100) + '%';
+        salNote = bandNote(salScoreC, '주피사체에 시선이 자연스럽게 모여요 (Saliency 맵)', salScoreC >= 55 ? '주피사체가 조금 흩어져 보여요 → 크롭으로 교점에 집중' : '시선이 머물 주제가 약해요 → 주피사체를 키우고 배경 정리', '주피사체가 불분명해요 — 피사체 강조 재촬영');
+      }
+      items.push(subItem('salience', '주피사체 Saliency 집중도', salScoreC, salRaw, salNote));
+      var score = 0.36 * stS + 0.15 * bal + 0.17 * hyg + 0.12 * spc + 0.10 * houghScore + 0.10 * salScoreC;
       return { score: clamp(score, 0, 100), items: items };
     }
     // legacy v4 raw without comp30 (saved records): fall back to the v4 formula
@@ -2471,13 +2881,22 @@
     items.push(subItem('palette', '색의 감성·팔레트', palette,
       '평균 채도 ' + pct(co.satMean || 0) + ' · 색조 ' + (co.hueTones || 1) + '가지 · 과포화 ' + pct(co.oversatPct || 0, 2) + (st.monochrome >= 0.6 ? ' · 모노크롬' : ''),
       bandNote(palette, '색의 감정이 차분하고 조화로워요', palette >= 55 ? '채도/색조를 조금 다듬으면 감성이 더 또렷해져요' : '색이 밋밋하거나 과해요 → 팔레트를 2~3색으로 정리해 보세요', '색감이 무너져 있어요 — 채도·WB 재조정')));
-    // 4) subject story / focus of attention
+    // 4) subject story / focus of attention (v7: saliency map + bokeh quality)
     var storyForm = 48;
     if (k) storyForm = 0.5 * k.center + 0.5 * Math.max(k.lead_room, k.thirds_nodes, k.phi_nodes);
     var sep = ramp(sh.bokeh || 0, 1.2, 4.5) * 100;
-    var story = clamp(0.58 * storyForm + 0.42 * sep, 0, 100);
+    var story, storyRaw;
+    var v7m = raw.vision || null;
+    if (v7m && v7m.saliency) {
+      var sm = v7m.saliency;
+      story = clamp(0.42 * storyForm + 0.22 * sep + 0.20 * sm.salScore + 0.16 * sm.bokehQ * 100, 0, 100);
+      storyRaw = (k ? '중앙/교점 집중 ' + Math.round(storyForm) + ' · ' : '') + '배경 분리(보케비) ' + f1(sh.bokeh || 0) + ' · Saliency 집중 ' + Math.round(sm.salScore) + ' · 보케품질 ' + Math.round(sm.bokehQ * 100);
+    } else {
+      story = clamp(0.58 * storyForm + 0.42 * sep, 0, 100);
+      storyRaw = (k ? '중앙/교점 집중 ' + Math.round(storyForm) + ' · ' : '') + '배경 분리(보케비) ' + f1(sh.bokeh || 0);
+    }
     items.push(subItem('story', '주제 집중·스토리텔링', story,
-      (k ? '중앙/교점 집중 ' + Math.round(storyForm) + ' · ' : '') + '배경 분리(보케비) ' + f1(sh.bokeh || 0),
+      storyRaw,
       bandNote(story, '주제가 또렷해 시선이 한곳에 모여요', story >= 55 ? '주제가 조금 흐려요 — 피사체를 키우거나 배경을 정리해 보세요' : '주제가 잘 안 보여요 → 피사체에 더 가깝게, 배경 단순화', '무엇을 찍었는지 모호해요 — 주제를 정하고 확실히 담아 보세요')));
     var base = 0.28 * drama + 0.26 * light + 0.22 * palette + 0.24 * story;
     // pro style bonuses (실루엣 / 드라마틱 대비 / 하이·로우키 / 미니멀 / 모노크롬)
@@ -2495,6 +2914,8 @@
   function subColor(raw, genreId) {
     var co = raw.color, g = GENRES[genreId];
     var lk = g.tone.lowKey || 0;
+    var v7 = raw.vision || null;
+    var vc = (v7 && v7.color) ? v7.color : null;
     var items = [];
 
     // 1) saturation balance
@@ -2519,16 +2940,32 @@
         overScore >= 60 ? '과포화 픽셀이 조금 있어요 → 채도 -8~12' : '과포화 픽셀 ' + pct(co.oversatPct) + ' → 채도 -10~15, HSL 채도 제한',
         '색이 대량으로 날아갔어요 → 채도 대폭 낮춰 재현')));
 
-    // 3) hue harmony / diversity
+    // 3) hue harmony / diversity (v7: 60-30-10 + complementary / analogous type)
     var harmonyScore = 36 + 54 * ramp(co.hueEntropy, 0.12, 0.66);
     if (co.hueTones >= 3) harmonyScore += 5;
     harmonyScore = clamp(harmonyScore, 0, 95);
-    items.push(subItem('harmony', '색조 조화·다양성', harmonyScore,
-      '색조 ' + (co.hueTones || 1) + '가지 · 엔트로피 ' + pct(co.hueEntropy, 0) + ' · 컬러풀 ' + f1(co.colorfulness),
+    var harmonyRaw = '색조 ' + (co.hueTones || 1) + '가지 · 엔트로피 ' + pct(co.hueEntropy, 0) + ' · 컬러풀 ' + f1(co.colorfulness);
+    if (vc) {
+      harmonyScore = clamp(0.50 * harmonyScore + 0.50 * (vc.harmonyTypeScore != null ? vc.harmonyTypeScore : vc.harmonyScore), 0, 100);
+      harmonyRaw += ' · 배색 유형 ' + vc.harmonyType + ' (' + vc.harmonyScore + ') · 주색/보조/강조 ' + vc.topShares[0] + '/' + vc.topShares[1] + '/' + vc.topShares[2] + '%';
+    }
+    items.push(subItem('harmony', '색조 조화·다양성', harmonyScore, harmonyRaw,
       bandNote(harmonyScore,
-        '색조가 다양하면서 조화로워요',
+        '색조가 다양하면서 조화로워요' + (vc ? ' (' + vc.harmonyType + ')' : ''),
         harmonyScore >= 60 ? '색조가 한쪽에 몰려 있어요 — 단색 무드라면 OK, 아니라면 보색/유사색 활용' : '색조가 단조로워요 → 보색/유사색 대비를 의식해 보정',
         '색 정보가 거의 한 가지 톤이에요')));
+
+    // 3b) v7: 60-30-10 colour rule
+    var ruleScore = 76, ruleRaw = '배색 분포 데이터 없음 (v7 분석 필요)';
+    if (vc) {
+      ruleScore = vc.rule6030;
+      ruleRaw = '주색 ' + vc.topNames[0] + ' ' + vc.topShares[0] + '% · 보조 ' + vc.topNames[1] + ' ' + vc.topShares[1] + '% · 강조 ' + vc.topNames[2] + ' ' + vc.topShares[2] + '% (60-30-10 목표)';
+    }
+    items.push(subItem('rule', '60-30-10 배색 균형', ruleScore, ruleRaw,
+      bandNote(ruleScore,
+        '주색 60 · 보조 30 · 강조 10 배색에 잘 들어요',
+        ruleScore >= 60 ? '색 비율이 살짝 치우쳤어요 → 주색을 넓히거나 포인트색을 줄이기' : '색이 고르게 섞여 중심색이 없어요 → 주색 하나를 정하고 포인트색은 10%로',
+        '배색 비율이 무너져 색이 산만해요 — 팔레트를 2~3색으로 정리')));
 
     // 4) skin-tone naturalness (when a face-like skin region is present)
     var hasSkin = co.skinRatio >= 0.02 && co.skinRatio <= 0.35 && raw.scene && raw.scene.skinAspect >= 0.30 && raw.scene.skinAspect <= 1.35 && raw.scene.skinClusterShare >= 0.25 && !(raw.style && raw.style.silhouette >= 0.45);
@@ -2538,6 +2975,10 @@
       var satFit = bell(co.skinSat, 0.33, 0.22) * 100;
       skinScore = clamp(0.55 * hueFit + 0.45 * satFit, 0, 100);
       skinRaw = '평균 피부 색조 ' + Math.round(co.skinHue) + '° · 채도 ' + pct(co.skinSat) + ' · 면적 ' + pct(co.skinRatio);
+      if (vc && vc.skinVecScore > 0) {
+        skinScore = clamp(0.58 * skinScore + 0.42 * vc.skinVecScore, 0, 100);
+        skinRaw += ' · 피부 크로마 벡터 Cb ' + vc.skinCb + ' / Cr ' + vc.skinCr + ' (이상 108/150) → 벡터 일치 ' + vc.skinVecScore + '%';
+      }
       skinNote = bandNote(skinScore,
         '피부톤이 자연스러워요',
         skinScore >= 60 ? '피부톤이 약간 치우쳤어요 → 오렌지/마젠타 방향 미세 조정' : '피부톤이 부자연스러워요 → 색조와 채도를 자연 범위로 보정',
@@ -2545,17 +2986,21 @@
     }
     items.push(subItem('skin', '피부톤 자연도', skinScore, skinRaw, skinNote));
 
-    // 5) colour cast balance
+    // 5) colour cast balance (v7: cast vector + type)
     var gf = raw.wb && raw.wb.wbSrc === 'grayworld' ? 0.5 : 1;
     var castScore = clamp(100 - (Math.max(0, Math.abs(co.castRb) - 0.06 * (1 + lk * 1.5)) * 480 * (1 - lk * 0.6) + Math.max(0, Math.abs(co.castTint) - 0.035 * (1 + lk * 1.5)) * 560 * (1 - lk * 0.6)) * gf, 0, 100);
-    items.push(subItem('cast', '컬러 캐스트 균형', castScore,
-      'R/B 편차 ' + f2(co.castRb) + ' · G 틴트 ' + f2(co.castTint),
+    var castRaw = 'R/B 편차 ' + f2(co.castRb) + ' · G 틴트 ' + f2(co.castTint);
+    if (vc) {
+      castScore = clamp(0.55 * castScore + 0.45 * vc.castScore, 0, 100);
+      castRaw += ' · 캐스트 ' + vc.castType + ' (크기 ' + f2(vc.castMag) + ') · 중성영역 R/B ' + f2(vc.castRb) + ' · 틴트 ' + f2(vc.castTint);
+    }
+    items.push(subItem('cast', '컬러 캐스트 균형', castScore, castRaw,
       bandNote(castScore,
-        '색 균형이 중립에 가까워요',
+        '색 균형이 중립에 가까워요' + (vc ? ' (캐스트: ' + vc.castType + ')' : ''),
         castScore >= 60 ? '색이 한쪽으로 약간 치우쳤어요 → 색온도/틴트 미세 조정' : '컬러 캐스트가 뚜렷해요 → 화이트밸런스 보정',
         '강한 색 치우침 — WB 재설정 필요')));
 
-    var base4 = 0.24 * satScore + 0.20 * overScore + 0.20 * harmonyScore + 0.16 * castScore; // weights sum 0.80
+    var base4 = 0.22 * satScore + 0.18 * overScore + 0.16 * harmonyScore + 0.13 * castScore + 0.11 * ruleScore; // weights sum 0.80
     var score;
     if (hasSkin) score = base4 + 0.20 * skinScore;
     else score = base4 + 0.20 * (base4 / 0.80); // redistribute skin weight when no skin is present
@@ -2634,7 +3079,7 @@
    * subtags / backlight balance fields). */
   function normalizeRaw(raw) {
     if (!raw || typeof raw !== 'object') return null;
-    if (raw.v === VERSION && raw.scene && raw.sceneAuto && raw.comp30) return raw;
+    if (raw.v === VERSION && raw.scene && raw.sceneAuto && raw.comp30 && ('vision' in raw)) return raw;
     var r = JSON.parse(JSON.stringify(raw));
     function num(v, d) { return typeof v === 'number' && isFinite(v) ? v : d; }
     var wasV1 = !raw.scene;
@@ -2755,6 +3200,7 @@
     }
 
     r.v = VERSION;
+    r.vision = (raw.vision && raw.vision.v === 7) ? raw.vision : null;
     r.dhash = typeof raw.dhash === 'string' ? raw.dhash : '';
     r.hist64 = Array.isArray(raw.hist64) && raw.hist64.length === 64 ? raw.hist64.slice() : [];
     r.palette = Array.isArray(raw.palette) ? raw.palette.slice() : [];
@@ -2822,8 +3268,12 @@
     if (ms.sharp < 26) caps.push({ cap: 29, reason: '심각한 초점 나감·흔들림 (초점 ' + Math.round(ms.sharp) + '점)' });
     else if (ms.sharp < 38) caps.push({ cap: 42, reason: '초점·흔들림 결함 (초점 ' + Math.round(ms.sharp) + '점)' });
     else if (ms.sharp < 48 && (st.silhouette || 0) < 0.5) caps.push({ cap: 58, reason: '선명도 부족 (초점 ' + Math.round(ms.sharp) + '점)' });
-    if (ex.darkNoise >= 5.2) caps.push({ cap: 29, reason: '노이즈 과다 (σ ' + f1(ex.darkNoise) + ')' });
-    else if (ex.darkNoise >= 4.2) caps.push({ cap: 44, reason: '노이즈 과다 (σ ' + f1(ex.darkNoise) + ')' });
+    /* v7: high-ISO noise tolerance — a deliberate ISO 3200+ low-light exposure may keep more grain */
+    var exifCap = (raw.exif && raw.exif.found) ? raw.exif : null;
+    var isoTolCap = 0;
+    if (exifCap && exifCap.iso >= 1600) isoTolCap = Math.min(1.6, Math.log2(exifCap.iso / 800) * 0.5) * ((ex.darkFrac > 0.15 || g.tone.lowKey) ? 1 : 0.35);
+    if (ex.darkNoise >= 5.2 + isoTolCap) caps.push({ cap: 29, reason: '노이즈 과다 (σ ' + f1(ex.darkNoise) + (isoTolCap > 0 ? ' · ISO ' + exifCap.iso + ' 허용치 +' + f1(isoTolCap) + ' 반영' : '') + ')' });
+    else if (ex.darkNoise >= 4.2 + isoTolCap) caps.push({ cap: 44, reason: '노이즈 과다 (σ ' + f1(ex.darkNoise) + (isoTolCap > 0 ? ' · ISO ' + exifCap.iso + ' 허용치 +' + f1(isoTolCap) + ' 반영' : '') + ')' });
     if (protHi < 0.45) {
       if (ex.clipHi >= 0.20) caps.push({ cap: 48, reason: '하이라이트 ' + pct(ex.clipHi) + ' 날아감' });
       else if (ex.clipHi >= 0.10) caps.push({ cap: 58, reason: '하이라이트 ' + pct(ex.clipHi) + ' 날아감' });
@@ -2836,7 +3286,9 @@
     if ((scnCap.backlight || 0) > 55 && (scnCap.outerLum || 0) > 100 && (scnCap.centerLum || 0) < 70 && g.tone.lowKey < 0.5 && (st.silhouette || 0) < 0.5) {
       caps.push({ cap: 45, reason: '강한 역광으로 피사체 언더익스포저 (중앙 ' + Math.round(scnCap.centerLum) + ' vs 배경 ' + Math.round(scnCap.outerLum) + ')' });
     }
-    if (cp.hasLine && cp.tiltDeg >= 6 && genre !== 'street') caps.push({ cap: 68, reason: '수평·수직선 ' + f1(cp.tiltDeg) + '° 기울어짐' });
+    var vTiltDeg = (raw.vision && raw.vision.tilt && raw.vision.tilt.axis !== 'none') ? raw.vision.tilt.deg : 0;
+    var tiltCapDeg = Math.max(cp.tiltDeg, vTiltDeg);
+    if (tiltCapDeg >= 6 && genre !== 'street') caps.push({ cap: 68, reason: '수평·수직선 ' + f1(tiltCapDeg) + '° 기울어짐' });
     if (raw.color && raw.color.oversatPct >= 0.06) caps.push({ cap: 60, reason: '과포화 픽셀 ' + pct(raw.color.oversatPct) + ' — 색이 날아감' });
     var appliedCap = null;
     if (caps.length) {
@@ -2861,6 +3313,8 @@
       subs: subs
     };
     for (var j = 0; j < METRICS.length; j++) out[METRICS[j]] = Math.round(ms[METRICS[j]]);
+    /* v7: expert comment — why this score, 1–2 strength lines, TOP-3 numeric fixes */
+    try { out.expert = expertComment(raw, out); } catch (eExp) { out.expert = null; }
     return out;
   }
 
@@ -2870,6 +3324,40 @@
     if (!scores) return true;
     var min = Math.min(scores.sharp, scores.exposure, scores.composition, scores.color, scores.wb, scores.mood != null ? scores.mood : 100);
     return scores.total < 50 || min < 40 || scores.grade === 'C' || scores.grade === 'D';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* v7 expert comment — strengths + TOP-3 numeric fixes                */
+  /* ------------------------------------------------------------------ */
+
+  function expertComment(rawIn, scores) {
+    var raw = normalizeRaw(rawIn);
+    if (!raw || !scores) return { why: '', strengths: [], fixes: [] };
+    var names = { sharp: '초점·선명도', exposure: '노출·다이내믹', composition: '구도·밸런스', color: '색감·조화', wb: '색온도·WB', mood: '감성·무드' };
+    var order = METRICS.slice().sort(function (a, b) { return (scores[b] || 0) - (scores[a] || 0); });
+    var strengths = [];
+    for (var i = 0; i < order.length && strengths.length < 2; i++) {
+      var m = order[i], v = scores[m] || 0;
+      if (v < 72 && strengths.length >= 1) continue;
+      var sub = (scores.subs && scores.subs[m] && scores.subs[m].items) ? scores.subs[m].items.slice() : [];
+      var bestSub = sub.sort(function (a, b) { return b.score - a.score; })[0];
+      var line = names[m] + ' ' + Math.round(v) + '점';
+      if (bestSub) line += ' — ' + bestSub.label + ' ' + bestSub.score + '점 (' + bestSub.raw + ')';
+      else line += ' — ' + metricDetail(raw, m);
+      if (m === 'sharp' && raw.exif && raw.exif.found) {
+        var exb = [];
+        if (raw.exif.fNumber) exb.push('f/' + raw.exif.fNumber);
+        if (raw.exif.exposureTime) exb.push(exShutterText(raw.exif));
+        if (raw.exif.iso) exb.push('ISO ' + raw.exif.iso);
+        if (exb.length) line += ' · EXIF ' + exb.join(' ');
+      }
+      strengths.push(line);
+    }
+    var rec = buildRecipe(raw, scores) || [];
+    var fixes = [];
+    for (var k = 0; k < rec.length && k < 3; k++) fixes.push((k + 1) + '. ' + rec[k].title + ': ' + rec[k].action + ' — ' + rec[k].why);
+    var why = '종합 ' + scores.total + '점(' + scores.grade + ') = 지표 가중 ' + scores.weighted + '점 − 약점 감점 ' + scores.penalty + ' + 보너스 ' + scores.bonus + (scores.appliedCap != null ? ' → 상한 ' + scores.appliedCap + '점 적용' : '');
+    return { why: why, strengths: strengths, fixes: fixes };
   }
 
   /* ------------------------------------------------------------------ */
@@ -2945,6 +3433,16 @@
     }
 
     // ---- composition ----
+    var v7d = raw.vision || null;
+    if (v7d && v7d.tilt && v7d.tilt.axis !== 'none' && v7d.tilt.deg >= 1.2 && (!cp.hasLine || Math.abs(v7d.tilt.deg - cp.tiltDeg) >= 0.6)) {
+      warnings.push({ m: 'composition', text: 'Hough-lite 정밀 기울기 ' + f1(v7d.tilt.deg) + '° (' + (v7d.tilt.axis === 'h' ? '수평' : '수직') + '선 · 신뢰 ' + pct(v7d.tilt.conf, 0) + ') → ' + (v7d.tilt.signed > 0 ? '반시계' : '시계') + ' ' + f1(v7d.tilt.deg) + '° 회전 보정' });
+    }
+    if (v7d && v7d.tonal && protHiD < 0.45 && v7d.tonal.clipHiArea >= 0.025 && v7d.tonal.rollHi < 0.6) {
+      warnings.push({ m: 'exposure', text: '하이라이트 롤오프 급함 (≥253 클립 ' + pct(v7d.tonal.clipHiArea, 2) + ' · 롤오프 ' + pct(v7d.tonal.rollHi, 0) + ') → 하이라이트 -20~30·노출 -0.5EV' });
+    }
+    if (v7d && v7d.tonal && protLoD < 0.45 && v7d.tonal.clipLoArea >= 0.06 && v7d.tonal.rollLo < 0.6) {
+      warnings.push({ m: 'exposure', text: '섀도우 롤오프 급함 (≤2 클립 ' + pct(v7d.tonal.clipLoArea, 2) + ' · 롤오프 ' + pct(v7d.tonal.rollLo, 0) + ') → 그림자 +25~40' });
+    }
     if (cp.hasLine && cp.tiltDeg >= 1.5) {
       var dirTxt = cp.tiltSigned > 0 ? '오른쪽(시계 방향)' : '왼쪽(반시계)';
       warnings.push({ m: 'composition', text: '수평·수직선이 ' + dirTxt + '으로 약 ' + f1(cp.tiltDeg) + '° 기울어졌어요 → ' + (cp.tiltSigned > 0 ? '반시계' : '시계') + ' ' + f1(cp.tiltDeg) + '° 회전 보정' });
@@ -3065,6 +3563,12 @@
     }
 
     // ---- strengths (strict: only for genuinely high scores) ----
+    if (v7d && v7d.saliency && v7d.saliency.bokehQ >= 0.68 && (scores.genre === 'portrait' || scores.genre === 'food' || scores.genre === 'macro')) {
+      strengths.push({ m: 'sharp', text: '배경 분리·보케 품질 우수 (보케 품질 ' + Math.round(v7d.saliency.bokehQ * 100) + ' · Saliency 집중도 ' + Math.round(v7d.saliency.salScore) + ')' });
+    }
+    if (v7d && v7d.color && v7d.color.harmonyType !== '혼합 배색' && v7d.color.rule6030 >= 76) {
+      strengths.push({ m: 'color', text: '배색 균형 우수 — ' + v7d.color.harmonyType + ' (주색/보조/강조 ' + v7d.color.topShares[0] + '/' + v7d.color.topShares[1] + '/' + v7d.color.topShares[2] + '% · 60-30-10 점수 ' + v7d.color.rule6030 + ')' });
+    }
     if (scores.sharp >= 82) strengths.push({ m: 'sharp', text: '초점이 또렷해요 (라플라시안 분산 ' + fmtInt(sh.lapBlend) + ' · 미세 대비 ' + f1(sh.microContrast) + ')' });
     if (scores.exposure >= 84) strengths.push({ m: 'exposure', text: '노출이 균형 잡혀 있어요 (평균 휘도 ' + Math.round(ex.mean) + ' · 하이라이트 날림 ' + pct(ex.clipHi) + ' · 레인지 ' + pct(ex.spread, 0) + ')' });
     if (scores.composition >= 82) strengths.push({ m: 'composition', text: '구도가 안정적이에요 (' + (cp.anchorWhere === 'thirds' ? '삼분할 교점' : '중앙') + ' 배치 · 기울기 ' + f1(cp.tiltDeg) + '°)' });
@@ -3165,11 +3669,34 @@
     }
 
     // 8) tilt
+    var v7r = raw.vision || null;
     if (cp.hasLine && cp.tiltDeg >= 1.0) {
       var deg = Math.round(cp.tiltDeg * 10) / 10;
       var rotSign = cp.tiltSigned > 0 ? '-' : '+';
       add('수평·수직', '회전 ' + rotSign + deg.toFixed(1) + '° · 자동 크롭',
         (cp.tiltSigned > 0 ? '오른쪽(시계)' : '왼쪽(반시계)') + '으로 ' + deg.toFixed(1) + '° 기울어짐', cp.tiltDeg * 16 + 10);
+    }
+    if (v7r && v7r.tilt && v7r.tilt.axis !== 'none' && v7r.tilt.deg >= 1.0) {
+      var alreadyTilt = cp.hasLine && Math.abs(cp.tiltDeg - v7r.tilt.deg) < 0.6;
+      if (!alreadyTilt) {
+        var vtd = Math.round(v7r.tilt.deg * 10) / 10;
+        add('수평·수직(Hough-lite)', '회전 ' + (v7r.tilt.signed > 0 ? '-' : '+') + vtd.toFixed(1) + '° · 자동 크롭',
+          (v7r.tilt.axis === 'h' ? '수평' : '수직') + ' 에지가 ' + vtd.toFixed(1) + '° 기울어짐 (에지 각도 히스토그램 신뢰 ' + pct(v7r.tilt.conf, 0) + ')', vtd * 14 + 16);
+      }
+    }
+    /* v7: rolloff repair with concrete numbers */
+    if (v7r && v7r.tonal && protHiR < 0.45 && v7r.tonal.rollHi < 0.62) {
+      add('하이라이트 롤오프', '하이라이트 -' + clamp(r5((0.70 - v7r.tonal.rollHi) * 80), 15, 45) + ' · 노출 -0.3EV',
+        '롤오프 ' + pct(v7r.tonal.rollHi, 0) + ' · ≥253 클립 ' + pct(v7r.tonal.clipHiArea, 2), 42 + (0.70 - v7r.tonal.rollHi) * 70);
+    }
+    if (v7r && v7r.tonal && protLoR < 0.45 && v7r.tonal.rollLo < 0.58) {
+      add('섀도우 롤오프', '그림자 +' + clamp(r5((0.70 - v7r.tonal.rollLo) * 90), 15, 45) + ' · 블랙 -3',
+        '롤오프 ' + pct(v7r.tonal.rollLo, 0) + ' · ≤2 클립 ' + pct(v7r.tonal.clipLoArea, 2), 36 + (0.70 - v7r.tonal.rollLo) * 60);
+    }
+    /* v7: 60-30-10 colour balance */
+    if (v7r && v7r.color && v7r.color.rule6030 < 55) {
+      add('배색 60-30-10', '주색 비중을 60%로 넓히고 포인트색을 10% 이하로 정리 · 채도 -' + clamp(r5((60 - v7r.color.rule6030) * 0.4), 5, 20),
+        '주색/보조/강조 ' + v7r.color.topShares[0] + '/' + v7r.color.topShares[1] + '/' + v7r.color.topShares[2] + '% — ' + v7r.color.harmonyType, 28 + (60 - v7r.color.rule6030) * 0.55);
     }
 
     // 9) white balance (astro night skies are naturally cool — skip temperature advice)
@@ -3320,6 +3847,8 @@
     GRADE_ORDER: GRADE_ORDER,
     FINAL_CURVE: FINAL_CURVE,
     analyzePixels: analyzePixels,
+    analyzeVision: analyzeVision,
+    expertComment: expertComment,
     analyzeComp30: analyzeComp30,
     analyzeStyle: analyzeStyle,
     applyStyleSubtags: applyStyleSubtags,

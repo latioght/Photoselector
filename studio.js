@@ -442,7 +442,7 @@
     }
     if (!tex && !wire) {
       ctx.fillStyle = 'rgba(155,163,180,0.85)';
-      ctx.font = '13px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+      ctx.font = '13px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
       ctx.fillText('텍스처·와이어프레임을 하나 이상 켜 주세요', 16, 24);
     }
   }
@@ -1052,17 +1052,17 @@
       var barCenterY = baseY + (H - baseY) / 2;
       var single = [titleLine, line1, line2].filter(Boolean).join('  ·  ');
       ctx.fillStyle = S.fg;
-      ctx.font = '600 ' + Math.round(fz * 0.78) + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+      ctx.font = '600 ' + Math.round(fz * 0.78) + 'px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       ctx.fillText(single, px, barCenterY + fz * 0.28, innerW);
     } else if (styleId === 'polaroid') {
       ctx.fillStyle = S.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      ctx.font = '400 ' + Math.round(fz * 1.45) + 'px "Nanum Pen Script", "Gaegu", "Noto Sans KR", cursive, sans-serif';
+      ctx.font = '400 ' + Math.round(fz * 1.45) + 'px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
       var capY = baseY + (H - baseY) * 0.5;
       var cap = [f.custom || '', f.date].filter(Boolean).join('   ');
       ctx.fillText(cap, W / 2, capY + 4, innerW);
       if (titleLine) {
-        ctx.font = '500 ' + Math.round(fz * 0.62) + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+        ctx.font = '500 ' + Math.round(fz * 0.62) + 'px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
         ctx.fillStyle = S.sub;
         ctx.fillText([titleLine, line1].filter(Boolean).join('  ·  '), W / 2, capY + fz * 1.6, innerW);
       }
@@ -1073,23 +1073,23 @@
       var y1 = baseY + Math.round(pad * 0.55) + fz + 10;
       ctx.fillStyle = S.fg;
       if (styleId === 'dark') {
-        ctx.font = '700 ' + fz + 'px "Bodoni Moda", "Noto Serif KR", Georgia, serif';
+        ctx.font = '700 ' + fz + 'px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
         ctx.fillText((titleLine || 'EXIF FRAME').toUpperCase(), px, y1, innerW);
-        ctx.font = '400 ' + Math.round(fz * 0.72) + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+        ctx.font = '400 ' + Math.round(fz * 0.72) + 'px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
         ctx.fillStyle = S.sub;
         ctx.fillText([lensLine, line1].filter(Boolean).join('   |   '), px, y1 + fzS * 1.05, innerW);
         ctx.fillStyle = S.fg; ctx.textAlign = 'right';
         ctx.fillText(line2, px + innerW, y1, innerW);
         ctx.textAlign = 'left';
       } else {
-        ctx.font = '700 ' + fz + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+        ctx.font = '700 ' + fz + 'px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
         ctx.fillText(titleLine || 'EXIF FRAME', px, y1, innerW);
-        ctx.font = '400 ' + Math.round(fz * 0.72) + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+        ctx.font = '400 ' + Math.round(fz * 0.72) + 'px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
         ctx.fillStyle = S.sub;
         ctx.fillText(lensLine, px, y1 + fzS * 1.05, innerW);
         ctx.fillStyle = S.fg; ctx.textAlign = 'right';
         ctx.fillText(line1, px + innerW, y1, innerW);
-        ctx.font = '400 ' + Math.round(fz * 0.68) + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+        ctx.font = '400 ' + Math.round(fz * 0.68) + 'px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
         ctx.fillStyle = S.sub;
         ctx.fillText(line2, px + innerW, y1 + fzS * 1.05, innerW);
         ctx.textAlign = 'left';

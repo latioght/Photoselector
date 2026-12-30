@@ -411,7 +411,7 @@
     ctx.fillStyle = 'rgba(255,255,255,0.03)';
     ctx.fillRect(padL, padT, pw, ph);
     // grid 0/25/50/75/100
-    ctx.font = '10px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+    ctx.font = '10px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     [0, 25, 50, 75, 100].forEach(function (v) {
       var y = Math.round(yOf(v)) + 0.5;
@@ -440,7 +440,7 @@
     if (!series.length) {
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(190,198,214,0.72)';
-      ctx.font = '12px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+      ctx.font = '12px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
       ctx.fillText('아직 평가한 사진이 없어요 — ZIP을 가져오거나 사진을 추가하면 그래프가 그려져요', padL + pw / 2, padT + ph / 2);
       canvas.dataset.drawn = 'empty';
       return;
@@ -463,13 +463,13 @@
       ctx.strokeStyle = 'rgba(10,12,16,0.9)'; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
       ctx.fillStyle = 'rgba(235,240,248,0.92)';
-      ctx.font = '10px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+      ctx.font = '10px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
       if (n <= 14 || i % Math.ceil(n / 10) === 0) ctx.fillText(String(Math.round(s.avg)), x, y - 7);
     });
     // x labels
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillStyle = 'rgba(180,188,204,0.8)';
-    ctx.font = '10px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+    ctx.font = '10px "Inter", "Noto Sans KR", "Pretendard", system-ui, sans-serif';
     var step = Math.max(1, Math.ceil(n / (cssW < 360 ? 6 : 9)));
     series.forEach(function (s, i) {
       if (i % step !== 0 && i !== n - 1) return;
