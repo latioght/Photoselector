@@ -1,5 +1,5 @@
 /* PhotoGearStats (v13) — ⑥ 렌즈·초점거리·장비 사용 통계 (Gear Analytics)
- * - 분석된 사진의 EXIF(+ 필름 롤 filmMeta)에서 카메라 · 렌즈 · 초점거리 · 조리개 · 셔터 · ISO 를 모아 분포를 낸다.
+ * - 분석된 사진의 EXIF(+ 필름 메타 filmMeta)에서 카메라 · 렌즈 · 초점거리 · 조리개 · 셔터 · ISO 를 모아 분포를 낸다.
  * - 카메라/렌즈 이름은 짧게 정규화한다: "Canon EOS 5D Mark IV" → "5D4", "EF70-200mm f/2.8L IS II USM" → "70-200mm f/2.8L".
  * - 장비별 평균 점수(0~100)를 함께 계산하고 Lightroom 톤(#1D1D1D · Adobe Blue #378EF0) SVG 가로 막대 차트로 그린다.
  * - 외부 라이브러리 없음 · 이 기기 안에서만 계산. */
@@ -243,7 +243,7 @@
     var iBox = $('gsIso');
     if (iBox) iBox.innerHTML = d.iso.some(function (x) { return x.count > 0; }) ? barSvg(d.iso, { aria: 'ISO 분포', labelW: 94, rowH: 22, fmt: function (it) { return it.value + '장'; } }) : '<p class="gs-empty">ISO 정보가 없어요.</p>';
     var info = $('gsInfo');
-    if (info) info.textContent = '집계 기준: EXIF 카메라/렌즈/조리개/셔터/ISO · 필름 스캔본은 필름 롤 메타의 카메라·필름명 · 총 ' + d.totalPhotos + '장 중 장비 식별 ' + d.withGear + '장';
+    if (info) info.textContent = '집계 기준: EXIF 카메라/렌즈/조리개/셔터/ISO · 필름 스캔본은 필름 메타의 카메라·필름명 · 총 ' + d.totalPhotos + '장 중 장비 식별 ' + d.withGear + '장';
   }
 
   function bind() {

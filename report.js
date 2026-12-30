@@ -642,7 +642,7 @@
     }
     L.push('');
     L.push('---');
-    L.push('Photoselector v15 · 인간 시각 평가 엔진 v8 · ' + new Date(m.generatedAt).toLocaleString('ko-KR'));
+    L.push('Photoselector v16 · 인간 시각 평가 엔진 v8 · ' + new Date(m.generatedAt).toLocaleString('ko-KR'));
     return L.join('\n') + '\n';
   }
 

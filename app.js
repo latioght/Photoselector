@@ -4,9 +4,9 @@
  * v13: 온디바이스 YuNet 얼굴 검출(ai-face.js) 연동 — 분석 시 얼굴 수·박스·장면 분류·얼굴 초점·여백 점수를 raw.aiFace 에 저장하고
  *      scoreFor 에서 채점 보정, 상세/인스펙터에 얼굴 N명 검출 (YuNet) 토글 오버레이 표시.
  *      삼성 갤러리식 날짜별 묶기(전체/연도/월/일·요일) + 스티키 날짜 헤더. 신규 도구 5종 패널은 각 모듈이 담당.
- * v12: APK 전용 모듈 연결 — 장비 프로필(gear.js) · 노출계(light-meter.js) · 천체 플래너(astro-planner.js) ·
- *      XMP 사이드카(xmp.js) · 필름 롤(film-roll.js) · 비교 루페(loupe.js) · 인스타 3×3(ig-grid.js) ·
- *      공통 보안 유틸(safe.js). 사진 레코드에 필름 롤 메타(filmMeta)를 함께 저장한다.
+ * v16: 5탭 중심 재배치(라이브러리·편집·도구·분석·설정) · 잡기능 정리 · 사진 1탭 즉시 코멘트 히어로 ·
+ *      온디바이스 AI 확장(YuNet 얼굴 + NanoDet 객체 검출 + MobileNetV3 장면 분류) · 확장 비교 지표 ·
+ *      큐(Append) 파이프라인 + 백그라운드 미리보기 캐시 · 미리보기 WebP 비동기 분리 · 설정 저장소 관리.
  * v11: 스튜디오 2D 파노라마(상하좌우 전방향 NCC·스패닝 트리·타일 미세 이동) · EXIF 프레임 스튜디오(템플릿 6종·브랜드 벡터 로고 14종·비율 5종·일괄 저장) — studio.js 전담
  * v10: Adobe Lightroom 정통 UI(리포트·설정 뷰) · 인간 시각 평가 엔진 v8 연동(지각 대비·시선 유도·여백) ·
  *      개선 리포트(종합 진단·장면별 성적표·점수 향상 로드맵·출사 미션 체크리스트·Markdown/TXT 내보내기) ·
@@ -109,6 +109,17 @@
     paused: false,
     cancelRequested: false,
     pauseWaiters: [],
+    /* v16: 큐(Append) 파이프라인 상태 */
+    queue: [],                 // 대기 중 항목 { file, id, folder, fromZip }
+    queueActive: false,        // 큐 펌프 실행 중
+    queueDone: 0, queueFailed: 0, queueTotal: 0, queueProcessing: 0,
+    processingIds: new Set(),
+    queueRunStart: 0, queueBenchItems: [],
+    zipPending: 0,             // ZIP 압축 해제 공급자 수
+    blobQueue: [], blobBusy: false,   // v16: 미리보기 WebP 캐시 백그라운드 큐
+    lastBench: null,
+    lastRunCanceled: false,
+    aiPrewarmed: false,
     importReport: { failed: [], zipSkipped: [], dupSkipped: 0, storageFail: 0 },
     storageFull: false,
     dbAvailable: false,
@@ -1864,7 +1875,7 @@
   var PSWORK = (function () {
     // v9: CPU 코어 기반 Worker 풀 — 최대 4개(코어-1, 최소 1개)
     var cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
-    var MAX_W = Math.max(1, Math.min(4, (cores || 4) - 1));
+    var MAX_W = Math.max(1, Math.min(6, (cores || 4) - 1));   // v16: 최대 6 워커(코어-1)
     var workers = [], queue = [], jobs = {}, seq = 1;
     var enabled = false, initTried = false, blobUrl = null;
 
@@ -2032,10 +2043,39 @@
 
   function nowMs() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
 
+  /* v16: 인코딩 가속 — OffscreenCanvas 가 있으면 메인 DOM 캔버스 없이 비동기 WebP 인코딩(convertToBlob) */
+  function v16Canvas(w, h) {
+    if (typeof OffscreenCanvas === 'function') { try { return new OffscreenCanvas(w, h); } catch (e) {} }
+    var c = document.createElement('canvas'); c.width = w; c.height = h; return c;
+  }
+  function v16CanvasBlob(cv, type, q) {
+    if (cv && typeof cv.convertToBlob === 'function') {
+      return cv.convertToBlob({ type: type || 'image/webp', quality: q }).catch(function () { return null; });
+    }
+    return new Promise(function (resolve) {
+      try { cv.toBlob(function (b) { resolve(b || null); }, type || 'image/webp', q); } catch (e) { resolve(null); }
+    });
+  }
+  /* 비트맵 → 지정 크기 캔버스 → WebP/JPEG blob (OffscreenCanvas 경로, 실패 시 DOM 캔버스 폴백) */
+  async function encodeFromBitmap(bmp, w, h, fmt, q) {
+    var cv;
+    try { cv = v16Canvas(w, h); } catch (e) { cv = null; }
+    if (!cv) return null;
+    var cx = cv.getContext('2d');
+    cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+    cx.drawImage(bmp, 0, 0, w, h);
+    var blob = await v16CanvasBlob(cv, fmt || 'image/webp', q);
+    try { cv.width = 0; cv.height = 0; } catch (e0) {}
+    return blob;
+  }
+
+  /* v16: 분석 1장 — 단계별 계측 + AI 워커 병렬 + 미리보기 캐시 지연 생성
+   *  ① 헤더 EXIF 판독  ② createImageBitmap 리사이즈 디코드  ③ 분석 캔버스(≤480)·썸네일(≤360)
+   *  ④ AI: NanoDet+MobileNetV3(워커) · 픽셀 분석(Worker 풀) · YuNet 얼굴(메인) 동시 실행
+   *  ⑤ 점수·코멘트 즉시 반환 → 그리드 스트리밍. 미리보기(≤1080×2340) 인코딩·IDB 저장은 background blobQueue. */
   async function processOne(item) {
     var file = item.file;
     var t0 = nowMs();
-    // EXIF + dims from the first 256KB (no full decode)
     var headBuf = null, exif = null;
     if (file && typeof file.slice === 'function') {
       try { headBuf = await file.slice(0, Math.min(file.size || 262144, 262144)).arrayBuffer(); } catch (eH) { headBuf = null; }
@@ -2047,62 +2087,46 @@
     var dec = await decodeForAnalysis(file, exif, headBuf, ANALYSIS_LONG);
     var ow = dec.ow, oh = dec.oh;
     if (!ow || !oh) { releaseSource(dec.src); throw new Error('empty image'); }
-    // v8: preview decode starts now (native async) so it overlaps bitmap analysis
-    var previewDecP = decodePreviewBitmap(file, ow, oh).catch(function () { return null; });
+    var tDecode = nowMs();
     try {
-      // 1) analysis canvas at ≤480px long side — drawn straight from the decoded bitmap
+      // 1) 분석 캔버스 ≤480px
       var asc = Math.min(1, ANALYSIS_LONG / Math.max(ow, oh));
       var aw = Math.max(1, Math.round(ow * asc)), ah = Math.max(1, Math.round(oh * asc));
-      var ac = document.createElement('canvas');
-      ac.width = aw; ac.height = ah;
+      var ac = v16Canvas(aw, ah);
       var actx = ac.getContext('2d', { willReadFrequently: true });
       actx.imageSmoothingEnabled = true; actx.imageSmoothingQuality = 'high';
       actx.drawImage(dec.src, 0, 0, aw, ah);
       var imgData = actx.getImageData(0, 0, aw, ah);
-      ac.width = 0; ac.height = 0;
 
-      // 2) card thumbnail ≤360px long side (q0.74) — the only blob kept in memory for cards
+      // 2) 카드 썸네일 ≤360px (OffscreenCanvas 비동기 인코딩)
       var tsc = Math.min(1, THUMB_LONG / Math.max(ow, oh));
       var tw = Math.max(1, Math.round(ow * tsc)), th = Math.max(1, Math.round(oh * tsc));
-      var tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
-      var tctx = tc.getContext('2d');
-      tctx.imageSmoothingEnabled = true; tctx.imageSmoothingQuality = 'high';
-      tctx.drawImage(dec.src, 0, 0, tw, th);
-      releaseSource(dec.src); dec.src = null;   // original bitmap freed before analysis/encode
-      var thumbBlob = await canvasBlob(tc, fmt, THUMB_Q);
-      tc.width = 0; tc.height = 0;
+      var thumbBlob = await encodeFromBitmap(dec.src, tw, th, fmt, THUMB_Q);
+      releaseSource(dec.src); dec.src = null;
+      var tThumb = nowMs();
 
-      // 2.5) v13: 온디바이스 YuNet 얼굴 검출 — 분석 버퍼가 Worker 로 넘어가(전송)기 전에 실행한다
+      // 3) v16 AI 3종 병렬: aiVision(워커) 은 버퍼를 복사해 먼저 출발, 픽셀 분석은 복사본으로 Worker 풀에, YuNet 은 메인에서
+      var aiVisP = (window.PSAIVision && window.PSAIVision.analyze)
+        ? window.PSAIVision.analyze(imgData.data, aw, ah)
+        : Promise.resolve(null);
+      var resP = analyzeImageData(imgData.data.buffer.slice(0), aw, ah, null);
       var aiFace = null;
       if (window.PSAIFace && window.PSAIFace.analyze) {
         try { aiFace = await window.PSAIFace.analyze(imgData.data, aw, ah); } catch (eAF) { aiFace = null; }
       }
-      // 3) pixel analysis in a worker (or task-yielded main-thread fallback)
-      var res = await analyzeImageData(imgData.data.buffer, aw, ah, imgData);
+      var tFace = nowMs();
+      var aiVision = null;
+      try { aiVision = await aiVisP; } catch (eAV) { aiVision = null; }
+      var res = await resP;
       imgData = null;
       var raw = res.raw, focus = res.focus || null, hist = res.hist || null;
       if (!raw) throw new Error('analysis failed');
       if (aiFace) raw.aiFace = aiFace;
+      if (aiVision && aiVision.ok) raw.aiVision = aiVision;
+      else if (aiVision) raw.aiVision = { ok: false, fallback: true, reason: aiVision.reason || 'unavailable' };
       if (E.attachExif) E.attachExif(raw, exif); else raw.exif = (exif && exif.found) ? exif : null;
 
-      // 4) preview ≤1080×2340 (portrait) / 2340×1080 (landscape), q0.84 → IndexedDB 'views'
-      var previewBlob = null, previewW = 0, previewH = 0;
-      try {
-        var pd = await previewDecP;
-        if (pd && pd.bmp) {
-          previewW = pd.w; previewH = pd.h;
-          var pc = document.createElement('canvas'); pc.width = pd.w; pc.height = pd.h;
-          var pctx = pc.getContext('2d');
-          pctx.imageSmoothingEnabled = true; pctx.imageSmoothingQuality = 'high';
-          pctx.drawImage(pd.bmp, 0, 0, pd.w, pd.h);
-          try { if (typeof pd.bmp.close === 'function') pd.bmp.close(); } catch (eP0) {}
-          pd.bmp = null;
-          previewBlob = await canvasBlob(pc, fmt, PREVIEW_Q);
-          pc.width = 0; pc.height = 0;
-        }
-      } catch (eP) { previewBlob = null; }
-      if (!previewBlob) { previewW = tw; previewH = th; }
-
+      var tScore = nowMs();
       var thumbUrl = thumbBlob ? URL.createObjectURL(thumbBlob) : '';
       // v9: EXIF 촬영 일시가 있으면 그 날짜·시각, 없으면 파일 수정일(lastModified) → 가져온 시각 순으로 기록
       var takenMs = 0, takenSrc = 'imported';
@@ -2121,9 +2145,10 @@
         thumb: thumbUrl,
         thumbBlob: thumbBlob || null,
         _pendingThumb: thumbBlob || null,
-        _pendingPreview: previewBlob || null,
-        _previewSize: previewBlob ? previewBlob.size : 0,
-        _previewW: previewW, _previewH: previewH,
+        _pendingPreview: null,
+        _previewBlob: null,
+        _previewSize: 0,
+        _previewW: 0, _previewH: 0,
         raw: raw,
         hist: hist,
         exif: (exif && exif.found) ? exif : null,
@@ -2141,11 +2166,18 @@
       photo.scores = scoreFor(photo.raw, genreOfPhoto(photo));
       photo.diag = E.diagnose(photo.raw, photo.scores);
       photo.recipe = E.buildRecipe ? E.buildRecipe(photo.raw, photo.scores) : [];
-      photo.ms = Math.round((nowMs() - t0) * 10) / 10;
+      photo.ms = Math.round((tScore - t0) * 10) / 10;
       photo.msAnalysis = res.ms;
+      photo.msBreak = {
+        decode: Math.round(tDecode - t0), thumb: Math.round(tThumb - tDecode),
+        face: Math.round(tFace - tThumb), ai: (aiVision && aiVision.ms) ? (aiVision.ms.obj + aiVision.ms.cls) : 0,
+        worker: Math.round(res.ms || 0), total: Math.round((tScore - t0))
+      };
       photo.via = res.via;
       state.photos.push(photo);
       persistPhoto(photo, { silent: true, bulk: true });
+      // 4) 미리보기 캐시(≤1080×2340 WebP)는 백그라운드에서 → 점수·코멘트가 먼저 그리드에 뜬다
+      queueBlobCache(photo, file, ow, oh, fmt);
       return photo;
     } catch (err) {
       releaseSource(dec.src);
@@ -2153,10 +2185,45 @@
     }
   }
 
+  /* v16: 백그라운드 미리보기 캐시 큐 — 분석 파이프라인을 막지 않고 WebP 미리보기를 만들어 IndexedDB에 저장 */
+  function queueBlobCache(photo, file, ow, oh, fmt) {
+    state.blobQueue.push({ photo: photo, file: file, ow: ow, oh: oh, fmt: fmt });
+    if (!state.blobBusy) pumpBlobCache();
+  }
+  async function pumpBlobCache() {
+    if (state.blobBusy) return;
+    state.blobBusy = true;
+    try {
+      while (state.blobQueue.length) {
+        var job = state.blobQueue.shift();
+        try {
+          var pd = await decodePreviewBitmap(job.file, job.ow, job.oh);
+          if (pd && pd.bmp) {
+            var previewBlob = await encodeFromBitmap(pd.bmp, pd.w, pd.h, job.fmt, PREVIEW_Q);
+            try { if (typeof pd.bmp.close === 'function') pd.bmp.close(); } catch (e0) {}
+            if (previewBlob && state.photos.indexOf(job.photo) !== -1) {
+              job.photo._previewBlob = previewBlob;
+              job.photo._pendingPreview = previewBlob;
+              job.photo._previewSize = previewBlob.size;
+              job.photo._previewW = pd.w; job.photo._previewH = pd.h;
+              persistPhoto(job.photo, { silent: true, bulk: true });
+              if (detail && detail.id === job.photo.id && detail.urlFor !== job.photo.id) {
+                try { renderDetail(); } catch (e1) {}
+              }
+            }
+          }
+        } catch (eP) { /* 미리보기 실패는 치명적이지 않음 — 360px 썸네일로 계속 동작 */ }
+        try { job.file = null; } catch (e2) {}
+        await yieldTask();
+      }
+    } finally { state.blobBusy = false; }
+  }
+
   function setBusyUI(busy) {
-    [dom.addBtn, dom.clearBtn, dom.folderBtn, dom.zipBtn, dom.addFolderBtn, dom.addZipBtn, dom.addPickBtn].forEach(function (b) {
-      if (b) b.disabled = busy;
-    });
+    /* v16: 분석 중에도 사진 추가·폴더·ZIP 버튼은 절대 비활성화하지 않는다 (큐 Append) */
+    [dom.clearBtn].forEach(function (b) { if (b) b.disabled = !!busy; });
+    [dom.addBtn, dom.folderBtn, dom.zipBtn, dom.addFolderBtn, dom.addZipBtn, dom.addPickBtn, dom.libAddBtn, dom.libFolderZipBtn].forEach(function (b) { if (b) b.disabled = false; });
+    if (dom.addBtn) dom.addBtn.classList.toggle('is-analyzing-add', !!busy);
   }
   function showProgress(label, done, total) {
     if (progressHideTimer) { clearTimeout(progressHideTimer); progressHideTimer = null; }
@@ -2268,13 +2335,97 @@
     }
   }
 
-  /* ---- shared analysis loop (busy state already set) ---- */
+  /* ---- v16: 큐(Append) 분석 파이프라인 ---------------------------------- */
+  /* 분석 중에도 addItems(사진 추가·폴더·ZIP)가 대기 큐 뒤에 이어 붙는다(초기화 없음).
+   * 동일 파일 id(name|size|lastModified 해시)는 사진·대기 큐와 대조해 자동으로 건너뛴다.
+   * 진행바는 "완료 / 전체 큐"(실시간 증가) · 예상 남은 시간 · 일시정지/재개/취소를 표시한다. */
 
-  async function runAnalysis(todo, ctx) {
-    ctx = ctx || {};
-    var total = todo.length, done = 0, failed = 0, canceled = false;
-    var labelBase = ctx.labelBase || '분석 중';
-    setBusyUI(true);
+  function queueKnownIds() {
+    var set = new Set();
+    state.photos.forEach(function (p) { set.add(p.id); });
+    state.queue.forEach(function (q) { set.add(q.id); });
+    if (state.processingIds) state.processingIds.forEach(function (id) { set.add(id); });
+    return set;
+  }
+
+  function queueDoneCount() { return state.queueDone + state.queueFailed; }
+
+  function queueTick() {
+    if (!state.queueActive) return;
+    var done = queueDoneCount(), total = state.queueTotal;
+    setProgress(done, total);
+    setProgressSpeed(done, total, nowMs() - state.queueRunStart);
+    var now = nowMs();
+    if (now - (state._lastNotif || 0) >= 180 || done >= total) {
+      state._lastNotif = now;
+      notifUpdate(done, total);
+      setProgressTitle(done, total, state.paused ? 'pause' : 'run');
+    }
+  }
+  function updateQueueProgress() {
+    if (!state.queueActive) return;
+    dom.progressWrap.hidden = false;
+    queueTick();
+  }
+
+  /* 큐에 항목을 이어 붙인다(Append). 반환: { added, dup, over } */
+  function enqueueItems(items, opts) {
+    opts = opts || {};
+    var seen = queueKnownIds();
+    var added = [], dup = 0, over = 0;
+    (items || []).forEach(function (it) {
+      if (!it || !it.file) return;
+      var id = it.id || fileId(it.file);
+      if (seen.has(id)) { dup++; return; }
+      seen.add(id);
+      // 1회 실행 한도(MAX_BATCH): 이번 실행에 들어간 누적 수 기준
+      var inRun = state.queueActive ? state.queueTotal : state.queue.length;
+      if (inRun + added.length >= MAX_BATCH) { over++; return; }
+      added.push({ file: it.file, id: id, folder: it.folder || '', fromZip: !!it.fromZip });
+    });
+    if (!added.length) {
+      if (!opts.silentToast) toast(dup ? ('이미 분석한 사진이에요 (중복 ' + dup + '장 건너뜀)') : '가져올 사진이 없어요');
+      if (dup) state.importReport.dupSkipped += dup;
+      return { added: 0, dup: dup, over: over };
+    }
+    if (!state.queueActive && !opts.keepReport) resetImportReport();
+    state.importReport.dupSkipped += dup;
+    Array.prototype.push.apply(state.queue, added);
+    if (state.queueActive) state.queueTotal += added.length;
+    if (!opts.silentToast) {
+      toast(added.length + '장 추가됨' + (dup ? ' (중복 ' + dup + '장 건너뜀)' : '') + (over ? ' · 1회 한도 초과 ' + over + '장' : ''));
+    }
+    if (!state.queueActive) startQueuePump();
+    else updateQueueProgress();
+    return { added: added.length, dup: dup, over: over };
+  }
+
+  /* v16: 온디바이스 AI 순차 예열 — YuNet(메인) → NanoDet·MobileNetV3(워커) 순서로 1회 로드 */
+  async function prewarmAI() {
+    if (state.aiPrewarmed) return;
+    state.aiPrewarmed = true;
+    try { if (window.PSAIFace && window.PSAIFace.ensureLoaded) await window.PSAIFace.ensureLoaded(); } catch (e1) {}
+    try { if (window.PSAIVision && window.PSAIVision.preload) await window.PSAIVision.preload(); } catch (e2) {}
+  }
+
+  /* 큐 펌프 시작 (state.queue 에 이미 항목이 쌓인 상태) */
+  function startQueuePump() {
+    if (state.queueActive) return;
+    state.queueActive = true;
+    state.busy = true;
+    state.paused = false;
+    state.cancelRequested = false;
+    state.queueDone = 0;
+    state.queueFailed = 0;
+    state.queueProcessing = 0;
+    state.queueTotal = state.queue.length;
+    state.processingIds = new Set();
+    state.queueBenchItems = [];
+    state.queueRunStart = nowMs();
+    state._lastNotif = 0;
+    var wc = 0; try { wc = PSWORK.workerCount(); } catch (eW) { wc = 0; }
+    var lanes = wc > 0 ? Math.min(8, Math.max(2, wc + 2)) : 3;
+    state.workerLanes = lanes;
     document.body.classList.add('is-analyzing');
     updateWorkspaceVisibility();
     dom.progressPause.hidden = false;
@@ -2284,58 +2435,90 @@
     dom.progressWrap.classList.remove('is-paused');
     dom.progressCancel.hidden = false;
     dom.progressCancel.disabled = false;
-    state.paused = false;
-    showProgress(labelBase, 0, total);
     dom.progressCurrent.textContent = '';
-    var started = nowMs();
-    var nextIdx = 0;
-    // v8: worker pool (pixel analysis) + async decode/encode lanes
-    var wc = 0; try { wc = PSWORK.workerCount(); } catch (eW) { wc = 0; }
-    var lanes = wc > 0 ? Math.min(5, wc + 2) : 2;
-    state.workerLanes = lanes;
-    // Android foreground-service notification + background-tab page title
-    notifStart(0, total);
-    setProgressTitle(0, total, 'run');
-    var lastNotif = 0;
-    function onTick() {
-      setProgress(done, total);
-      setProgressSpeed(done, total, nowMs() - started);
-      var now = nowMs();
-      if (now - lastNotif >= 180 || done === total) {
-        lastNotif = now;
-        notifUpdate(done, total);
-        setProgressTitle(done, total, state.paused ? 'pause' : 'run');
-      }
-    }
+    showProgress('분석 중', 0, state.queueTotal);
+    notifStart(0, state.queueTotal);
+    setProgressTitle(0, state.queueTotal, 'run');
+    prewarmAI().then(function () { return pumpQueue(); }).then(finalizeQueue, finalizeQueue);
+  }
+
+  async function pumpQueue() {
+    var lanes = state.workerLanes || 3;
     async function lane() {
       while (true) {
-        if (state.cancelRequested) { canceled = true; return; }
+        if (state.cancelRequested) return;
         if (state.paused) { dom.progressPause.textContent = '재개'; await waitIfPaused(); }
-        if (state.cancelRequested) { canceled = true; return; }
-        var i = nextIdx++;
-        if (i >= todo.length) return;
-        var it = todo[i];
+        if (state.cancelRequested) return;
+        if (!state.queue.length) {
+          // ZIP 압축 해제 공급자가 아직 남아 있으면 새 항목이 올 때까지 잠깐 기다린다
+          if (state.zipPending > 0) { await new Promise(function (r) { setTimeout(r, 60); }); continue; }
+          return;
+        }
+        var it = state.queue.shift();
+        state.queueProcessing++;
+        state.processingIds.add(it.id);
         dom.progressCurrent.textContent = (it.folder ? shortFolder(it.folder) + ' · ' : '') + ((it.file && it.file.name) || '');
         var photo = null;
         try {
           photo = await processOne(it);
         } catch (err) {
-          failed++;
+          state.queueFailed++;
           pushFailure((it.file && it.file.name) || '이름 없음', it.folder || '', classifyDecodeError(it.file && it.file.name, err));
           if (window.console) console.warn('photo analysis failed:', it.file && it.file.name, err);
         } finally {
-          try { it.file = null; } catch (e0) {}   // release the original file reference immediately
+          try { it.file = null; } catch (e0) {}   // 원본 파일 참조 즉시 해제
         }
-        if (photo) liveAddPhoto(photo);             // v8: card streams into the grid right away
-        done++;
-        onTick();
-        // v8: task-queue yield — keeps running in background tabs (rAF would pause there)
+        state.queueProcessing--;
+        state.processingIds.delete(it.id);
+        if (photo) {
+          state.queueDone++;
+          state.queueBenchItems.push(photo);
+          liveAddPhoto(photo);                    // 완료된 사진부터 그리드로 실시간 스트리밍
+        }
+        queueTick();
         await yieldTask();
       }
     }
-    var laneList = [];
-    for (var li = 0; li < lanes; li++) laneList.push(lane());
-    await Promise.all(laneList);
+    var list = [];
+    for (var li = 0; li < lanes; li++) list.push(lane());
+    await Promise.all(list);
+  }
+
+  function computeBench() {
+    var items = state.queueBenchItems || [];
+    if (!items.length) { state.lastBench = null; return; }
+    var n = items.length, sum = 0;
+    var br = { decode: 0, thumb: 0, face: 0, ai: 0, worker: 0 };
+    items.forEach(function (p) {
+      sum += (p.ms || 0);
+      var b = p.msBreak || {};
+      Object.keys(br).forEach(function (k) { br[k] += (b[k] || 0); });
+    });
+    var elapsed = nowMs() - state.queueRunStart;
+    var per = {}; Object.keys(br).forEach(function (k) { per[k] = Math.round(br[k] / n); });
+    var viaWorker = items.filter(function (p) { return p.via === 'worker'; }).length;
+    state.lastBench = {
+      count: n, elapsedMs: Math.round(elapsed),
+      avgMs: Math.round(sum / n * 10) / 10,
+      perUnitAvgMs: Math.round(elapsed / n * 10) / 10,
+      throughput: Math.round((n / Math.max(0.001, elapsed / 1000)) * 10) / 10,
+      stepsAvgMs: per, viaWorker: viaWorker,
+      workers: (function () { try { return PSWORK.workerCount(); } catch (e) { return 0; } })(), lanes: state.workerLanes,
+      blobQueueLeft: state.blobQueue.length,
+      ai: (window.PSAIVision && window.PSAIVision.status) ? window.PSAIVision.status() : null
+    };
+  }
+
+  async function finalizeQueue() {
+    // 레인 종료 직후 새 항목이 들어왔으면 계속
+    if (state.queue.length && !state.cancelRequested) {
+      if (!state.queueActive) { startQueuePump(); return; }
+      pumpQueue().then(finalizeQueue, finalizeQueue);
+      return;
+    }
+    var canceled = state.cancelRequested;
+    var done = state.queueDone, failed = state.queueFailed, total = state.queueTotal;
+    if (canceled) { state.queue = []; state.processingIds.clear(); }
     await flushPersistQueue();
     if (liveUiTimer) { clearTimeout(liveUiTimer); liveUiTimer = null; }
     recomputeAll();
@@ -2344,6 +2527,8 @@
     finishBusy();
     state.lastRunCanceled = canceled;
     renderImportInfo();
+    computeBench();
+    var bench = state.lastBench || {};
     if (canceled) {
       notifCancel();
       setProgressTitle(0, total, null);
@@ -2354,17 +2539,17 @@
       notifFinish(done, total);
       setProgressTitle(0, total, null);
       var bits = [];
-      if (ctx.dupSkipped) bits.push('이미 분석한 ' + ctx.dupSkipped + '장 건너뜀');
-      if (ctx.batchSkipped) bits.push('1회 한도 ' + MAX_BATCH + '장 초과 ' + ctx.batchSkipped + '장은 다음에');
+      if (state.importReport.dupSkipped) bits.push('중복 ' + state.importReport.dupSkipped + '장 건너뜀');
       if (failed) bits.push(failed + '장 읽지 못함');
-      if (ctx.zipSkippedCount) bits.push('ZIP 항목 ' + ctx.zipSkippedCount + '개 건너뜀');
+      if (state.importReport.zipSkipped.length) bits.push('ZIP 항목 ' + state.importReport.zipSkipped.length + '개 건너뜀');
       if (state.persistFail) bits.push('기기 저장 ' + state.persistFail + '장 실패');
       var okN = total - failed;
-      var el = nowMs() - started;
       var ts = thumbStatsNow();
-      showProgress(failed ? ('분석 완료 · ' + okN + '장 성공') : '분석 완료', total, total);
+      showProgress(failed ? ('분석 완료 · ' + okN + '장 성공') : '분석 완료', done, total);
       scheduleProgressHide(1600);
-      toast(okN + '장 분석 완료 · ' + (okN / Math.max(0.001, el / 1000)).toFixed(1) + '장/초' +
+      toast(okN + '장 분석 완료 · ' + (bench.throughput || 0) + '장/초' +
+        (bench.avgMs ? ' · 장당 ' + Math.round(bench.avgMs) + 'ms' : '') +
+        (bench.ai && bench.ai.avgMs ? ' (AI ' + bench.ai.avgMs + 'ms)' : '') +
         (ts.n ? ' · 카드 썸네일 평균 ' + Math.max(1, Math.round(ts.avg / 1024)) + 'KB' : '') +
         (bits.length ? ' · ' + bits.join(' · ') : ''));
     }
@@ -2372,9 +2557,11 @@
     if (state.tab === 'records') renderRecords();
     saveLightSummary();
     refreshInstaLocal();
+    if (state.tab === 'insights') dispatchInsightsShow();
   }
 
   function finishBusy() {
+    state.queueActive = false;
     state.busy = false;
     state.paused = false;
     state.cancelRequested = false;
@@ -2388,35 +2575,11 @@
 
   /* ---- import entry points: gallery / folder / ZIP / drop ---- */
 
-  async function addItems(items, opts) {
-    if (state.busy) { toast('지금 분석 중이에요. 끝나면 추가해 주세요'); return; }
-    var seen = new Set();
-    state.photos.forEach(function (p) { seen.add(p.id); });
-    var todo = [], dup = 0, over = 0;
-    items.forEach(function (it) {
-      if (!it || !it.file) return;
-      var id = it.id || fileId(it.file);
-      if (seen.has(id)) { dup++; return; }
-      seen.add(id);
-      if (todo.length >= MAX_BATCH) { over++; return; }
-      todo.push({ file: it.file, id: id, folder: it.folder || '', fromZip: !!it.fromZip });
-    });
-    if (!todo.length) {
-      toast(dup ? '이미 분석한 사진이에요' : '가져올 사진이 없어요');
-      renderImportInfo();
-      return;
-    }
-    if (over) toast('한 번에 최대 ' + MAX_BATCH + '장까지 — 앞의 ' + MAX_BATCH + '장을 분석할게요 (' + over + '장은 다음에)');
-    if (!(opts && opts.keepReport)) resetImportReport();
-    state.importReport.dupSkipped += dup;
-    state.busy = true;
-    state.paused = false;
-    state.cancelRequested = false;
-    await runAnalysis(todo, { dupSkipped: dup, batchSkipped: over, zipSkippedCount: (opts && opts.zipSkippedCount) || 0 });
+  function addItems(items, opts) {
+    return enqueueItems(items, opts || {});
   }
 
   function handleFolderFiles(fileList) {
-    if (state.busy) { toast('지금 분석 중이에요. 끝나면 추가해 주세요'); return; }
     var arr = Array.prototype.slice.call(fileList || []);
     var imgs = [], nonImg = 0;
     arr.forEach(function (f) {
@@ -2425,112 +2588,85 @@
       imgs.push({ file: f, folder: folderOfPath(f.webkitRelativePath || '') });
     });
     if (!imgs.length) { toast('이 폴더에는 사진이 없어요 (JPG · PNG · WebP · HEIC 등)'); return; }
-    addItems(imgs);
+    enqueueItems(imgs);
   }
 
+  /* ZIP: 압축 해제 공급자 — 48장 청크로 풀어서 큐 뒤에 이어 붙인다(Append).
+   * 분석 중에 ZIP을 골라도 현재 작업을 취소·초기화하지 않는다. */
   async function importZipFiles(fileList) {
-    if (state.busy) { toast('지금 분석 중이에요. 끝나면 추가해 주세요'); return; }
     var arr = Array.prototype.slice.call(fileList || []).filter(function (f) {
       return f && (/\.zip$/i.test(f.name || '') || /zip/i.test(f.type || ''));
     });
     if (!arr.length) { toast('ZIP 파일이 없어요'); return; }
     if (!Z || !Z.listImages) { toast('ZIP 읽기 기능을 불러오지 못했어요'); return; }
-    resetImportReport();
-    state.busy = true;
-    state.paused = false;
-    state.cancelRequested = false;
-    setBusyUI(true);
-    updateWorkspaceVisibility();
-    dom.progressPause.hidden = false;
-    dom.progressPause.disabled = false;
-    dom.progressPause.textContent = '일시정지';
-    dom.progressPause.classList.remove('is-on');
-    dom.progressCancel.hidden = false;
-    dom.progressCancel.disabled = false;
-    showProgress('ZIP 압축 풀기 준비 중…', 0, 0);
-    dom.progressCurrent.textContent = '';
-
-    // Phase 1: list every image entry in the ZIP(s)
-    var jobs = [];
-    for (var zi = 0; zi < arr.length; zi++) {
-      var zf = arr[zi];
-      dom.progressCurrent.textContent = zf.name;
-      try {
-        var listed = await Z.listImages(zf);
-        listed.skipped.forEach(function (s) { pushZipSkip(zf.name + ' → ' + s.name, s.reason); });
-        listed.images.forEach(function (e) { jobs.push({ zipFile: zf, entry: e }); });
-      } catch (err) {
-        pushZipSkip(zf.name, (err && err.message) || 'ZIP을 읽지 못했어요');
-      }
-      await yieldTask();
+    if (!state.queueActive) {
+      resetImportReport();
+      state.queueDone = 0; state.queueFailed = 0; state.queueBenchItems = []; state.queueRunStart = nowMs();
     }
-    var total = jobs.length;
-    var canceled = false;
-    if (!total) {
-      finishBusy();
-      scheduleProgressHide(80);
-      renderImportInfo();
-      updateWorkspaceVisibility();
-      toast('ZIP 안에 사진이 없어요' + (state.importReport.zipSkipped.length ? ' · 건너뛴 항목 ' + state.importReport.zipSkipped.length + '개' : ''));
-      return;
-    }
-    var cap = Math.min(total, MAX_BATCH);
-    var over = total - cap;
-    if (over > 0) toast('한 번에 최대 ' + MAX_BATCH + '장까지 — 앞의 ' + MAX_BATCH + '장을 분석할게요 (' + over + '장은 다음에)');
-    /* v9: 10,000장 ZIP 도 OOM 없이 — 48장씩 압축 해제 → 분석을 반복 (해제분은 분석 즉시 해제) */
-    var ZIP_CHUNK = 48;
-    var seen = new Set();
-    state.photos.forEach(function (p) { seen.add(p.id); });
-    var dup = 0, cursor = 0;
-    while (cursor < cap && !canceled) {
-      var chunkEnd = Math.min(cap, cursor + ZIP_CHUNK);
-      showProgress('ZIP 압축 해제 중…', cursor, total);
-      var items = [];
-      for (var j = cursor; j < chunkEnd; j++) {
-        if (state.cancelRequested) { canceled = true; break; }
-        var job = jobs[j];
-        dom.progressCurrent.textContent = shortFolder(job.zipFile.name) + ' → ' + job.entry.name;
+    state.zipPending++;
+    var addedTotal = 0, dupTotal = 0, skippedTotal = 0;
+    try {
+      // 1) 모든 ZIP 항목 나열
+      var jobs = [];
+      for (var zi = 0; zi < arr.length; zi++) {
+        var zf = arr[zi];
         try {
-          var ex = await Z.extractImage(job.zipFile, job.entry);
-          items.push({ file: ex.file, folder: ex.folder, fromZip: true });
-        } catch (err) {
-          pushZipSkip(job.zipFile.name + ' → ' + job.entry.name, (err && err.message) || '압축 해제 실패');
-        }
-        setProgress(j + 1, total);
-        if ((j & 7) === 7) await yieldTask();
+          var listed = await Z.listImages(zf);
+          listed.skipped.forEach(function (sk) { pushZipSkip(zf.name + ' → ' + sk.name, sk.reason); skippedTotal++; });
+          listed.images.forEach(function (e) { jobs.push({ zipFile: zf, entry: e }); });
+        } catch (err) { pushZipSkip(zf.name, (err && err.message) || 'ZIP을 읽지 못했어요'); skippedTotal++; }
+        await yieldTask();
       }
-      cursor = chunkEnd;
-      if (canceled) break;
-      if (!items.length) continue;
-      var todo = [];
-      items.forEach(function (it) {
-        var id = fileId(it.file);
-        if (seen.has(id)) { dup++; return; }
-        seen.add(id);
-        todo.push({ file: it.file, id: id, folder: it.folder, fromZip: true });
-      });
-      items = null;
-      if (!todo.length) continue;
-      state.busy = false;            // runAnalysis 가 setBusyUI·진행률을 다시 잡도록
-      state.cancelRequested = false;
-      await runAnalysis(todo, { dupSkipped: 0, batchSkipped: (cursor >= cap && over > 0) ? over : 0, zipSkippedCount: state.importReport.zipSkipped.length });
-      todo = null;
-      if (state.lastRunCanceled) { canceled = true; break; }
-      await yieldTask();
-    }
-    state.importReport.dupSkipped += dup;
-    if (canceled) {
-      finishBusy();
+      if (!jobs.length) {
+        renderImportInfo();
+        toast('ZIP 안에 사진이 없어요' + (skippedTotal ? ' · 건너뛴 항목 ' + skippedTotal + '개' : ''));
+        return;
+      }
+      // 2) 48장씩 압축 해제 → 큐 Append (메모리 보호를 위해 큐가 길면 잠시 대기)
+      var ZIP_CHUNK = 48, cursor = 0, canceled = false;
+      while (cursor < jobs.length && !canceled) {
+        if (state.cancelRequested) { canceled = true; break; }
+        while (state.queue.length > 96 && !state.cancelRequested) {
+          await new Promise(function (r) { setTimeout(r, 80); });
+        }
+        if (state.cancelRequested) { canceled = true; break; }
+        var chunkEnd = Math.min(jobs.length, cursor + ZIP_CHUNK);
+        var items = [];
+        dom.progressCurrent.textContent = 'ZIP 압축 해제 중 · ' + jobs[cursor].zipFile.name + ' → ' + jobs[cursor].entry.name;
+        for (var j = cursor; j < chunkEnd; j++) {
+          if (state.cancelRequested) { canceled = true; break; }
+          var job = jobs[j];
+          try {
+            var ex = await Z.extractImage(job.zipFile, job.entry);
+            items.push({ file: ex.file, folder: ex.folder, fromZip: true });
+          } catch (err2) {
+            pushZipSkip(job.zipFile.name + ' → ' + job.entry.name, (err2 && err2.message) || '압축 해제 실패');
+            skippedTotal++;
+          }
+          if ((j & 7) === 7) await yieldTask();
+        }
+        cursor = chunkEnd;
+        if (items.length) {
+          var r = enqueueItems(items, { silentToast: true, keepReport: true });
+          addedTotal += r.added; dupTotal += r.dup;
+          items = null;
+        }
+        if (state.queueActive) updateQueueProgress();
+        await yieldTask();
+      }
+      if (addedTotal || dupTotal) {
+        toast(addedTotal + '장 추가됨' + (dupTotal ? ' (중복 ' + dupTotal + '장 건너뜀)' : '') + (skippedTotal ? ' · ZIP 건너뜀 ' + skippedTotal : ''));
+      }
+    } finally {
+      state.zipPending--;
+      if (state.zipPending < 0) state.zipPending = 0;
       renderImportInfo();
-      updateWorkspaceVisibility();
-      showProgress('취소됨', cursor, total);
-      scheduleProgressHide(2400);
-      toast('ZIP 가져오기를 취소했어요');
-      return;
+      if (!state.queueActive && !state.busy) {
+        state.cancelRequested = false; state.paused = false;
+        document.body.classList.remove('is-analyzing');
+        updateWorkspaceVisibility();
+      }
     }
-    finishBusy();
-    renderImportInfo();
-    updateWorkspaceVisibility();
   }
 
   /* Recursive DataTransferItem folder walk (webkitGetAsEntry). */
@@ -3260,6 +3396,187 @@
     if (dom.compCount) dom.compCount.textContent = c30.items.length + '개';
   }
 
+  /* ---------------- v16: 상세 첫 화면 히어로 코멘트 ---------------- */
+  function renderDetailHero(photo, rec, raw, scores, recipe, expert, genre, diag) {
+    if (!dom.dHeroScore) return;
+    var id = photo ? photo.id : (rec && rec.id);
+    var total = scores.total;
+    dom.dHeroScore.textContent = String(total);
+    dom.dHeroScore.className = 'd-hero-score mono grade-' + scores.grade;
+    dom.dHeroGrade.textContent = scores.grade + '등급';
+    dom.dHeroGrade.className = 'd-hero-grade grade-' + scores.grade;
+    dom.dHeroGenre.textContent = genreLabel(genre);
+    var subtags = (raw && Array.isArray(raw.subtags)) ? raw.subtags : [];
+    var aiV = (raw && raw.aiVision && raw.aiVision.ok) ? raw.aiVision : null;
+    var sceneTag = (subtags && subtags[0]) ||
+      (aiV && aiV.sceneTags && aiV.sceneTags[0] ? aiV.sceneTags[0].tag : '') ||
+      (aiV && aiV.top5 && aiV.top5[0] ? String(aiV.top5[0].label).split(',')[0] : '') || '장면 태그 없음';
+    dom.dHeroScene.textContent = sceneTag;
+
+    var gi = (E.gradeInfo ? E.gradeInfo(scores.grade) : { title: '' });
+    var st0 = (expert && expert.strengths && expert.strengths[0]) ? expert.strengths[0].split(' — ')[0] : '';
+    var fix0 = (recipe && recipe[0]) ? recipe[0].title : '';
+    dom.dHeroLine.textContent = scores.grade + '등급 ' + total + '점 · ' + (gi.title || '') + (st0 ? ' · 강점 ' + st0 : '') + (fix0 ? ' · 보완 ' + fix0 : '');
+
+    var metaForSum = { id: id, name: (photo && photo.name) || (rec && rec.name) || '', raw: raw, scores: scores, burstGroup: photo ? photo.burstGroup : null };
+    var sum = (window.PSCompareMetrics && window.PSCompareMetrics.summary)
+      ? window.PSCompareMetrics.summary(metaForSum, state.photos.map(bridgePhoto)) : null;
+    var parts = [];
+    if (expert && expert.strengths && expert.strengths.length) parts.push(expert.strengths.slice(0, 2).join(' / ') + '.');
+    var aiBits = [];
+    if (aiV) {
+      if (aiV.mainObjects && aiV.mainObjects.length) aiBits.push('객체 ' + aiV.mainObjects.slice(0, 3).map(function (o) { return (o.labelKo || o.label) + (o.count > 1 ? '×' + o.count : ''); }).join(', '));
+      else aiBits.push('객체 검출 없음');
+      if (aiV.persons) aiBits.push('인물 ' + aiV.persons + '명');
+      if (aiV.occupancy != null) aiBits.push('화면 점유율 ' + aiV.occupancy + '%');
+      if (aiV.sceneTags && aiV.sceneTags.length) aiBits.push('장면 ' + aiV.sceneTags.slice(0, 2).map(function (t) { return t.tag; }).join('·'));
+    } else if (raw && raw.aiFace && raw.aiFace.ok) {
+      aiBits.push('YuNet 얼굴 ' + raw.aiFace.count + '명');
+    }
+    if (aiBits.length) parts.push('온디바이스 AI — ' + aiBits.join(' · ') + '.');
+    if (sum) {
+      var e = sum.ext, r = sum.rel;
+      parts.push('확장 지표 — 분리도 ' + e.separation + ' · 미시 대비 ' + e.micro + ' · DR 활용 ' + e.drUse + '% · 색조 조화 ' + e.harmony + ' · 노이즈 σ' + e.noiseSigma + '.');
+      var relTxt = '장르(' + genreLabel(genre) + ') 평균 ' + r.genreAvg + '점 대비 ' + (r.vsGenre >= 0 ? '+' : '') + r.vsGenre + '점 · 백분위 ' + r.percentile + '% · 전체 ' + r.rank + '위/' + r.count + '장';
+      if (r.rel && r.rel.delta != null) {
+        relTxt += ' · ' + (r.rel.refKind === 'burst' ? '연사 베스트' : '유사 컷') + ' 대비 ' + (r.rel.delta >= 0 ? '+' : '') + r.rel.delta + '점';
+        if (r.rel.strengthLabel && r.rel.strengthDelta != null) relTxt += ' (' + r.rel.strengthLabel + ' +' + r.rel.strengthDelta + ')';
+        if (r.rel.weakLabel && r.rel.weakDelta != null) relTxt += ' · 약점 ' + r.rel.weakLabel + ' ' + r.rel.weakDelta;
+      }
+      parts.push(relTxt + '.');
+    }
+    dom.dHeroDetail.textContent = parts.join(' ') || '코멘트를 만들 지표가 부족해요.';
+
+    var fixes = [];
+    if (recipe && recipe.length) {
+      recipe.slice(0, 3).forEach(function (r, i) {
+        var act = String(r.action || '');
+        if (act.length > 46) act = act.slice(0, 45) + '…';
+        fixes.push({ t: r.title || '', a: act });
+      });
+    } else if (expert && expert.fixes && expert.fixes.length) {
+      expert.fixes.slice(0, 3).forEach(function (fline) {
+        var s0 = String(fline).replace(/^\d+\.\s*/, '');
+        fixes.push({ t: '', a: s0.length > 64 ? s0.slice(0, 63) + '…' : s0 });
+      });
+    }
+    dom.dHeroFixes.innerHTML = fixes.length
+      ? fixes.map(function (f, i) {
+          return '<li class="d-hero-fix"><span class="fh-num">' + (i + 1) + '</span><span class="fh-body"><b>' + esc(f.t) + '</b>' + (f.t ? ' — ' : '') + esc(f.a) + '</span></li>';
+        }).join('')
+      : '<li class="d-hero-fix"><span class="fh-body">보완할 항목이 없어요 — 아주 좋은 컷이에요</span></li>';
+
+    var hasBurst = !!(photo && photo.burstGroup != null);
+    dom.dHeroBurst.textContent = hasBurst ? '연사 비교' : '2장 비교';
+  }
+
+  /* ---------------- v16: 확장 지표 · 상대 비교 (상세 정보 영역) ---------------- */
+  function renderDetailExt(photo, rec, raw, scores, genre) {
+    if (!dom.dExtMetrics) return;
+    var CM = window.PSCompareMetrics;
+    var id = photo ? photo.id : (rec && rec.id);
+    var meta = { id: id, name: (photo && photo.name) || (rec && rec.name) || '', raw: raw, scores: scores, burstGroup: photo ? photo.burstGroup : null };
+    if (!CM) { dom.dExtMetrics.innerHTML = ''; return; }
+    var s = CM.summary(meta, state.photos.map(bridgePhoto));
+    var e = s.ext, r = s.rel;
+    function barRow(label, score, valTxt) {
+      if (score == null) return '<div class="ext-row"><span class="ext-l">' + esc(label) + '</span><span class="ext-n">—</span></div>';
+      var cls = score >= 80 ? '' : (score >= 55 ? ' mid' : ' low');
+      return '<div class="ext-row"><span class="ext-l">' + esc(label) + '</span>' +
+        '<div class="ext-bar"><div class="ext-fill' + cls + '" style="width:' + Math.max(2, Math.min(100, score)) + '%"></div></div>' +
+        '<span class="ext-n mono">' + esc(valTxt) + '</span></div>';
+    }
+    var h = '';
+    h += barRow('피사체 분리도·보케', e.separation, e.separation + ' (sep ' + e.sepRatio + ')');
+    h += barRow('미시 대비·텍스처 선예도', e.micro, e.micro + ' (mc ' + e.microRaw + ')');
+    h += barRow('동적 범위 활용률', e.drUse, e.drUse + '%' + (e.drStops != null ? ' · ' + e.drStops + '스톱' : ''));
+    h += barRow('색조 조화도', e.harmony, String(e.harmony));
+    h += barRow('팔레트 엔트로피', e.paletteEntropy, e.paletteEntropy + '%');
+    h += barRow('노이즈 억제', e.noiseScore, e.noiseScore + ' (σ' + e.noiseSigma + ')');
+    h += barRow('화면 점유율', e.occupancy, e.occupancy == null ? '—' : e.occupancy + '%');
+    h += barRow('얼굴·구도 균형', e.balance, e.balance == null ? '—' : String(e.balance));
+    h += '<div class="ext-row ext-text"><span class="ext-l">주요 객체</span><span class="ext-v">' + esc(e.objectsText) + (e.persons != null ? ' · 인물 ' + e.persons + '명' : '') + (e.sceneText ? ' · 장면 ' + esc(e.sceneText) : '') + '</span></div>';
+    dom.dExtMetrics.innerHTML = h;
+    if (dom.dExtMeta) dom.dExtMeta.textContent = '온디바이스 AI ' + (raw && raw.aiVision && raw.aiVision.ok ? raw.aiVision.engine : '대기') + ' · 확장 비교 엔진 v16';
+    var rel = '';
+    rel += '<span class="ext-chip">전체 ' + r.rank + '위 / ' + r.count + '장</span>';
+    rel += '<span class="ext-chip">장르(' + esc(genreLabel(genre)) + ') 평균 ' + r.genreAvg + '점 대비 <b>' + (r.vsGenre >= 0 ? '+' : '') + r.vsGenre + '점</b></span>';
+    rel += '<span class="ext-chip">장르 백분위 <b>' + r.percentile + '%</b> (' + r.genreCount + '장)</span>';
+    if (r.rel && r.rel.delta != null) {
+      rel += '<span class="ext-chip">' + (r.rel.refKind === 'burst' ? '연사 베스트' : '유사 컷') + ' 대비 <b>' + (r.rel.delta >= 0 ? '+' : '') + r.rel.delta + '점</b>' +
+        (r.rel.strengthLabel ? ' · 강점 ' + esc(r.rel.strengthLabel) + ' +' + r.rel.strengthDelta : '') +
+        (r.rel.weakLabel ? ' · 약점 ' + esc(r.rel.weakLabel) + ' ' + r.rel.weakDelta : '') + '</span>';
+    } else {
+      rel += '<span class="ext-chip">연사·유사 컷 비교 대상 없음</span>';
+    }
+    if (dom.dExtRel) dom.dExtRel.innerHTML = rel;
+  }
+
+  /* ---------------- v16: 설정 — 저장소 관리 ---------------- */
+  function fmtBytesShort(n) {
+    n = Number(n) || 0;
+    if (n < 1024 * 1024) return Math.round(n / 1024) + ' KB';
+    if (n < 1024 * 1024 * 1024) return (Math.round(n / 1024 / 1024 * 10) / 10) + ' MB';
+    return (Math.round(n / 1024 / 1024 / 1024 * 100) / 100) + ' GB';
+  }
+  async function renderStorageCard(showToast) {
+    if (!dom.storPhotos) return;
+    dom.storPhotos.textContent = state.photos.length + '장 (분석 완료)';
+    var thumbMem = 0; state.photos.forEach(function (p) { thumbMem += (p.thumbBlob && p.thumbBlob.size) || 0; });
+    var viewMem = 0; state.photos.forEach(function (p) { viewMem += p._previewSize || 0; });
+    var thumbN = 0, viewN = 0, thumbB = 0, viewB = 0;
+    try {
+      if (state.dbAvailable && IDB && IDB.getAllThumbs) {
+        var ths = await IDB.getAllThumbs();
+        thumbN = ths.length; ths.forEach(function (t) { thumbB += (t && t.blob && t.blob.size) || 0; });
+      }
+      if (state.dbAvailable && IDB && IDB.getAllViews) {
+        var vws = await IDB.getAllViews();
+        viewN = vws.length; vws.forEach(function (v) { viewB += (v && v.blob && v.blob.size) || 0; });
+      }
+    } catch (eS) {}
+    dom.storThumbs.textContent = (thumbN || state.photos.length) + '개 · ' + fmtBytesShort(Math.max(thumbB, thumbMem));
+    dom.storViews.textContent = viewN + '개 · ' + fmtBytesShort(Math.max(viewB, viewMem)) + (state.blobQueue.length ? ' (백그라운드 저장 ' + state.blobQueue.length + '장 대기)' : '');
+    var estTxt = '—', used = 0, quota = 0;
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        var est = await navigator.storage.estimate();
+        used = est.usage || 0; quota = est.quota || 0;
+        estTxt = fmtBytesShort(used) + ' / ' + fmtBytesShort(quota);
+      }
+    } catch (eE) {}
+    dom.storEstimate.textContent = estTxt;
+    if (dom.storUsageTag) dom.storUsageTag.textContent = quota ? ('저장소 ' + fmtBytesShort(used) + ' · 미리보기 ' + fmtBytesShort(Math.max(viewB, viewMem))) : ('IndexedDB ' + (state.dbAvailable ? '사용 가능' : '사용 불가'));
+    if (dom.storLog && showToast) dom.storLog.textContent = '저장소 사용량을 새로 쟀어요 — 사진 ' + state.photos.length + '장 · 미리보기 ' + viewN + '개';
+  }
+  async function cleanPreviewCache() {
+    var n = 0;
+    if (state.dbAvailable && IDB && IDB.clearViews) { try { await IDB.clearViews(); n = state.photos.length; } catch (e) {} }
+    state.photos.forEach(function (p) { p._previewBlob = null; p._previewSize = 0; p._previewW = 0; p._previewH = 0; });
+    if (dom.storLog) dom.storLog.textContent = '미리보기 캐시를 비웠어요 — 점수·메모·앨범은 그대로이고, 사진을 열면 360px 썸네일로 보여요';
+    await renderStorageCard(false);
+    toast('미리보기 캐시만 비웠어요 (점수·메모는 유지)');
+  }
+  var storClearArm = 0;
+  async function confirmClearAllFromStorage() {
+    if (storClearArm) { clearTimeout(storClearArm); storClearArm = 0; } else {
+      storClearArm = setTimeout(function () { storClearArm = 0; if (dom.storCleanAll) dom.storCleanAll.textContent = '기록·썸네일 전체 비우기'; }, 4000);
+      if (dom.storCleanAll) dom.storCleanAll.textContent = '한 번 더 누르면 전부 삭제';
+      if (dom.storLog) dom.storLog.textContent = '한 번 더 누르면 IndexedDB의 사진 기록·썸네일·미리보기를 모두 지웁니다 (되돌릴 수 없음)';
+      return;
+    }
+    if (dom.storCleanAll) dom.storCleanAll.textContent = '기록·썸네일 전체 비우기';
+    if (state.busy) { toast('분석 중에는 비울 수 없어요'); return; }
+    state.photos.forEach(function (p) { if (p.thumb) { try { URL.revokeObjectURL(p.thumb); } catch (e) {} } });
+    state.photos = []; state.burstGroups = []; state.viewIds = []; state.folderFilter = 'all'; state.albumFilter = 'all';
+    setSelectMode(false); folderSig = ''; dom.grid.innerHTML = '';
+    if (detail) closeDetail(); if (burstView) closeBurstSheet();
+    resetImportReport(); await clearStore(); updateRecCount(); updateWorkspaceVisibility(); applyView(); refreshInstaLocal();
+    if (dom.storLog) dom.storLog.textContent = '기록·썸네일·미리보기를 모두 비웠어요';
+    await renderStorageCard(false);
+    toast('저장된 사진 기록을 모두 비웠어요');
+  }
+
   function renderDetail() {
     if (!detail) return;
     var d = getData(detail.id);
@@ -3509,6 +3826,10 @@
       : '<li>강점 지표를 계산하지 못했어요</li>';
     if (dom.dExpertFixes) dom.dExpertFixes.innerHTML = (expert && expert.fixes && expert.fixes.length)
       ? expert.fixes.map(function (fline) { return '<li>' + esc(fline) + '</li>'; }).join('') : '';
+
+    // v16: 첫 뷰포트 핵심 코멘트(점수·등급·장면 배지 + 1줄 총평 + AI 상세 코멘트 + 보완점 TOP 3 + 바로 실행)
+    try { renderDetailHero(photo, rec, raw, scores, recipe, expert, genre, diag); } catch (eHero) { if (window.console) console.warn('hero render', eHero); }
+    try { renderDetailExt(photo, rec, raw, scores, genre); } catch (eExt) { if (window.console) console.warn('ext render', eExt); }
 
     // v9: 내 앨범 칩 (담기/빼기 토글 + 새 앨범)
     var pAlb = photo ? (photo.albums || []) : (rec && rec.albums ? rec.albums : []);
@@ -4078,11 +4399,16 @@
     dom.workspace.hidden = !has;
   }
 
+  function dispatchInsightsShow() {
+    try { window.dispatchEvent(new CustomEvent('ps-tool-shown', { detail: { tool: 'gearstats' } })); } catch (e1) {}
+    try { window.dispatchEvent(new CustomEvent('ps-tool-shown', { detail: { tool: 'insights' } })); } catch (e2) {}
+  }
+
   function switchTab(tab) {
     state.tab = tab;
     var isAnalyze = tab === 'analyze', isStudio = tab === 'studio', isRecords = tab === 'records', isInsta = tab === 'insta';
-    var isReport = tab === 'report', isSettings = tab === 'settings';
-    var isAnalysisGroup = isReport || isInsta || isRecords;   // v14: 분석 그룹(리포트·인스타·기록)
+    var isReport = tab === 'report', isSettings = tab === 'settings', isInsights = tab === 'insights';
+    var isAnalysisGroup = isReport || isInsta || isRecords || isInsights;   // v16: 분석 그룹(성장 그래프·리포트·장비·인사이트)
     function setTb(btn, on) {
       if (!btn) return;
       btn.classList.toggle('is-on', on);
@@ -4100,7 +4426,7 @@
       Array.prototype.forEach.call(dom.lrSubnav.querySelectorAll('[data-subtab]'), function (b) {
         var on = b.getAttribute('data-subtab') === tab;
         b.classList.toggle('is-on', on);
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
       });
     }
     if (dom.settingsBtn) {
@@ -4112,16 +4438,23 @@
     if (dom.viewInsta) dom.viewInsta.hidden = !isInsta;
     if (dom.viewReport) dom.viewReport.hidden = !isReport;
     if (dom.viewSettings) dom.viewSettings.hidden = !isSettings;
+    if (dom.viewInsights) dom.viewInsights.hidden = !isInsights;
     dom.viewRecords.hidden = !isRecords;
     if (isRecords) { renderRecords(); if (window.PSInstaAnalysis && window.PSInstaAnalysis.onShow) { try { window.PSInstaAnalysis.onShow(); } catch (e0) {} } }
     else if (isAnalyze) applyView();
     else if (isReport) { if (window.PSReport && window.PSReport.onShow) { try { window.PSReport.onShow(); } catch (eR) {} } }
-    else if (isSettings) { if (window.PSFirebase && window.PSFirebase.onShow) { try { window.PSFirebase.onShow(); } catch (eS) {} } }
-    else if (isInsta) { if (INSTA && INSTA.onShow) { try { INSTA.onShow(); } catch (e) {} } if (window.PSInstaAnalysis && window.PSInstaAnalysis.onShow) { try { window.PSInstaAnalysis.onShow(); } catch (e1) {} } }
+    else if (isInsights) { dispatchInsightsShow(); }
+    else if (isSettings) { if (window.PSFirebase && window.PSFirebase.onShow) { try { window.PSFirebase.onShow(); } catch (eS) {} } renderStorageCard(); }
+    else if (isInsta) {
+      if (INSTA && INSTA.onShow) { try { INSTA.onShow(); } catch (e) {} }
+      if (window.PSInstaAnalysis && window.PSInstaAnalysis.onShow) { try { window.PSInstaAnalysis.onShow(); } catch (e1) {} }
+      // v16: 연간 결산(잔디 히트맵)은 성장 그래프 세그먼트 하단에 있다
+      try { window.dispatchEvent(new CustomEvent('ps-tool-shown', { detail: { tool: 'recap' } })); } catch (e2) {}
+    }
     else if (isStudio && window.PhotoStudio && window.PhotoStudio.onShow) {
       try { window.PhotoStudio.onShow(); } catch (e) {}
     }
-    try { window.scrollTo(0, 0); } catch (e2) {}
+    try { window.scrollTo(0, 0); } catch (e3) {}
   }
 
   /* ---------------------------------------------------------------- */
@@ -4171,7 +4504,7 @@
       if (b) switchTab(b.getAttribute('data-subtab'));
     });
     if (dom.tabStudio) dom.tabStudio.addEventListener('click', function () { switchTab('studio'); });
-    if (dom.tabReport) dom.tabReport.addEventListener('click', function () { switchTab('report'); });
+    if (dom.tabReport) dom.tabReport.addEventListener('click', function () { switchTab('insta'); });
     if (dom.tabInsta) dom.tabInsta.addEventListener('click', function () { switchTab('insta'); });
     dom.tabRecords.addEventListener('click', function () { switchTab('records'); });
     var v12Grid = document.getElementById('v12Hub');
@@ -4211,7 +4544,61 @@
     dom.dropzone.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); dom.fileInput.click(); }
     });
-    dom.addBtn.addEventListener('click', openAddSheet);
+    /* v16: 라이브러리 상단 핵심 액션 — 분석 중에도 항상 동작(Append Queue) */
+    if (dom.libAddBtn) dom.libAddBtn.addEventListener('click', function () { dom.fileInput.click(); });
+    if (dom.libFolderZipBtn) dom.libFolderZipBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (dom.libMenu) dom.libMenu.hidden = !dom.libMenu.hidden;
+    });
+    if (dom.libMenuFolder) dom.libMenuFolder.addEventListener('click', function () { dom.libMenu.hidden = true; dom.folderInput.click(); });
+    if (dom.libMenuZip) dom.libMenuZip.addEventListener('click', function () { dom.libMenu.hidden = true; dom.zipInput.click(); });
+    document.addEventListener('click', function (ev) {
+      if (dom.libMenu && !dom.libMenu.hidden && !(ev.target.closest && ev.target.closest('#libActions'))) dom.libMenu.hidden = true;
+    });
+    if (dom.libDupBtn) dom.libDupBtn.addEventListener('click', function () {
+      var panel = document.getElementById('stPanelDup');
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      if (!panel.hidden) {
+        try { window.dispatchEvent(new CustomEvent('ps-tool-shown', { detail: { tool: 'dup' } })); } catch (eD) {}
+        try { panel.scrollIntoView({ block: 'start' }); } catch (eS) {}
+      }
+    });
+    if (dom.libSearchBtn) dom.libSearchBtn.addEventListener('click', function () {
+      switchTab('insights');
+      var card = document.getElementById('searchCard');
+      if (card && card.scrollIntoView) { try { card.scrollIntoView({ block: 'start' }); } catch (eC) {} }
+      setTimeout(function () { var q = document.getElementById('ibQ'); if (q) { try { q.focus(); } catch (eF) {} } }, 120);
+    });
+
+    /* v16: 상세 첫 화면 코멘트 카드의 바로 실행 버튼 */
+    if (dom.dHeroEdit) dom.dHeroEdit.addEventListener('click', function () {
+      var b = dom.dToolStrip ? dom.dToolStrip.querySelector('[data-dstrip="develop"]') : null;
+      if (b) b.click();
+      if (dom.lrTonePanel) { try { dom.lrTonePanel.scrollIntoView({ block: 'center' }); } catch (eE) {} }
+    });
+    if (dom.dHeroFrame) dom.dHeroFrame.addEventListener('click', function () {
+      var b = dom.dToolStrip ? dom.dToolStrip.querySelector('[data-dstrip="frame"]') : null;
+      if (b) b.click();
+    });
+    if (dom.dHeroBurst) dom.dHeroBurst.addEventListener('click', function () {
+      if (!detail) return;
+      if (detail.burstGroup != null) { openBurstSheet(detail.burstGroup); return; }
+      var id = detail.id;
+      closeDetail();
+      if (state.tab !== 'studio') switchTab('studio');
+      if (window.PSApp && window.PSApp.selectPhotos) window.PSApp.selectPhotos([id]);
+      if (window.PhotoStudio && window.PhotoStudio.openTool) window.PhotoStudio.openTool('loupe');
+      if (window.PSLoupe && window.PSLoupe.loadPhoto) { try { window.PSLoupe.loadPhoto('a', id); } catch (eL) {} }
+      toast('연사 그룹이 없어 2장 비교 루페로 열었어요 — B 사진을 골라 주세요');
+    });
+
+    /* v16: 저장소 관리 카드 */
+    if (dom.storRefresh) dom.storRefresh.addEventListener('click', function () { renderStorageCard(true); });
+    if (dom.storCleanViews) dom.storCleanViews.addEventListener('click', function () { cleanPreviewCache(); });
+    if (dom.storCleanAll) dom.storCleanAll.addEventListener('click', function () { confirmClearAllFromStorage(); });
+
+    if (dom.addBtn) dom.addBtn.addEventListener('click', openAddSheet);
     dom.addClose.addEventListener('click', closeAddSheet);
     dom.addBackdrop.addEventListener('mousedown', function (ev) { if (ev.target === dom.addBackdrop) closeAddSheet(); });
     dom.addPickBtn.addEventListener('click', function () { closeAddSheet(); dom.fileInput.click(); });
@@ -4696,7 +5083,11 @@
       'albumBarWrap', 'albumBar', 'albumBarCount', 'albumList', 'lpAlbumCount', 'lpFilterNote', 'inspector', 'rpBadge',
       'lpNewAlbumBtn', 'albumNewBtn', 'selectModeBtn', 'selectBar', 'selCount', 'selAddAlbum', 'selMoveAlbum', 'selRemoveAlbum', 'selCancel',
       'albumBackdrop', 'albumSheetTitle', 'albumSheetNote', 'albumSheetList', 'albumNewName', 'albumNewCreate', 'albumSheetClose', 'albumSheetDone',
-      'dExpertBox', 'dExpertWhy', 'dExpertGood', 'dExpertFixes', 'dAlbumBox', 'dAlbums', 'dAlbumCount'
+      'dExpertBox', 'dExpertWhy', 'dExpertGood', 'dExpertFixes', 'dAlbumBox', 'dAlbums', 'dAlbumCount',
+      'viewInsights', 'libAddBtn', 'libFolderZipBtn', 'libMenu', 'libMenuFolder', 'libMenuZip', 'libDupBtn', 'libSearchBtn',
+      'dHeroScore', 'dHeroGrade', 'dHeroGenre', 'dHeroScene', 'dHeroLine', 'dHeroDetail', 'dHeroFixes', 'dHeroEdit', 'dHeroFrame', 'dHeroBurst',
+      'dExtMeta', 'dExtMetrics', 'dExtRel', 'lrTonePanel',
+      'storUsageTag', 'storPhotos', 'storThumbs', 'storViews', 'storEstimate', 'storRefresh', 'storCleanViews', 'storCleanAll', 'storLog'
     ].forEach(function (id) { dom[id] = $(id); });
   }
 
@@ -4736,7 +5127,7 @@
     try { window.scrollTo(0, 0); } catch (e2) {}
   }
 
-  /* v12: 비교 루페 · XMP 등에서 쓰는 픽/제외 플래그 직접 설정 */
+  /* 비교 루페 등에서 쓰는 픽/제외 플래그 직접 설정 */
   function setOverride(id, mode) {
     var p = photoById(id);
     if (!p) return false;
@@ -4750,7 +5141,7 @@
     return true;
   }
 
-  /* v12: 필름 롤 메타(카메라·필름·ISO·현상소·촬영일)를 여러 사진에 한 번에 기록 */
+  /* 필름 스캔 메타(카메라·필름·ISO·현상소·촬영일)를 여러 사진에 한 번에 기록 — 하위 호환 API */
   function applyFilmMeta(ids, meta) {
     if (!Array.isArray(ids) || !meta) return 0;
     var n = 0;
@@ -4944,7 +5335,7 @@
       exportAlbumToGallery: exportAlbumToGallery,
       setSelectMode: setSelectMode,
       getSelectedCount: function () { return state.selectedIds.size; },
-      /* v12 API — 장비·노출계·필름 롤·루페·IG·XMP 모듈용 */
+      /* 모듈용 API — 루페·수평·컬러 매칭·장비 통계 등 */
       getSelectedIds: getSelectedIds,
       selectPhotos: selectPhotosByIds,
       setOverride: setOverride,
@@ -4961,7 +5352,19 @@
       openDetailFace: openDetailFace,
       patchPhotoMeta: patchPhotoMeta,
       getAlbumFilter: function () { return state.albumFilter; },
-      getLastZipExport: function () { return state.lastZipExport || null; }
+      getLastZipExport: function () { return state.lastZipExport || null; },
+      /* v16: 큐(Append) · 벤치마크 · 온디바이스 AI 상태 API */
+      getQueueState: function () {
+        return {
+          active: state.queueActive, busy: state.busy, paused: state.paused,
+          done: state.queueDone, failed: state.queueFailed, total: state.queueTotal,
+          pending: state.queue.length, processing: state.queueProcessing, zipPending: state.zipPending,
+          blobPending: state.blobQueue.length
+        };
+      },
+      getLastBench: function () { return state.lastBench; },
+      getAIVisionStatus: function () { return (window.PSAIVision && window.PSAIVision.status) ? window.PSAIVision.status() : null; },
+      renderStorageCard: renderStorageCard
     };
     if (INSTA && INSTA.init) { try { INSTA.init({ toast: toast }); } catch (e) {} }
     if (window.PSReport && window.PSReport.init) { try { window.PSReport.init({ toast: toast }); } catch (eR0) {} }

@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Photoselector",
   "short_name": "Photoselector",
-  "description": "갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·커스텀 앨범·스튜디오까지. @latioght 인스타 723장 성장 그래프, 개선 리포트, 인간 시각 평가 엔진 v8, 온디바이스 YuNet 얼굴 검출·회전 폴백, 3D LUT 24종·.cube, Adobe Lightroom Mobile 스타일 UI, v15 비파괴 현상 12슬라이더·톤 커브·HSL·Auto-Develop·컬러 매칭·수평 자동 교정·인스타 캐러셀 분할·기간 포트폴리오 PDF/웹북·시퀀스·콜라주·5색 무드보드·습관 대시보드·통합 검색·백업 매니페스트·.CR2 RAW 뷰어, Firebase 클라우드 동기화를 내장했습니다.",
+  "description": "Photoselector v16 — 갤럭시 앨범 사진을 최대 10,000장까지 한 번에 셀렉·채점·EXIF·구도·커스텀 앨범. 온디바이스 AI(YuNet 얼굴 · NanoDet 객체 검출 · MobileNetV3 장면 분류) · 비파괴 현상 12슬라이더·톤 커브·8색 HSL·Auto-Develop·3D LUT 24종·비포/애프터·수평 교정·컬러 매칭·클리핑 경고 · EXIF 프레임 22종 · 파노라마·캐러셀 분할·장노출 스태킹·콜라주·포트폴리오 PDF/웹북·.CR2 뷰어·EXIF/SHA-256 내보내기 · 5개국어 · Firebase 동기화.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./",

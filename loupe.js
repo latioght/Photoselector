@@ -144,6 +144,57 @@
     var ba = $('lpPickA'), bb = $('lpPickB');
     if (ba) ba.disabled = !state.a;
     if (bb) bb.disabled = !state.b;
+    renderMetrics();
+  }
+
+  /* v16: 확장 비교 지표 — 항목별 막대(0~100) + 승패 배지(A/B) 나란히 표시 */
+  function renderMetrics() {
+    var head = $('lpMetricsHead'), body = $('lpMetricsBody');
+    if (!body) return;
+    var CM = root.PSCompareMetrics;
+    var app = root.PSApp;
+    if (!CM || !app || !app.getPhoto) { body.innerHTML = '<p class="tool-info mono">확장 비교 엔진을 불러오지 못했어요.</p>'; return; }
+    var ma = state.a ? app.getPhoto(state.a.id) : null;
+    var mb = state.b ? app.getPhoto(state.b.id) : null;
+    if (!ma || !mb) {
+      if (head) head.innerHTML = '<span class="cmp-hint">A · B 두 사진을 모두 고르면 확장 지표를 항목별 막대와 승패 배지로 비교합니다.</span>';
+      body.innerHTML = '';
+      return;
+    }
+    var all = app.getAllPhotos ? app.getAllPhotos() : [];
+    var res;
+    try { res = CM.compare(ma, mb, all); } catch (e) { body.innerHTML = '<p class="tool-info mono">지표를 계산하지 못했어요.</p>'; return; }
+    if (head) {
+      var ra = res.relA, rb = res.relB;
+      head.innerHTML = '<span class="cmp-side-tag a">A · ' + esc(state.a.name || '') + ' <b>' + res.a.total + '점</b> ' + esc(res.a.grade || '') + '</span>' +
+        '<span class="cmp-side-tag b">B · ' + esc(state.b.name || '') + ' <b>' + res.b.total + '점</b> ' + esc(res.b.grade || '') + '</span>' +
+        '<span class="cmp-hint">전체 순위 A ' + ra.rank + '위 / B ' + rb.rank + '위 · 장르 백분위 A ' + ra.percentile + '% / B ' + rb.percentile + '%' +
+        (ra.rel.delta != null ? ' · 연사·유사컷 Δ A ' + (ra.rel.delta >= 0 ? '+' : '') + ra.rel.delta : '') +
+        (rb.rel.delta != null ? ' / B ' + (rb.rel.delta >= 0 ? '+' : '') + rb.rel.delta : '') + '</span>';
+    }
+    var h = '';
+    res.rows.forEach(function (r) {
+      if (r.key === 'objects' || r.key === 'scene') {
+        h += '<div class="cmp-row cmp-text-row" data-cmp-key="' + esc(r.key) + '">' +
+          '<div class="cmp-head"><span class="cmp-l">' + esc(r.label) + '</span></div>' +
+          '<div class="cmp-text-line a"><span class="cmp-tag">A</span><span class="cmp-text">' + esc(r.aText) + '</span></div>' +
+          '<div class="cmp-text-line b"><span class="cmp-tag">B</span><span class="cmp-text">' + esc(r.bText) + '</span></div>' +
+          '</div>';
+        return;
+      }
+      var badge = r.win === 'a' ? '<span class="cmp-win win-a">A 승</span>' : (r.win === 'b' ? '<span class="cmp-win win-b">B 승</span>' : (r.win === 'tie' ? '<span class="cmp-win tie">무승부</span>' : '<span class="cmp-win na">–</span>'));
+      var dTxt = '';
+      if (r.delta != null && r.higher !== null) {
+        var dv = r.delta;
+        dTxt = '<span class="cmp-d">Δ ' + (dv > 0 ? '+' : '') + dv + (r.unit === '점' || r.unit === '' ? '' : r.unit) + '</span>';
+      }
+      h += '<div class="cmp-row" data-cmp-key="' + esc(r.key) + '">' +
+        '<div class="cmp-head"><span class="cmp-l">' + esc(r.label) + '</span>' + dTxt + badge + '</div>' +
+        '<div class="cmp-line a' + (r.win === 'a' ? ' is-win' : '') + '"><span class="cmp-tag">A</span><span class="cmp-v">' + esc(r.aText) + '</span><span class="cmp-bar"><i style="width:' + r.aNorm + '%"></i></span></div>' +
+        '<div class="cmp-line b' + (r.win === 'b' ? ' is-win' : '') + '"><span class="cmp-tag">B</span><span class="cmp-v">' + esc(r.bText) + '</span><span class="cmp-bar"><i style="width:' + r.bNorm + '%"></i></span></div>' +
+        '</div>';
+    });
+    body.innerHTML = h;
   }
 
   function setZoom(z) {
@@ -258,6 +309,7 @@
     setZoom: setZoom,
     setLayout: setLayout,
     draw: draw,
+    renderMetrics: renderMetrics,
     state: state
   };
 })(window);

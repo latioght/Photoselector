@@ -1076,7 +1076,9 @@
   var dom = {};
 
   /* v12: 스튜디오 도구 패널 목록 — 기존 5종 + v12 신규 7종 + v13 신규 5종 + v14 신규 7종 */
-  var TOOLS = ['stack', 'pano', 'relief', 'exif', 'album', 'film', 'astro', 'loupe', 'ig', 'xmp', 'meter', 'gear', 'gearstats', 'map', 'golden', 'export', 'gearlog', 'lut', 'contact', 'dof', 'print', 'recap', 'dup', 'event', 'match', 'level', 'split', 'pack', 'portfolio', 'cr2', 'insights'];
+  /* v16: 도구 탭 카드 8종 중 viewStudio 패널 도구 + 편집 스트립에서 여는 도구(lut·loupe·match·level)
+   * 만 TOOLS 로 관리한다. (dup·gearstats·insights·recap 은 각각 라이브러리/분석 화면 소속) */
+  var TOOLS = ['stack', 'pano', 'exif', 'loupe', 'export', 'lut', 'match', 'level', 'split', 'pack', 'portfolio', 'cr2'];
 
   function toast(msg) {
     if (window.PSApp && typeof window.PSApp.toast === 'function') window.PSApp.toast(msg);
@@ -1173,7 +1175,7 @@
     if (tool === 'pano') panoInvalidate();
     if (tool === 'stack') { st.stack.result = null; dom.stackSave.disabled = true; dom.stackCanvas.width = 0; dom.stackCanvas.height = 0; }
     if (tool === 'pano') { st.pano.result = null; dom.panoSave.disabled = true; dom.panoCanvas.width = 0; dom.panoCanvas.height = 0; }
-    if (tool === 'relief') { st.relief.relief = null; dom.reliefObj.disabled = true; var c = dom.reliefCanvas; c.getContext('2d').clearRect(0, 0, c.width, c.height); }
+    if (tool === 'relief' && dom.reliefCanvas) { st.relief.relief = null; if (dom.reliefObj) dom.reliefObj.disabled = true; var c = dom.reliefCanvas; c.getContext('2d').clearRect(0, 0, c.width, c.height); }
     renderFrameList(tool);
     refreshInfo(tool);
   }
@@ -1664,7 +1666,7 @@
     } else if (tool === 'pano') {
       if (!frames.length) dom.panoInfo.textContent = '';
       else if (!st.pano.align) dom.panoInfo.textContent = frames.length + '장 준비됨 — 배치 모드를 고르고 “자동 정렬” 또는 “합성하기”를 누르세요 (' + panoLayoutName(st.pano.layout) + ')';
-    } else if (tool === 'relief') {
+    } else if (tool === 'relief' && dom.reliefInfo) {
       if (!st.relief.relief) dom.reliefInfo.textContent = frames.length ? frames.length + '장 준비됨 — “릴리프 만들기”' : '';
       renderSetCheck();
     }
@@ -3223,7 +3225,7 @@
       b.setAttribute('aria-selected', on ? 'true' : 'false');
       if (on && b.scrollIntoView) { try { b.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) {} }
     });
-    if (tool === 'relief') {
+    if (tool === 'relief' && dom.reliefCanvas) {
       setTimeout(function () { drawRelief(); sizeReliefCanvas(); renderSetCheck(); }, 30);
     }
     // v12 모듈(필름 롤·천체·루페·IG·XMP·노출계·장비)은 이 이벤트를 받아 화면을 갱신한다
@@ -3381,70 +3383,74 @@
     });
     bindPanoOverlay();
 
-    // relief
-    $('stReliefSelBtn').addEventListener('click', function () { loadSelected('relief', 1280); });
-    $('stReliefAddBtn').addEventListener('click', function () { pickFor('relief', 1280); });
-    $('stReliefClear').addEventListener('click', function () { clearFrames('relief'); });
-    $('stReliefAvg').addEventListener('change', function () { st.relief.useAvg = !!this.checked; });
-    $('stReliefDepth').addEventListener('input', function () {
-      st.relief.depth = Number(this.value);
-      $('stReliefDepthVal').textContent = Number(this.value).toFixed(2);
-      drawRelief();
-    });
-    $('stReliefTex').addEventListener('click', function () {
-      st.relief.tex = !st.relief.tex;
-      this.classList.toggle('is-on', st.relief.tex);
-      this.setAttribute('aria-pressed', st.relief.tex ? 'true' : 'false');
-      drawRelief();
-    });
-    $('stReliefWire').addEventListener('click', function () {
-      st.relief.wire = !st.relief.wire;
-      this.classList.toggle('is-on', st.relief.wire);
-      this.setAttribute('aria-pressed', st.relief.wire ? 'true' : 'false');
-      drawRelief();
-    });
-    $('stReliefReset').addEventListener('click', function () {
-      st.relief.rx = -0.55; st.relief.ry = 0.55; st.relief.zoom = 1;
-      drawRelief();
-    });
-    dom.reliefRun.addEventListener('click', runRelief);
-    dom.reliefObj.addEventListener('click', exportObj);
+    // relief (v16: 도구 목록에서 제외 — 패널이 있을 때만 바인딩)
+    if ($('stReliefSelBtn')) {
+      // relief
+      $('stReliefSelBtn').addEventListener('click', function () { loadSelected('relief', 1280); });
+      $('stReliefAddBtn').addEventListener('click', function () { pickFor('relief', 1280); });
+      $('stReliefClear').addEventListener('click', function () { clearFrames('relief'); });
+      $('stReliefAvg').addEventListener('change', function () { st.relief.useAvg = !!this.checked; });
+      $('stReliefDepth').addEventListener('input', function () {
+        st.relief.depth = Number(this.value);
+        $('stReliefDepthVal').textContent = Number(this.value).toFixed(2);
+        drawRelief();
+      });
+      $('stReliefTex').addEventListener('click', function () {
+        st.relief.tex = !st.relief.tex;
+        this.classList.toggle('is-on', st.relief.tex);
+        this.setAttribute('aria-pressed', st.relief.tex ? 'true' : 'false');
+        drawRelief();
+      });
+      $('stReliefWire').addEventListener('click', function () {
+        st.relief.wire = !st.relief.wire;
+        this.classList.toggle('is-on', st.relief.wire);
+        this.setAttribute('aria-pressed', st.relief.wire ? 'true' : 'false');
+        drawRelief();
+      });
+      $('stReliefReset').addEventListener('click', function () {
+        st.relief.rx = -0.55; st.relief.ry = 0.55; st.relief.zoom = 1;
+        drawRelief();
+      });
+      dom.reliefRun.addEventListener('click', runRelief);
+      dom.reliefObj.addEventListener('click', exportObj);
 
-    // 3D viewer drag / zoom
-    var rc = dom.reliefCanvas;
-    rc.addEventListener('pointerdown', function (ev) {
-      if (!st.relief.relief) return;
-      st.drag = { x: ev.clientX, y: ev.clientY, rx: st.relief.rx, ry: st.relief.ry };
-      try { rc.setPointerCapture(ev.pointerId); } catch (e) {}
-    });
-    rc.addEventListener('pointermove', function (ev) {
-      if (!st.drag) return;
-      var dx = ev.clientX - st.drag.x, dy = ev.clientY - st.drag.y;
-      st.relief.ry = st.drag.ry + dx * 0.01;
-      st.relief.rx = clamp(st.drag.rx + dy * 0.01, -1.45, 1.45);
-      drawRelief();
-    });
-    function endDrag() { st.drag = null; }
-    rc.addEventListener('pointerup', endDrag);
-    rc.addEventListener('pointercancel', endDrag);
-    rc.addEventListener('wheel', function (ev) {
-      if (!st.relief.relief) return;
-      ev.preventDefault();
-      st.relief.zoom = clamp(st.relief.zoom * (ev.deltaY > 0 ? 0.92 : 1.08), 0.4, 3);
-      drawRelief();
-    }, { passive: false });
-    window.addEventListener('resize', function () {
-      if (st.tool === 'relief' && !dom.reliefPanel.hidden) drawRelief();
-    });
+      // 3D viewer drag / zoom
+      var rc = dom.reliefCanvas;
+      rc.addEventListener('pointerdown', function (ev) {
+        if (!st.relief.relief) return;
+        st.drag = { x: ev.clientX, y: ev.clientY, rx: st.relief.rx, ry: st.relief.ry };
+        try { rc.setPointerCapture(ev.pointerId); } catch (e) {}
+      });
+      rc.addEventListener('pointermove', function (ev) {
+        if (!st.drag) return;
+        var dx = ev.clientX - st.drag.x, dy = ev.clientY - st.drag.y;
+        st.relief.ry = st.drag.ry + dx * 0.01;
+        st.relief.rx = clamp(st.drag.rx + dy * 0.01, -1.45, 1.45);
+        drawRelief();
+      });
+      function endDrag() { st.drag = null; }
+      rc.addEventListener('pointerup', endDrag);
+      rc.addEventListener('pointercancel', endDrag);
+      rc.addEventListener('wheel', function (ev) {
+        if (!st.relief.relief) return;
+        ev.preventDefault();
+        st.relief.zoom = clamp(st.relief.zoom * (ev.deltaY > 0 ? 0.92 : 1.08), 0.4, 3);
+        drawRelief();
+      }, { passive: false });
+      window.addEventListener('resize', function () {
+        if (st.tool === 'relief' && dom.reliefCanvas) drawRelief();
+      });
 
-    ['stack', 'pano', 'relief'].forEach(function (t) { renderFrameList(t); });
-    refreshInfo('stack'); refreshInfo('pano'); refreshInfo('relief');
+    }
+
+    ['stack', 'pano'].forEach(function (t) { renderFrameList(t); });
+    refreshInfo('stack'); refreshInfo('pano');
     st.inited = true;
   }
 
   function onShow() {
     if (!st.inited) return;
-    if (st.tool === 'relief') { setTimeout(function () { sizeReliefCanvas(); drawRelief(); }, 30); }
+    if (st.tool === 'relief' && dom.reliefCanvas) { setTimeout(function () { sizeReliefCanvas(); drawRelief(); }, 30); }
     if (st.tool === 'album') renderAlbumGrades();
     if (st.tool === 'exif') setTimeout(onExifToolShown, 30);
     renderSetCheck();

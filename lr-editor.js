@@ -240,10 +240,34 @@
       if (root.PhotoStudio && root.PhotoStudio.openExifFor) { try { root.PhotoStudio.openExifFor(id); } catch (e) {} }
       return;
     }
+    if (action === 'level') {
+      if (root.PSAutoLevel && root.PSAutoLevel.state) {
+        root.PSAutoLevel.state.photoId = id;
+        root.PSAutoLevel.state.base = null; root.PSAutoLevel.state.baseFor = null;
+        root.PSAutoLevel.state.est = null; root.PSAutoLevel.state.deg = 0;
+      }
+      closeDetail();
+      root.PSApp.openStudioTool('level');
+      return;
+    }
+    if (action === 'match') {
+      if (root.PSColorMatch && root.PSColorMatch.state) {
+        root.PSColorMatch.state.targetId = id;
+        root.PSColorMatch.state.tgtCanvas = null; root.PSColorMatch.state.tgtFor = null;
+        if (!root.PSColorMatch.state.refId || root.PSColorMatch.state.refId === id) {
+          var others = (root.PSApp.getAllPhotos ? root.PSApp.getAllPhotos() : []).filter(function (p) { return p.id !== id; });
+          if (others.length) root.PSColorMatch.state.refId = others[0].id;
+        }
+      }
+      closeDetail();
+      root.PSApp.openStudioTool('match');
+      return;
+    }
     if (action === 'compare') {
       closeDetail();
       if (root.PSApp.selectPhotos) root.PSApp.selectPhotos([id]);
       root.PSApp.openStudioTool('loupe');
+      if (root.PSLoupe && root.PSLoupe.loadPhoto) { try { root.PSLoupe.loadPhoto('a', id); } catch (e0) {} }
       return;
     }
   }

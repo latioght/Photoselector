@@ -4644,3 +4644,107 @@ html[data-wide] .tabbar.lr-tabbar .tab-ic { width: 18px; height: 18px; }
   body.pb-printing #pbBookPreview .page { width: 210mm !important; min-height: 297mm; margin: 0 auto; page-break-after: always; break-after: page; border: 0 !important; border-radius: 0 !important; }
   body.pb-printing #pbBookPreview .photo-page img { max-height: 245mm; }
 }
+
+/* ================================================================== */
+/* v16 — 5탭 중심 재배치 · 즉시 코멘트 히어로 · 확장 비교 지표 · 큐     */
+/* ================================================================== */
+.lib-actions { display: flex; gap: 8px; align-items: center; padding: 10px 12px 6px; flex-wrap: wrap; }
+.lib-act { min-height: 42px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.lib-act .glyph { width: 18px; height: 18px; }
+.lib-act.lib-icon { width: 44px; padding: 0; justify-content: center; position: relative; }
+.lib-menu { position: relative; margin: 0 12px 6px; display: grid; gap: 4px; padding: 6px; border-radius: 12px; background: #1D1D1D; border: 1px solid rgba(255,255,255,.1); z-index: 20; }
+.lib-menu[hidden] { display: none; }
+.lib-menu button { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 10px; background: transparent; border: 0; border-radius: 9px; color: #E8E8EC; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.lib-menu button:hover { background: rgba(255,255,255,.06); }
+.lib-menu .glyph { width: 18px; height: 18px; }
+.lib-chips-row { display: flex; gap: 6px; margin: 8px 0 2px; }
+.lib-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; }
+.lib-chip .glyph { width: 14px; height: 14px; }
+.lib-dup-panel { margin-top: 12px; border-radius: 14px; }
+.lib-bar #segBar { flex: 1 1 auto; min-width: 0; overflow-x: auto; }
+
+/* 도구 탭: 2열 카드 8종 */
+.tool-cards { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; padding: 10px 12px 4px !important; overflow: visible !important; background: transparent !important; border: 0 !important; }
+.tool-card { display: flex !important; align-items: center; gap: 10px; min-height: 72px; padding: 10px 12px !important; border-radius: 14px !important; border: 1px solid rgba(255,255,255,.08) !important; background: #161618 !important; color: #E8E8EC !important; text-align: left; flex: initial !important; box-shadow: none !important; }
+.tool-card.is-on { background: rgba(20,115,230,.18) !important; border-color: #1473E6 !important; color: #FFFFFF !important; }
+.tool-card .tc-ico { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border-radius: 10px; background: rgba(49,168,255,.12); color: #31A8FF; }
+.tool-card .tc-ico .glyph { width: 22px; height: 22px; }
+.tool-card .tc-name { font-size: 12.5px; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; }
+
+/* v16 상세 히어로 — 첫 뷰포트에 점수·코멘트·보완점·바로 실행 */
+.lr-editor .viewer { max-height: 28dvh; min-height: 0; overflow: hidden; }
+.lr-editor .frame img { max-height: 28dvh; }
+.d-hero { margin: 10px 10px 0 !important; padding: 10px 12px; border-radius: 14px; background: #17171A; border: 1px solid rgba(255,255,255,.08); display: grid; gap: 6px; }
+.sheet-body > .d-hero { margin-top: 10px; }
+.d-hero-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.d-hero-score { font-size: 22px; font-weight: 800; line-height: 1; padding: 2px 9px; border-radius: 9px; background: rgba(49,168,255,.14); color: #9CD3FF; }
+.d-hero-grade { font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.08); color: #E8E8EC; }
+.d-hero-tag { font-size: 10.5px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.06); color: #B8B8BE; }
+.d-hero-line { margin: 0; font-size: 12.5px; font-weight: 800; color: #FFFFFF; line-height: 1.35; }
+.d-hero-detail { margin: 0; font-size: 10.6px; color: #C9C9CF; line-height: 1.42; }
+.d-hero-fixes { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.d-hero-fix { display: flex; gap: 6px; font-size: 10.4px; color: #D5D5DB; line-height: 1.36; }
+.d-hero-fix .fh-num { flex: 0 0 auto; width: 16px; height: 16px; border-radius: 50%; background: rgba(245,196,81,.2); color: #F5C451; font-size: 9.5px; font-weight: 800; display: grid; place-items: center; margin-top: 1px; }
+.d-hero-fix .fh-body b { color: #FFFFFF; }
+.d-hero-actions { display: flex; gap: 6px; margin-top: 2px; }
+.d-hero-actions .btn { flex: 1 1 0; min-height: 38px; font-size: 11.5px; font-weight: 700; }
+
+/* 확장 지표 (detail info) */
+.d-ext-box .hist-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+.ext-row { display: grid; grid-template-columns: 132px 1fr 100px; align-items: center; gap: 6px; font-size: 10.8px; padding: 3px 0; }
+.ext-row.ext-text { grid-template-columns: 132px 1fr; }
+.ext-l { color: #B8B8BE; }
+.ext-v { color: #E8E8EC; }
+.ext-bar { height: 6px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
+.ext-fill { height: 100%; border-radius: 4px; background: #31A8FF; }
+.ext-fill.mid { background: #F5C451; }
+.ext-fill.low { background: #FF7B72; }
+.ext-n { text-align: right; color: #E8E8EC; }
+.d-ext-rel { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.ext-chip { font-size: 10.3px; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.06); color: #C9C9CF; }
+.ext-chip b { color: #FFFFFF; }
+
+/* 루페 확장 비교 지표 */
+.lp-metrics { margin-top: 12px; padding: 10px; border-radius: 12px; background: #141416; border: 1px solid rgba(255,255,255,.08); }
+.lp-metrics-head { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.cmp-side-tag { font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: rgba(49,168,255,.14); color: #9CD3FF; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-side-tag.b { background: rgba(255,145,77,.16); color: #FFB48A; }
+.cmp-hint { font-size: 10px; color: var(--muted); flex: 1 1 100%; }
+.lp-metrics-body { display: grid; gap: 7px; }
+.cmp-row { display: grid; gap: 2px; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
+.cmp-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cmp-l { font-size: 11px; font-weight: 700; color: #E8E8EC; }
+.cmp-d { font-size: 10px; color: var(--muted); }
+.cmp-win { font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; margin-left: auto; background: rgba(255,255,255,.07); color: var(--muted); }
+.cmp-win.win-a { background: rgba(49,168,255,.2); color: #9CD3FF; }
+.cmp-win.win-b { background: rgba(255,145,77,.22); color: #FFB48A; }
+.cmp-line { display: grid; grid-template-columns: 15px 58px 1fr; align-items: center; gap: 5px; }
+.cmp-tag { font-size: 9.5px; font-weight: 800; text-align: center; border-radius: 4px; background: rgba(49,168,255,.18); color: #9CD3FF; }
+.cmp-line.b .cmp-tag { background: rgba(255,145,77,.2); color: #FFB48A; }
+.cmp-v { font-size: 10.3px; color: #C9C9CF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-line.is-win .cmp-v { color: #FFFFFF; font-weight: 800; }
+.cmp-bar { height: 6px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
+.cmp-bar i { display: block; height: 100%; border-radius: 4px; background: #31A8FF; }
+.cmp-line.b .cmp-bar i { background: #FF914D; }
+.cmp-text-line { display: grid; grid-template-columns: 15px 1fr; align-items: start; gap: 5px; }
+.cmp-text-line .cmp-tag { margin-top: 1px; }
+.cmp-text { font-size: 10.3px; color: #C9C9CF; line-height: 1.35; }
+
+/* 설정: 보유 장비·저장소 카드 */
+#gearCard .tool-info { display: none; }
+#storageCard .lr-kv { margin: 6px 0; }
+
+/* v16 레이아웃 보정 — 긴 이름 카드 줄바꿈 · 루페 지표 가로 넘침 방지 */
+.tool-card { min-width: 0; gap: 8px; padding: 10px 10px !important; }
+.tool-card .tc-ico { width: 34px; height: 34px; flex: 0 0 34px; }
+.tool-card .tc-name { font-size: 11.4px; min-width: 0; line-height: 1.25; overflow-wrap: anywhere; word-break: keep-all; }
+#viewStudio .tool-panel { min-width: 0; max-width: 100%; overflow-x: hidden; }
+.lp-picks { min-width: 0; }
+.lp-picks .ex-field { min-width: 0; }
+.lp-picks .select { min-width: 0; max-width: 100%; }
+.lp-metrics, .lp-metrics-head, .lp-metrics-body, .cmp-row { min-width: 0; max-width: 100%; }
+.lp-metrics-head .cmp-side-tag { flex: 0 1 auto; min-width: 0; }
+.cmp-text { overflow-wrap: anywhere; }
+.lp-wrap { overflow: hidden; max-width: 100%; }
+#viewAnalyze, #viewStudio, #viewInsta, #viewInsights, #viewReport, #viewSettings, #viewRecords { max-width: 100%; overflow-x: hidden; }
+.tool-card .tc-name { white-space: normal; }

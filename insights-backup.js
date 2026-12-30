@@ -308,22 +308,27 @@
       try { var r = await root.PSApp.getPhotoBlob(p.id); blob = r && r.blob ? r.blob : null; } catch (e) { blob = null; }
       var sha = blob ? await sha256Hex(blob) : '';
       var ms = takenMsOf(p);
+      // v16: EXIF 열 추가 — 카메라·렌즈·초점거리·조리개·셔터·ISO·촬영시각·GPS
+      var ex = (p.exif && p.exif.found) ? p.exif : ((p.raw && p.raw.exif && p.raw.exif.found) ? p.raw.exif : null);
+      var exifStr = ex ? [ex.make, ex.model, ex.lens, (ex.focalLength ? ex.focalLength + 'mm' : ''), (ex.fNumber ? 'f/' + ex.fNumber : ''), (ex.exposureTime ? '1/' + Math.round(1 / ex.exposureTime) + 's' : ''), (ex.iso ? 'ISO' + ex.iso : ''), (ex.dateTimeOriginal || ex.dateTime || '')].filter(Boolean).join(' ') : '';
+      var gps = (ex && ex.gps) ? (Number(ex.gps.lat).toFixed(5) + ',' + Number(ex.gps.lon).toFixed(5)) : '';
       rows.push({
         name: p.name || '', date: ms ? dayOf(ms) : (p.taken || ''), score: scoreOf(p), grade: p.grade || (p.scores && p.scores.grade) || '',
-        w: p.w || 0, h: p.h || 0, bytes: blob ? blob.size : 0, sha256: sha, thumbBytes: p.thumbSize || 0
+        w: p.w || 0, h: p.h || 0, bytes: blob ? blob.size : 0, sha256: sha, thumbBytes: p.thumbSize || 0,
+        exif: exifStr, gps: gps
       });
     }
     state.busy = false;
     state.manifest = rows;
-    var cols = ['name', 'date', 'score', 'grade', 'w', 'h', 'bytes', 'sha256', 'thumbBytes'];
+    var cols = ['name', 'date', 'score', 'grade', 'w', 'h', 'bytes', 'sha256', 'thumbBytes', 'exif', 'gps'];
     state.manifestCsv = cols.join(',') + '\n' + rows.map(function (r) { return cols.map(function (c) { return csvCell(r[c]); }).join(','); }).join('\n');
-    state.manifestJson = JSON.stringify({ v: 15, app: 'Photoselector', generatedAt: new Date().toISOString(), count: rows.length, columns: cols, files: rows }, null, 2);
+    state.manifestJson = JSON.stringify({ v: 16, app: 'Photoselector', generatedAt: new Date().toISOString(), count: rows.length, columns: cols, files: rows }, null, 2);
     var info = $('ibBackupInfo');
     if (info) info.textContent = '매니페스트 ' + rows.length + '장 · SHA-256 ' + rows.filter(function (r) { return r.sha256; }).length + '건 · 총 ' + (Math.round(rows.reduce(function (s, r) { return s + r.bytes; }, 0) / 1024 / 1024 * 100) / 100) + 'MB';
     var tb = $('ibManifestTable');
     if (tb) {
       tb.innerHTML = rows.slice(0, 20).map(function (r) {
-        return '<tr><td>' + esc(r.name) + '</td><td class="mono">' + esc(r.date) + '</td><td class="mono">' + r.score + ' ' + esc(r.grade) + '</td><td class="mono">' + Math.round(r.bytes / 1024) + 'KB</td><td class="mono">' + esc(r.sha256.slice(0, 12)) + '…</td></tr>';
+        return '<tr><td>' + esc(r.name) + (r.exif ? '<br><small class="mono">' + esc(r.exif) + '</small>' : '') + '</td><td class="mono">' + esc(r.date) + '</td><td class="mono">' + r.score + ' ' + esc(r.grade) + '</td><td class="mono">' + Math.round(r.bytes / 1024) + 'KB</td><td class="mono">' + esc(r.sha256.slice(0, 12)) + '…</td></tr>';
       }).join('');
     }
     return { count: rows.length, csv: state.manifestCsv, json: state.manifestJson, rows: rows };

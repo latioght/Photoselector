@@ -23,86 +23,38 @@
     'tab.insta': ['인스타', 'Insta', '社交', 'Insta', 'インスタ'],
     'tab.records': ['기록', 'Records', '记录', 'Verlauf', '記録'],
 
-    'tool.stack': ['장노출 스택', 'Long Exposure', '长曝光堆栈', 'Langzeit', '長時間露光'],
-    'tool.pano': ['파노라마', 'Panorama', '全景', 'Panorama', 'パノラマ'],
-    'tool.relief': ['3D 릴리프', '3D Relief', '3D 浮雕', '3D-Relief', '3Dレリーフ'],
     'tool.exif': ['EXIF 프레임', 'EXIF Frame', 'EXIF 边框', 'EXIF-Rahmen', 'EXIFフレーム'],
-    'tool.album': ['ZIP 앨범', 'ZIP Album', 'ZIP 相册', 'ZIP-Album', 'ZIPアルバム'],
-    'tool.film': ['필름 롤', 'Film Rolls', '胶片卷', 'Filmrollen', 'フィルムロール'],
-    'tool.astro': ['천체 플래너', 'Astro Planner', '天文规划', 'Astro-Planer', '天体プランナー'],
+    'tool.pano': ['상하좌우 파노라마', '2D Panorama', '全向全景', '2D-Panorama', '上下左右パノラマ'],
+    'tool.split': ['캐러셀 분할', 'Carousel Split', '轮播分割', 'Karussell-Teilen', 'カルーセル分割'],
+    'tool.stack': ['장노출 스태킹', 'Long Exposure', '长曝光堆栈', 'Langzeit-Stapel', '長時間露光スタック'],
+    'tool.pack': ['콜라주 2×2·3×3', 'Collage 2×2 · 3×3', '拼图 2×2·3×3', 'Collage 2×2 · 3×3', 'コラージュ 2×2・3×3'],
+    'tool.portfolio': ['포트폴리오 PDF·웹북', 'Portfolio PDF · Web Book', '作品集 PDF·网页书', 'Portfolio PDF · Web', 'ポートフォリオ PDF・ウェブブック'],
+    'tool.cr2': ['.CR2 RAW 뷰어', '.CR2 RAW Viewer', '.CR2 RAW 查看器', '.CR2 RAW-Viewer', '.CR2 RAW ビューア'],
+    'tool.export': ['EXIF·SHA-256 내보내기', 'EXIF · SHA-256 Export', 'EXIF·SHA-256 导出', 'EXIF·SHA-256-Export', 'EXIF・SHA-256 書き出し'],
+    'tool.lut': ['컬러 그레이딩 LUT', 'Color Grading LUT', '调色 LUT', 'Farb-LUT', 'カラーグレーディング LUT'],
     'tool.loupe': ['비교 루페', 'Compare Loupe', '对比放大镜', 'Vergleichslupe', '比較ルーペ'],
-    'tool.ig': ['인스타 3×3', 'Insta 3×3', '社交 3×3', 'Insta 3×3', 'インスタ 3×3'],
-    'tool.xmp': ['XMP', 'XMP', 'XMP', 'XMP', 'XMP'],
-    'tool.meter': ['노출계', 'Light Meter', '测光表', 'Belichtungsmesser', '露出計'],
-    'tool.gear': ['장비', 'Gear', '设备', 'Ausrüstung', '機材'],
-    'tool.gearstats': ['장비 통계', 'Gear Stats', '器材统计', 'Ausrüstungsstatistik', '機材統計'],
-    'tool.map': ['여수 지도', 'Yeosu Map', '丽水地图', 'Yeosu-Karte', '麗水マップ'],
-    'tool.golden': ['골든아워', 'Golden Hour', '黄金时刻', 'Goldene Stunde', 'ゴールデンアワー'],
-    'tool.export': ['워터마크 내보내기', 'Watermark Export', '水印导出', 'Wasserzeichen-Export', 'ウォーターマーク書き出し'],
-    'tool.gearlog': ['장비 로그', 'Gear Log', '器材日志', 'Ausrüstungsprotokoll', '機材ログ'],
-
     'tool.match': ['컬러 매칭', 'Color Match', '色彩匹配', 'Farbabgleich', 'カラーマッチ'],
     'tool.level': ['수평·크롭', 'Auto Level', '水平·裁剪', 'Nivellieren', '水平・トリム'],
-    'tool.split': ['캐러셀 분할', 'Carousel Split', '轮播分割', 'Karussell-Teilen', 'カルーセル分割'],
-    'tool.pack': ['시퀀스·콜라주', 'Sequence · Collage', '序列·拼图', 'Sequenz · Collage', 'シーケンス・コラージュ'],
-    'tool.portfolio': ['포트폴리오 웹북', 'Portfolio Book', '作品集网页书', 'Portfolio-Buch', 'ポートフォリオ'],
-    'tool.cr2': ['.CR2 RAW', '.CR2 RAW', '.CR2 RAW', '.CR2 RAW', '.CR2 RAW'],
-    'tool.insights': ['습관·검색·백업', 'Insights · Search · Backup', '习惯·搜索·备份', 'Gewohnheit · Suche · Backup', '習慣・検索・バックアップ'],
-    'group.shoot': ['촬영 도구', 'Shooting', '拍摄工具', 'Aufnahme', '撮影ツール'],
-    'group.edit': ['편집·내보내기', 'Edit & Export', '编辑·导出', 'Bearbeiten · Export', '編集・書き出し'],
-    'group.analyze': ['분석·관리', 'Analyze & Manage', '分析·管理', 'Analyse · Verwaltung', '分析・管理'],
+    'tool.dup': ['중복·연사 정리', 'Duplicate Cleaner', '重复清理', 'Duplikat-Bereiniger', '重複整理'],
+    'tool.gearstats': ['장비 통계', 'Gear Stats', '器材统计', 'Ausrüstungsstatistik', '機材統計'],
+    'tool.insights': ['촬영 인사이트', 'Shooting Insights', '拍摄洞察', 'Aufnahme-Insights', '撮影インサイト'],
+    'tool.recap': ['연간 결산', 'Year Recap', '年度总结', 'Jahresrückblick', '年間まとめ'],
+    'tool.gear': ['보유 장비', 'My Gear', '我的设备', 'Meine Ausrüstung', '保有機材'],
 
-    /* v14: 라이트룸 모바일 5탭 · 분석 하위 내비 */
+    /* v16: 라이트룸 모바일 5탭 · 분석 세그먼트 */
     'tab.library': ['라이브러리', 'Library', '库', 'Bibliothek', 'ライブラリ'],
     'tab.edit': ['편집', 'Edit', '编辑', 'Bearbeiten', '編集'],
     'tab.tools': ['도구', 'Tools', '工具', 'Werkzeuge', 'ツール'],
     'tab.analysis': ['분석', 'Analyze', '分析', 'Analyse', '分析'],
     'tab.settings': ['설정', 'Settings', '设置', 'Einstellungen', '設定'],
+    'sub.growth': ['성장 그래프', 'Growth Graph', '成长曲线', 'Wachstumskurve', '成長グラフ'],
     'sub.report': ['리포트', 'Report', '报告', 'Bericht', 'レポート'],
-    'sub.insta': ['인스타 @latioght', 'Insta @latioght', '社交 @latioght', 'Insta @latioght', 'インスタ @latioght'],
-    'sub.records': ['기록', 'Records', '记录', 'Verlauf', '記録'],
+    'sub.insights': ['장비·인사이트', 'Gear · Insights', '设备·洞察', 'Ausrüstung · Insights', '機材・インサイト'],
 
-    'tool.lut': ['컬러 그레이딩 LUT', 'Color Grading LUT', '调色 LUT', 'Farb-LUT', 'カラーグレーディング LUT'],
-    'tool.contact': ['밀착 인화지', 'Contact Sheet', '密排印相纸', 'Kontaktbogen', '密着焼きシート'],
-    'tool.dof': ['DoF·화각·ND', 'DoF · FOV · ND', '景深·视角·ND', 'DoF · FOV · ND', '被写界深度・画角・ND'],
-    'tool.print': ['인쇄·해상도', 'Print Check', '印刷·分辨率', 'Druck-Check', '印刷・解像度'],
-    'tool.recap': ['연간 결산', 'Year Recap', '年度总结', 'Jahresrückblick', '年間まとめ'],
-    'tool.dup': ['중복 정리', 'Duplicate Cleaner', '重复清理', 'Duplikat-Bereiniger', '重複整理'],
-    'tool.event': ['행사 분류', 'Event Sort', '活动分类', 'Event-Sortierung', 'イベント分類'],
-
-    'hub.title': ['v15 도구 · 장비 프로필', 'v15 Tools · Gear Profiles', 'v15 工具 · 设备配置', 'v15 Werkzeuge · Ausrüstung', 'v15 ツール・機材プロフィール'],
-    'hub.lut': ['컬러 그레이딩 LUT', 'Color Grading LUT', '调色 LUT', 'Farb-LUT', 'カラーグレーディング LUT'],
-    'hub.contact': ['밀착 인화지', 'Contact Sheet', '密排印相纸', 'Kontaktbogen', '密着焼きシート'],
-    'hub.dof': ['DoF·화각·ND', 'DoF · FOV · ND', '景深·视角·ND', 'DoF · FOV · ND', '被写界深度・画角・ND'],
-    'hub.print': ['인쇄·해상도', 'Print Check', '印刷·分辨率', 'Druck-Check', '印刷・解像度'],
-    'hub.recap': ['연간 결산', 'Year Recap', '年度总结', 'Jahresrückblick', '年間まとめ'],
-    'hub.dup': ['중복 정리', 'Duplicate Cleaner', '重复清理', 'Duplikat-Bereiniger', '重複整理'],
-    'hub.event': ['행사 분류', 'Event Sort', '活动分类', 'Event-Sortierung', 'イベント分類'],
-    'hub.meter': ['노출계', 'Light Meter', '测光表', 'Belichtungsmesser', '露出計'],
-    'hub.astro': ['천체 플래너', 'Astro Planner', '天文规划', 'Astro-Planer', '天体プランナー'],
-    'hub.loupe': ['비교 루페', 'Compare Loupe', '对比放大镜', 'Vergleichslupe', '比較ルーペ'],
-    'hub.film': ['필름 롤', 'Film Rolls', '胶片卷', 'Filmrollen', 'フィルムロール'],
-    'hub.ig': ['인스타 3×3', 'Insta 3×3', '社交 3×3', 'Insta 3×3', 'インスタ 3×3'],
-    'hub.xmp': ['XMP 사이드카', 'XMP Sidecar', 'XMP 边车文件', 'XMP-Sidecar', 'XMPサイドカー'],
-    'hub.gear': ['장비 프로필', 'Gear Profiles', '设备配置', 'Ausrüstungsprofile', '機材プロフィール'],
-    'hub.gearstats': ['장비 통계', 'Gear Stats', '器材统计', 'Ausrüstungsstatistik', '機材統計'],
-    'hub.map': ['여수 지도', 'Yeosu Map', '丽水地图', 'Yeosu-Karte', '麗水マップ'],
-    'hub.golden': ['골든아워', 'Golden Hour', '黄金时刻', 'Goldene Stunde', 'ゴールデンアワー'],
-    'hub.export': ['워터마크 내보내기', 'Watermark Export', '水印导出', 'Wasserzeichen-Export', 'ウォーターマーク書き出し'],
-    'hub.gearlog': ['장비 로그', 'Gear Log', '器材日志', 'Ausrüstungsprotokoll', '機材ログ'],
-
-    'panel.film.title': ['필름 스캔 롤 관리', 'Film Scan Rolls', '胶片扫描卷管理', 'Film-Scanrollen', 'フィルムスキャンロール'],
-    'panel.astro.title': ['천체사진 · 별궤적 출사 플래너', 'Astro & Star Trail Planner', '天文 · 星轨拍摄计划', 'Astro- & Sternspuren-Planer', '天体・星の軌跡プランナー'],
     'panel.loupe.title': ['비교 루페 (2분할)', 'Compare Loupe (Split)', '对比放大镜（分屏）', 'Vergleichslupe (geteilt)', '比較ルーペ（分割）'],
-    'panel.ig.title': ['인스타 피드 3×3 미리보기', 'Instagram 3×3 Preview', '社交动态 3×3 预览', 'Instagram 3×3-Vorschau', 'インスタ 3×3 プレビュー'],
-    'panel.xmp.title': ['라이트룸 .xmp 사이드카 내보내기', 'Lightroom .xmp Sidecar Export', 'Lightroom .xmp 边车导出', 'Lightroom .xmp-Sidecar exportieren', 'Lightroom .xmp サイドカー書き出し'],
-    'panel.meter.title': ['스마트폰 카메라 노출계', 'Phone Camera Light Meter', '手机摄像头测光表', 'Handy-Kamera-Belichtungsmesser', 'スマホカメラ露出計'],
     'panel.gear.title': ['장비 프로필', 'Gear Profiles', '设备配置', 'Ausrüstungsprofile', '機材プロフィール'],
     'panel.gearstats.title': ['렌즈·초점거리·장비 사용 통계', 'Lens, Focal Length & Gear Stats', '镜头·焦距·器材使用统计', 'Objektiv-, Brennweiten- & Ausrüstungsstatistik', 'レンズ・焦点距離・機材使用統計'],
-    'panel.map.title': ['여수 출사 지도 · GPS 히트맵', 'Yeosu Photo Map · GPS Heatmap', '丽水拍摄地图 · GPS 热力图', 'Yeosu-Fotokarte · GPS-Heatmap', '麗水撮影マップ・GPSヒートマップ'],
-    'panel.golden.title': ['노출 시뮬레이터 · 황금/블루아워 계산기', 'Exposure Simulator · Golden/Blue Hour', '曝光模拟器 · 黄金/蓝调时刻', 'Belichtungssimulator · Goldene/Blue Hour', '露出シミュレーター・ゴールデン/ブルーアワー'],
     'panel.export.title': ['워터마크·서명 배치 + 리사이즈 일괄 내보내기', 'Watermark & Batch Resize Export', '水印·署名 + 批量调整尺寸导出', 'Wasserzeichen & Stapel-Export', 'ウォーターマーク・一括リサイズ書き出し'],
-    'panel.gearlog.title': ['셔터 카운트·장비 로그 & 출사 체크리스트', 'Shutter Count, Gear Log & Checklist', '快门数·器材日志 & 出行清单', 'Auslösungen, Ausrüstungsprotokoll & Checkliste', 'シャッター数・機材ログ & 撮影チェックリスト'],
     'hub.match': ['컬러 매칭', 'Color Match', '色彩匹配', 'Farbabgleich', 'カラーマッチ'],
     'hub.level': ['수평·크롭', 'Auto Level', '水平·裁剪', 'Nivellieren', '水平・トリム'],
     'hub.split': ['캐러셀 분할', 'Carousel Split', '轮播分割', 'Karussell-Teilen', 'カルーセル分割'],
@@ -118,12 +70,8 @@
     'panel.portfolio.title': ['기간·요일·시간 지정 포트폴리오 PDF/웹북', 'Period Portfolio PDF / Web Book', '按期间·星期·时间作品集 PDF/网页书', 'Zeitraum-Portfolio PDF/Webbuch', '期間・曜日・時刻ポートフォリオ PDF'],
     'panel.cr2.title': ['캐논 .CR2 RAW 기본 헤더 / 내장 프리뷰 뷰어', 'Canon .CR2 RAW Preview Viewer', '佳能 .CR2 RAW 内嵌预览查看器', 'Canon .CR2 RAW-Vorschau-Viewer', 'キヤノン .CR2 RAW プレビュー'],
     'panel.insights.title': ['촬영 습관·슬럼프 대시보드 · 통합 검색 · 백업 매니페스트', 'Habit Dashboard · Unified Search · Backup Manifest', '拍摄习惯·搜索·备份清单', 'Gewohnheits-Dashboard · Suche · Backup', '撮影習慣・検索・バックアップ'],
-    'panel.contact.title': ['필름 35mm 밀착 인화지 (Contact Sheet)', '35mm Contact Sheet', '35mm 密排印相纸', '35mm-Kontaktbogen', '35mm 密着焼きシート'],
-    'panel.dof.title': ['피사계 심도 · 화각 · 과초점 · ND 계산기', 'DoF · FOV · Hyperfocal · ND Calculator', '景深·视角·超焦距·ND 计算器', 'DoF · FOV · ND-Rechner', '被写界深度・画角・ND 計算機'],
-    'panel.print.title': ['인쇄·전시·액자 해상도 체크 (300dpi)', 'Print Resolution Check (300dpi)', '印刷·展览·相框分辨率检查 (300dpi)', 'Druckauflösung-Check (300dpi)', '印刷・展示・額装 解像度チェック (300dpi)'],
     'panel.recap.title': ['촬영일 달력 히트맵(잔디) · 연간 결산 카드', 'Shooting Calendar Heatmap & Year Recap', '拍摄日历热力图与年度总结', 'Kalender-Heatmap & Jahresrückblick', '撮影カレンダーヒートマップ・年間まとめ'],
     'panel.dup.title': ['유사·중복 사진 자동 정리', 'Similar & Duplicate Photo Cleaner', '相似·重复照片自动整理', 'Ähnliche & doppelte Fotos bereinigen', '類似・重複写真の自動整理'],
-    'panel.event.title': ['방송부·행사 사진 일괄 분류', 'Event Photo Auto Sort', '活动照片批量分类', 'Event-Fotos automatisch sortieren', 'イベント写真の一括分類'],
 
     'settings.title': ['설정', 'Settings', '设置', 'Einstellungen', '設定'],
     'settings.lang': ['언어', 'Language', '语言', 'Sprache', '言語'],
@@ -182,24 +130,19 @@
     '#tabSettings span': 'tab.settings',
     '#tabInsta span:not(.tab-count)': 'tab.insta',
     '#tabRecords span:not(.tab-count)': 'tab.records',
+    '#lrSubnav [data-subtab="insta"]': 'sub.growth',
     '#lrSubnav [data-subtab="report"]': 'sub.report',
-    '#lrSubnav [data-subtab="insta"]': 'sub.insta',
-    '#lrSubnav [data-subtab="records"]': 'sub.records',
-    '#viewSettings .lr-head h2': 'settings.title',
-    '#v12Hub h2': 'hub.title'
+    '#lrSubnav [data-subtab="insights"]': 'sub.insights',
+    '#viewSettings .lr-head h2': 'settings.title'
   };
-  /* 스튜디오 seg 버튼(24개) — data-tool 로 키 매핑 */
-  var TOOL_KEYS = { stack: 'tool.stack', pano: 'tool.pano', relief: 'tool.relief', exif: 'tool.exif', album: 'tool.album', film: 'tool.film', astro: 'tool.astro', loupe: 'tool.loupe', ig: 'tool.ig', xmp: 'tool.xmp', meter: 'tool.meter', gear: 'tool.gear', gearstats: 'tool.gearstats', map: 'tool.map', golden: 'tool.golden', export: 'tool.export', gearlog: 'tool.gearlog', lut: 'tool.lut', contact: 'tool.contact', dof: 'tool.dof', print: 'tool.print', recap: 'tool.recap', dup: 'tool.dup', event: 'tool.event', match: 'tool.match', level: 'tool.level', split: 'tool.split', pack: 'tool.pack', portfolio: 'tool.portfolio', cr2: 'tool.cr2', insights: 'tool.insights' };
-  var HUB_KEYS = { meter: 'hub.meter', astro: 'hub.astro', loupe: 'hub.loupe', film: 'hub.film', ig: 'hub.ig', xmp: 'hub.xmp', gear: 'hub.gear', gearstats: 'hub.gearstats', map: 'hub.map', golden: 'hub.golden', export: 'hub.export', gearlog: 'hub.gearlog', lut: 'hub.lut', contact: 'hub.contact', dof: 'hub.dof', print: 'hub.print', recap: 'hub.recap', dup: 'hub.dup', event: 'hub.event', match: 'hub.match', level: 'hub.level', split: 'hub.split', pack: 'hub.pack', portfolio: 'hub.portfolio', cr2: 'hub.cr2', insights: 'hub.insights' };
+  /* v16: 도구 탭 카드 8종 — data-tool 로 키 매핑 (버튼 안 .tc-name 만 바꾼다) */
+  var TOOL_KEYS = { exif: 'tool.exif', pano: 'tool.pano', split: 'tool.split', stack: 'tool.stack', pack: 'tool.pack', portfolio: 'tool.portfolio', cr2: 'tool.cr2', export: 'tool.export' };
   var PANEL_TITLES = {
-    stPanelFilm: 'panel.film.title', stPanelAstro: 'panel.astro.title', stPanelLoupe: 'panel.loupe.title',
-    stPanelIg: 'panel.ig.title', stPanelXmp: 'panel.xmp.title', stPanelMeter: 'panel.meter.title', stPanelGear: 'panel.gear.title',
-    stPanelGearStats: 'panel.gearstats.title', stPanelMap: 'panel.map.title', stPanelGolden: 'panel.golden.title',
-    stPanelExport: 'panel.export.title', stPanelGearLog: 'panel.gearlog.title',
-    stPanelLut: 'panel.lut.title', stPanelContact: 'panel.contact.title', stPanelDof: 'panel.dof.title',
-    stPanelPrint: 'panel.print.title', stPanelRecap: 'panel.recap.title', stPanelDup: 'panel.dup.title', stPanelEvent: 'panel.event.title',
-    stPanelMatch: 'panel.match.title', stPanelLevel: 'panel.level.title', stPanelSplit: 'panel.split.title',
-    stPanelPack: 'panel.pack.title', stPanelPortfolio: 'panel.portfolio.title', stPanelCr2: 'panel.cr2.title', stPanelInsights: 'panel.insights.title'
+    stPanelLoupe: 'panel.loupe.title', stPanelGearStats: 'panel.gearstats.title',
+    stPanelExport: 'panel.export.title', stPanelLut: 'panel.lut.title', stPanelRecap: 'panel.recap.title',
+    stPanelDup: 'panel.dup.title', stPanelMatch: 'panel.match.title', stPanelLevel: 'panel.level.title',
+    stPanelSplit: 'panel.split.title', stPanelPack: 'panel.pack.title', stPanelPortfolio: 'panel.portfolio.title',
+    stPanelCr2: 'panel.cr2.title', stPanelInsights: 'panel.insights.title'
   };
 
   var state = { lang: 'ko', inited: false };
@@ -232,18 +175,13 @@
         if (val) el.textContent = val;
       });
     });
-    // 3) 스튜디오 도구 seg 버튼
+    // 3) 도구 탭 카드 8종 — 아이콘은 두고 이름(.tc-name)만 바꾼다
     Array.prototype.forEach.call(document.querySelectorAll('.studio-seg .seg-btn[data-tool]'), function (b) {
       var key = TOOL_KEYS[b.getAttribute('data-tool')];
-      if (key && t(key)) b.textContent = t(key);
+      var nameEl = b.querySelector('.tc-name') || b;
+      if (key && t(key)) nameEl.textContent = t(key);
     });
-    // 4) v12+ 홈 허브 버튼
-    Array.prototype.forEach.call(document.querySelectorAll('#v12Hub [data-v12-tool]'), function (btn) {
-      var key = HUB_KEYS[btn.getAttribute('data-v12-tool')];
-      var b = btn.querySelector('b');
-      if (key && b && t(key)) b.textContent = t(key);
-    });
-    // 5) v12 패널 제목
+    // 5) 도구 패널 제목
     Object.keys(PANEL_TITLES).forEach(function (id) {
       var h = document.querySelector('#' + id + ' .tool-head h2');
       if (h && t(PANEL_TITLES[id])) h.textContent = t(PANEL_TITLES[id]);

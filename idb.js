@@ -159,6 +159,22 @@
     } catch (e) { return Promise.resolve(false); }
   }
 
+  /* v16 저장소 관리: 미리보기 캐시 전체 크기(바이트)와 미리보기만 비우기 */
+  async function getAllViews() {
+    if (!db) await open();
+    if (!db) return [];
+    try { return reqP(db.transaction('views', 'readonly').objectStore('views').getAll()).catch(function () { return []; }); }
+    catch (e) { return []; }
+  }
+  function clearViews() {
+    if (!db) return Promise.resolve(false);
+    try {
+      var t = db.transaction(['views'], 'readwrite');
+      t.objectStore('views').clear();
+      return txDone(t).then(function () { return true; }).catch(function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
+  }
+
   root.PhotoStore = {
     DB_NAME: DB_NAME,
     open: open,
@@ -171,6 +187,8 @@
     getView: getView,
     deletePhoto: deletePhoto,
     clearAll: clearAll,
+    getAllViews: getAllViews,
+    clearViews: clearViews,
     putInsta: putInsta,
     putInstaBatch: putInstaBatch,
     getAllInsta: getAllInsta,
