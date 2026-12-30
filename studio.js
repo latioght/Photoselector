@@ -442,7 +442,7 @@
     }
     if (!tex && !wire) {
       ctx.fillStyle = 'rgba(155,163,180,0.85)';
-      ctx.font = '13px Pretendard, sans-serif';
+      ctx.font = '13px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
       ctx.fillText('텍스처·와이어프레임을 하나 이상 켜 주세요', 16, 24);
     }
   }
@@ -1052,7 +1052,7 @@
       var barCenterY = baseY + (H - baseY) / 2;
       var single = [titleLine, line1, line2].filter(Boolean).join('  ·  ');
       ctx.fillStyle = S.fg;
-      ctx.font = '600 ' + Math.round(fz * 0.78) + 'px Pretendard, "Noto Sans KR", system-ui, sans-serif';
+      ctx.font = '600 ' + Math.round(fz * 0.78) + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       ctx.fillText(single, px, barCenterY + fz * 0.28, innerW);
     } else if (styleId === 'polaroid') {
@@ -1062,7 +1062,7 @@
       var cap = [f.custom || '', f.date].filter(Boolean).join('   ');
       ctx.fillText(cap, W / 2, capY + 4, innerW);
       if (titleLine) {
-        ctx.font = '500 ' + Math.round(fz * 0.62) + 'px Pretendard, "Noto Sans KR", system-ui, sans-serif';
+        ctx.font = '500 ' + Math.round(fz * 0.62) + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
         ctx.fillStyle = S.sub;
         ctx.fillText([titleLine, line1].filter(Boolean).join('  ·  '), W / 2, capY + fz * 1.6, innerW);
       }
@@ -1075,21 +1075,21 @@
       if (styleId === 'dark') {
         ctx.font = '700 ' + fz + 'px "Bodoni Moda", "Noto Serif KR", Georgia, serif';
         ctx.fillText((titleLine || 'EXIF FRAME').toUpperCase(), px, y1, innerW);
-        ctx.font = '400 ' + Math.round(fz * 0.72) + 'px "JetBrains Mono", ui-monospace, monospace';
+        ctx.font = '400 ' + Math.round(fz * 0.72) + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
         ctx.fillStyle = S.sub;
         ctx.fillText([lensLine, line1].filter(Boolean).join('   |   '), px, y1 + fzS * 1.05, innerW);
         ctx.fillStyle = S.fg; ctx.textAlign = 'right';
         ctx.fillText(line2, px + innerW, y1, innerW);
         ctx.textAlign = 'left';
       } else {
-        ctx.font = '700 ' + fz + 'px Pretendard, "Noto Sans KR", system-ui, sans-serif';
+        ctx.font = '700 ' + fz + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
         ctx.fillText(titleLine || 'EXIF FRAME', px, y1, innerW);
-        ctx.font = '400 ' + Math.round(fz * 0.72) + 'px Pretendard, "Noto Sans KR", system-ui, sans-serif';
+        ctx.font = '400 ' + Math.round(fz * 0.72) + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
         ctx.fillStyle = S.sub;
         ctx.fillText(lensLine, px, y1 + fzS * 1.05, innerW);
         ctx.fillStyle = S.fg; ctx.textAlign = 'right';
         ctx.fillText(line1, px + innerW, y1, innerW);
-        ctx.font = '400 ' + Math.round(fz * 0.68) + 'px "JetBrains Mono", ui-monospace, monospace';
+        ctx.font = '400 ' + Math.round(fz * 0.68) + 'px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
         ctx.fillStyle = S.sub;
         ctx.fillText(line2, px + innerW, y1 + fzS * 1.05, innerW);
         ctx.textAlign = 'left';
@@ -1212,7 +1212,7 @@
         if (p && p.hasFile) withFile++;
       });
     }
-    note.textContent = g.label + ' (' + g.desc + ') · ' + n + '장 — 이번 세션 원본 ' + withFile + '장' + (n - withFile > 0 ? ' + 960px 미리보기 ' + (n - withFile) + '장' : '');
+    note.textContent = g.label + ' (' + g.desc + ') · ' + n + '장 — 이번 세션 원본 ' + withFile + '장' + (n - withFile > 0 ? ' + 화면용 미리보기 ' + (n - withFile) + '장' : '');
   }
 
   async function createAlbumZip(gradeKey) {
@@ -1251,7 +1251,7 @@
       document.body.appendChild(a); a.click();
       setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} a.remove(); }, 6000);
       st.album.last = { key: key, folder: folder, filename: fname, count: zip.count, bytes: zip.bytes, size: zip.size, full: fullN, preview: prevN, failed: failed };
-      if (info) info.textContent = folder + '.zip 저장 시작 · ' + zip.count + '장 · ' + (zip.bytes / 1048576).toFixed(1) + 'MB (원본 ' + fullN + '장' + (prevN ? ' + 960px 미리보기 ' + prevN + '장' : '') + (failed ? ' · 건너뜀 ' + failed + '장' : '') + ') — 내 파일에서 압축을 풀면 “' + folder + '” 앨범이 돼요';
+      if (info) info.textContent = folder + '.zip 저장 시작 · ' + zip.count + '장 · ' + (zip.bytes / 1048576).toFixed(1) + 'MB (원본 ' + fullN + '장' + (prevN ? ' + 화면용 미리보기 ' + prevN + '장' : '') + (failed ? ' · 건너뜀 ' + failed + '장' : '') + ') — 내 파일에서 압축을 풀면 “' + folder + '” 앨범이 돼요';
       toast(folder + '.zip (' + zip.count + '장) 내보내기 시작');
       st.album.busy = false;
       if (runBtn) runBtn.disabled = false;

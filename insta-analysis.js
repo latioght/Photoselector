@@ -249,7 +249,7 @@
     ctx.globalAlpha = 1;
 
     // 25점 격자
-    ctx.font = '9px ui-monospace, monospace';
+    ctx.font = '9px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     for (var v = -100; v <= 200; v += 25) {
       var y = Math.round(yOf(v)) + 0.5;
@@ -271,7 +271,7 @@
       ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + pw, gy); ctx.stroke();
       ctx.setLineDash([]); ctx.globalAlpha = 1;
       ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-      ctx.font = '9px ui-monospace, monospace';
+      ctx.font = '9px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
       var tw = ctx.measureText(g.t).width;
       ctx.fillStyle = 'rgba(7,8,11,0.72)';
       ctx.fillRect(padL + 2, gy - 12, tw + 5, 11);
@@ -330,7 +330,7 @@
       var isLast = k === pts.length - 1;
       var isFirst = k === 0;
       if (isLast || isFirst || p === maxPt || k % 6 === 0) {
-        ctx.font = (isLast || p === maxPt ? '700 9.5px' : '9px') + ' ui-monospace, monospace';
+        ctx.font = (isLast || p === maxPt ? '700 9.5px' : '9px') + ' Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
         var lab = Math.round(p.m.mean) + (isLast ? '점' : '');
         var tw = ctx.measureText(lab).width;
         var lx = Math.max(padL + tw / 2 + 1, Math.min(padL + pw - tw / 2 - 1, p.x));
@@ -343,7 +343,7 @@
     // x 라벨 (연.월)
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillStyle = 'rgba(180,188,204,0.8)';
-    ctx.font = '8.5px ui-monospace, monospace';
+    ctx.font = '8.5px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
     var step = Math.max(1, Math.ceil(N / 7));
     ms.forEach(function (m, i) {
       if (i % step !== 0 && i !== N - 1) return;
@@ -353,7 +353,7 @@
     });
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(78,161,255,0.75)';
-    ctx.font = '8.5px ui-monospace, monospace';
+    ctx.font = '8.5px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
     ctx.fillText('막대 = 그 달 사진 장수(최대 ' + maxN + '장)', padL + 2, padT + ph + 21);
   }
 
@@ -372,21 +372,21 @@
       ctx.fill();
       ctx.globalAlpha = 1;
       // 값 라벨
-      ctx.font = '700 11px ui-monospace, monospace';
+      ctx.font = '700 11px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = y.mean >= 0 ? 'bottom' : 'top';
       ctx.fillStyle = '#f2f4f8';
       ctx.fillText(fmtSigned(y.mean), cx, y.mean >= 0 ? top - 4 : top + h + 4);
       // 밴드명
-      ctx.font = '8.5px Pretendard, system-ui, sans-serif';
+      ctx.font = '8.5px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
       ctx.textBaseline = y.mean >= 0 ? 'top' : 'bottom';
       ctx.fillStyle = col;
       ctx.fillText(bandName(y.mean), cx, y.mean >= 0 ? top + 3 : top + h - 3);
       // x 라벨
       ctx.textBaseline = 'top'; ctx.fillStyle = 'rgba(235,240,248,0.92)';
-      ctx.font = '700 10.5px ui-monospace, monospace';
+      ctx.font = '700 10.5px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
       ctx.fillText(y.y, cx, padT + ph + 7);
       ctx.fillStyle = 'rgba(180,188,204,0.75)';
-      ctx.font = '8.5px ui-monospace, monospace';
+      ctx.font = '8.5px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
       ctx.fillText(y.n + '장', cx, padT + ph + 20);
     });
     // 0선
@@ -469,7 +469,7 @@
       }
       // 값
       if (v > 0) {
-        ctx.font = '700 9.5px ui-monospace, monospace';
+        ctx.font = '700 9.5px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
         ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
         ctx.fillStyle = 'rgba(242,244,248,0.95)';
         ctx.fillText(String(v), cx, padT + ph - h - 2);
@@ -479,13 +479,13 @@
       ctx.translate(cx, padT + ph + 5);
       ctx.rotate(-Math.PI / 4.2);
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-      ctx.font = '8.5px Pretendard, system-ui, sans-serif';
+      ctx.font = '8.5px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
       ctx.fillStyle = b.c;
       ctx.fillText(b.n.replace('하이 아마추어 ', '하이·'), 0, 0);
       ctx.restore();
     });
     // 축 설명
-    ctx.font = '8.5px ui-monospace, monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.font = '8.5px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillStyle = 'rgba(155,163,180,0.85)';
     ctx.fillText(d.label + ' · 25점 간격 12단계 분포', 8, 2);
     cv.dataset.drawn = '1';

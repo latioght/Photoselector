@@ -50,7 +50,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 포토 셀렉터 v6 — Android WebView 래퍼
+ * 포토 셀렉터 v8 — Android WebView 래퍼
  *
  * - 앱 소스(index.html/*.js/*.css/manifest/icons)는 빌드 시 assets/ 로 복사되어
  *   https://photoselector.local/ 가상 출처로 서빙된다 → IndexedDB·localStorage 등
@@ -61,6 +61,10 @@ import java.util.concurrent.ConcurrentHashMap;
  *   다중 선택(EXTRA_ALLOW_MULTIPLE), image/*, .zip 지원 유지.
  * - 폴더 선택(webkitdirectory): ACTION_OPEN_DOCUMENT_TREE 로 실제 폴더 통째로 불러오기
  * - 저장: blob:/data: 다운로드(PNG·CSV·TXT·JSON·OBJ·ZIP)를 Download/PhotoSelector/ 에 저장
+ * - v8: JS 브리지 window.PSAndroid.startAnalysisProgress / updateAnalysisProgress /
+ *   finishAnalysisProgress / cancelAnalysisProgress → AnalysisForegroundService 로
+ *   상단 알림바 진행률(포토 셀렉터 분석 중 · 142 / 2,000장) + WakeLock 으로
+ *   백그라운드에서도 분석이 이어진다.
  */
 public class MainActivity extends Activity {
 
@@ -72,12 +76,15 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE_CHOOSER = 1001;
     private static final int REQ_FOLDER_TREE = 1002;
     private static final int REQ_STORAGE_WRITE = 1003;
+    private static final int REQ_NOTIFICATIONS = 1004;
 
     private static final int MAX_FOLDER_FILES = 1500;
     private static final int MAX_FOLDER_DEPTH = 12;
 
     private WebView webView;
     private ValueCallback<Uri[]> pendingFileChooser;
+    /** v8: 분석 Foreground Service 가 진행 중인지 (JS 브리지에서 갱신) */
+    private volatile boolean analysisActive = false;
 
     /** token -> (relative path -> PickedFile) — ACTION_OPEN_DOCUMENT_TREE 로 고른 폴더의 사진 목록 */
     private final Map<String, LinkedHashMap<String, PickedFile>> pickedFolders = new ConcurrentHashMap<>();
@@ -133,6 +140,7 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
 
         webView.addJavascriptInterface(new Bridge(), "AndroidDownload");
+        webView.addJavascriptInterface(new PsAndroidBridge(), "PSAndroid");
         webView.setWebChromeClient(new ChromeClient());
         webView.setWebViewClient(new Client());
         webView.setDownloadListener(new DlListener());
@@ -150,6 +158,40 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         if (webView != null) webView.saveState(outState);
+    }
+
+    /* ================================================================== */
+    /* v8: 백그라운드 분석 지속 — onPause 에서도 WebView 타이머를 죽이지 않는다 */
+    /* ================================================================== */
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // webView.onPause()/pauseTimers() 를 부르지 않는다 → 화면을 내려도 홈페이지의
+        // 분석 루프(MessageChannel/Worker)가 계속 돈다. WakeLock 은 AnalysisForegroundService
+        // 가 분석 중일 때만 잡고 완료되는 즉시 해제한다.
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            try { webView.onResume(); webView.resumeTimers(); } catch (Exception e) { }
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        // 분석이 남아 있으면 Activity 종료 시에도 서비스를 정리한다
+        if (analysisActive) {
+            analysisActive = false;
+            try {
+                Intent i = new Intent(this, AnalysisForegroundService.class);
+                i.setAction(AnalysisForegroundService.ACTION_CANCEL);
+                startService(i);
+            } catch (Exception e) { }
+        }
+        super.onDestroy();
     }
 
     /* ================================================================== */
@@ -530,6 +572,9 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_STORAGE_WRITE) {
             toast("저장 권한이 허용됐어요. 저장 버튼을 다시 눌러 주세요.");
         }
+        if (requestCode == REQ_NOTIFICATIONS) {
+            // 알림 권한 결과 — 거부해도 분석은 그대로 진행되고 알림만 표시되지 않는다
+        }
     }
 
     private Uri[] parseChooserResult(Intent data) {
@@ -829,8 +874,103 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void closeLocked(boolean deletePartial) {
-        if (dlOut != null) {
+    /* ================================================================== */
+    /* v8 JS 브리지: window.PSAndroid — 분석 진행률 알림 + 백그라운드 유지     */
+    /* ================================================================== */
+
+    private void ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{ android.Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIFICATIONS);
+                }
+            } catch (Exception e) { }
+        }
+    }
+
+    private void startAnalysisService(String action, int done, int total) {
+        try {
+            Intent i = new Intent(MainActivity.this, AnalysisForegroundService.class);
+            i.setAction(action);
+            i.putExtra(AnalysisForegroundService.EXTRA_DONE, done);
+            i.putExtra(AnalysisForegroundService.EXTRA_TOTAL, total);
+            if (AnalysisForegroundService.ACTION_START.equals(action)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
+                else startService(i);
+            } else {
+                startService(i);
+            }
+            return;
+        } catch (Exception e) {
+            // 서비스가 이미 내려간 뒤의 update 등은 startForegroundService 로 한 번 더 시도
+            try {
+                Intent i2 = new Intent(MainActivity.this, AnalysisForegroundService.class);
+                i2.setAction(action);
+                i2.putExtra(AnalysisForegroundService.EXTRA_DONE, done);
+                i2.putExtra(AnalysisForegroundService.EXTRA_TOTAL, total);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i2);
+                else startService(i2);
+            } catch (Exception e2) { }
+        }
+    }
+
+    private class PsAndroidBridge {
+
+        /** 분석 시작: 알림 권한 확인 → Foreground Service 시작(+WakeLock) */
+        @JavascriptInterface
+        public void startAnalysisProgress(final int done, final int total) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    analysisActive = true;
+                    ensureNotificationPermission();
+                    startAnalysisService(AnalysisForegroundService.ACTION_START, done, total);
+                }
+            });
+        }
+
+        /** 진행률 갱신: "포토 셀렉터 분석 중 · 142 / 2,000장" + 진행률 바 */
+        @JavascriptInterface
+        public void updateAnalysisProgress(final int done, final int total) {
+            if (!analysisActive) return;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!analysisActive) return;
+                    startAnalysisService(AnalysisForegroundService.ACTION_UPDATE, done, total);
+                }
+            });
+        }
+
+        /** 분석 완료: 100% 완료 알림 남기고 WakeLock 해제 + stopSelf */
+        @JavascriptInterface
+        public void finishAnalysisProgress(final int done, final int total) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!analysisActive) return;
+                    analysisActive = false;
+                    startAnalysisService(AnalysisForegroundService.ACTION_FINISH, done, total);
+                }
+            });
+        }
+
+        /** 분석 취소: 알림 제거 + WakeLock 해제 + stopSelf */
+        @JavascriptInterface
+        public void cancelAnalysisProgress() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!analysisActive) return;
+                    analysisActive = false;
+                    startAnalysisService(AnalysisForegroundService.ACTION_CANCEL, 0, 0);
+                }
+            });
+        }
+    }
+
+    private void closeLocked(boolean deletePartial) {        if (dlOut != null) {
             try { dlOut.close(); } catch (Exception e) { }
             dlOut = null;
         }

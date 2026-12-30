@@ -1,4 +1,8 @@
-/* 포토 셀렉터 — 앱 로직 v7
+/* 포토 셀렉터 — 앱 로직 v8
+ * v8: Worker 풀 기반 비동기 분석(메인 스레드 블로킹 0) · 분석 중 실시간 그리드 스트리밍 ·
+ *     2단 캐시(360px 카드 썸네일 + 1080×2340 / 2340×1080 WebP q0.84 미리보기) ·
+ *     백그라운드 탭 지속(MessageChannel 양보) + 페이지 타이틀/Android 알림 진행률 ·
+ *     Pretendard 단일 서체(tabular-nums) · Lightroom/Evoto 스타일 Ps 모노그램 아이콘
  * v7: 2,000장 일괄 가져오기 · 경로 기반 앨범 자동 분류/카드 뷰 · 데스크톱 3단 인스펙터(Lightroom식)
  * v6: @latioght 723장 분석(insta-analysis.js) + 서버 DB(미니앱 state) 동기화 —
  *     평가 기록(점수·등급·보완점·픽/제외·메모·태그·폴더·촬영일·EXIF)을 사진별 키 ps:rec:<id>로
@@ -19,6 +23,21 @@
 
   var LS = 'ps:';
   var MAX_BATCH = 2000;
+  /* v8 two-tier cache: card thumb ≤360px long side (≈15–30KB), preview fit inside
+   * 1080×2340 (portrait) / 2340×1080 (landscape), no upscale, WebP q0.84 (JPEG fallback). */
+  var ANALYSIS_LONG = 480;
+  var THUMB_LONG = 360;
+  var THUMB_Q = 0.74;
+  var PREVIEW_Q = 0.84;
+  var PREVIEW_MAX_W = 2340, PREVIEW_MAX_H = 2340;
+  /* Preview target box: portrait (h ≥ w) 1080×2340, landscape (w > h) 2340×1080.
+   * Aspect preserved, fit inside, never upscale. */
+  function previewTarget(ow, oh) {
+    var maxW = (ow > oh) ? 2340 : 1080;
+    var maxH = (ow > oh) ? 1080 : 2340;
+    var s = Math.min(1, maxW / ow, maxH / oh);
+    return { w: Math.max(1, Math.round(ow * s)), h: Math.max(1, Math.round(oh * s)), scale: s };
+  }
   var IMG_EXT_RE = /\.(jpe?g|png|webp|heic|heif|avif|bmp|gif)$/i;
   var METRICS = E.METRICS;
   var LABELS = E.LABELS;
@@ -81,6 +100,9 @@
     persistTimer: null,
     persistBusy: false,
     persistFail: 0,
+    imgFormat: 'image/webp',
+    imgFormatReady: null,
+    workerLanes: 0,
     cloudRecords: [],
     cloudOnly: [],
     legacyLoaded: false,
@@ -126,7 +148,44 @@
     if (b < 1048576) return Math.round(b / 1024) + 'KB';
     return (b / 1048576).toFixed(1) + 'MB';
   }
-  function nextFrame() { return new Promise(function (res) { requestAnimationFrame(function () { res(); }); }); }
+  function thumbStatsNow() {
+    var n = 0, bytes = 0, orig = 0, pv = 0;
+    state.photos.forEach(function (p) {
+      if (p.thumbBlob) { n++; bytes += p.thumbBlob.size; }
+      if (p._previewSize) pv += p._previewSize;
+      orig += p.size || 0;
+    });
+    return { n: n, bytes: bytes, avg: n ? bytes / n : 0, orig: orig, preview: pv };
+  }
+  function yieldTaskPlaceholder() {}
+  /* v8: yield to the task queue without requestAnimationFrame — rAF stops in background
+   * tabs, while MessageChannel tasks keep running (analysis continues off-screen). */
+  var _yieldQ = [], _yieldCh = null;
+  function yieldTask() {
+    if (typeof MessageChannel === 'function') {
+      return new Promise(function (res) {
+        if (!_yieldCh) {
+          _yieldCh = new MessageChannel();
+          _yieldCh.port1.onmessage = function () { var r = _yieldQ.shift(); if (r) r(); };
+        }
+        _yieldQ.push(res);
+        _yieldCh.port2.postMessage(0);
+      });
+    }
+    return new Promise(function (res) { setTimeout(res, 0); });
+  }
+  var BASE_TITLE = '포토 셀렉터';
+  function setProgressTitle(done, total, mode) {
+    try {
+      if (mode && total > 0) document.title = (mode === 'pause' ? '(일시정지 ' : '(') + done + '/' + total + ') ' + BASE_TITLE;
+      else document.title = BASE_TITLE;
+    } catch (e) {}
+  }
+  function psAndroid() { try { return (typeof window.PSAndroid !== 'undefined' && window.PSAndroid) ? window.PSAndroid : null; } catch (e) { return null; } }
+  function notifStart(done, total) { var a = psAndroid(); if (a && a.startAnalysisProgress) { try { a.startAnalysisProgress(done, total); } catch (e) {} } }
+  function notifUpdate(done, total) { var a = psAndroid(); if (a && a.updateAnalysisProgress) { try { a.updateAnalysisProgress(done, total); } catch (e) {} } }
+  function notifFinish(done, total) { var a = psAndroid(); if (a && a.finishAnalysisProgress) { try { a.finishAnalysisProgress(done, total); } catch (e) {} } }
+  function notifCancel() { var a = psAndroid(); if (a && a.cancelAnalysisProgress) { try { a.cancelAnalysisProgress(); } catch (e) {} } }
   function lsGet(key, fallback) {
     try { var raw = localStorage.getItem(LS + key); return raw == null ? fallback : JSON.parse(raw); }
     catch (e) { return fallback; }
@@ -449,7 +508,10 @@
       genreManual: p.genreManual || null,
       focus: p.focus || null,
       total: p.scores ? p.scores.total : p.total, grade: p.scores ? p.scores.grade : p.grade,
-      hasThumb: !!p.thumb
+      hasThumb: !!p.thumb, thumbSize: (p.thumbBlob && p.thumbBlob.size) || 0,
+      previewSize: (p._previewSize != null) ? p._previewSize : 0,
+      previewW: (p._previewW != null) ? p._previewW : 0, previewH: (p._previewH != null) ? p._previewH : 0,
+      v8: true
     };
   }
 
@@ -461,7 +523,7 @@
     if (!state.dbAvailable) { return false; }
     var e = { id: p.id, rec: recordOf(p), thumb: null, view: null };
     if (p._pendingThumb) { e.thumb = p._pendingThumb; p._pendingThumb = null; }
-    if (p._pendingView) { e.view = p._pendingView; p._pendingView = null; }
+    if (p._pendingPreview) { e.view = p._pendingPreview; p._pendingPreview = null; }
     state.persistQueue.push(e);
     if (state.persistQueue.length >= 12) { flushPersistQueue(); }
     else if (!state.persistTimer) {
@@ -650,22 +712,66 @@
   /* list / view                                                       */
   /* ---------------------------------------------------------------- */
 
-  function sortPhotos(list) {
+  function comparePhotos(a, b) {
     var s = state.sort;
-    var arr = list.slice();
-    if (s === 'name') {
-      arr.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ko', { numeric: true }); });
-    } else if (s === 'order') {
-      arr.sort(function (a, b) { return a.order - b.order; });
-    } else {
-      var key = SORT_KEYS[s] || 'total';
-      arr.sort(function (a, b) {
-        var d = (b.scores[key] || 0) - (a.scores[key] || 0);
-        if (d !== 0) return d;
-        return (b.scores.total - a.scores.total) || (a.order - b.order);
-      });
+    if (s === 'name') return String(a.name).localeCompare(String(b.name), 'ko', { numeric: true });
+    if (s === 'order') return (a.order - b.order);
+    var key = SORT_KEYS[s] || 'total';
+    var d = ((b.scores && b.scores[key]) || 0) - ((a.scores && a.scores[key]) || 0);
+    if (d !== 0) return d;
+    return (((b.scores && b.scores.total) || 0) - ((a.scores && a.scores.total) || 0)) || (a.order - b.order);
+  }
+
+  function sortPhotos(list) {
+    return list.slice().sort(comparePhotos);
+  }
+
+  /* ---- v8: live streaming — completed cards appear in the grid immediately ---- */
+
+  function photoMatchesView(p) {
+    if (state.genreFilter !== 'all' && genreOfPhoto(p) !== state.genreFilter) return false;
+    if (state.folderFilter !== 'all') {
+      var pf = p.folder || '';
+      if (state.folderFilter === '__none__') { if (pf !== '') return false; }
+      else if (pf !== state.folderFilter) return false;
     }
-    return arr;
+    if (state.hideBurstDup && p.burstGroup != null && !p.burstBest) return false;
+    return matchesFilter(p, state.filter);
+  }
+
+  var liveUiTimer = null;
+  function liveUiRefreshNow() {
+    if (liveUiTimer) { clearTimeout(liveUiTimer); liveUiTimer = null; }
+    computeRanks();
+    renderFolderChips();
+    renderAlbums();
+    updateBurstControls();
+    updateCounts();
+    renderInspector();
+    state.photos.forEach(function (p) { if (p.el) updateCard(p); });
+  }
+  function scheduleLiveUiRefresh() {
+    if (liveUiTimer) return;
+    liveUiTimer = setTimeout(function () { liveUiTimer = null; liveUiRefreshNow(); }, 320);
+  }
+
+  /* Add one finished photo to the live grid: build its card and insert it at the
+   * position the current sort/filter asks for (binary search over state.viewIds). */
+  function liveAddPhoto(p) {
+    if (!p) return;
+    buildCard(p);
+    if (state.tab === 'analyze' && photoMatchesView(p)) {
+      var lo = 0, hi = state.viewIds.length;
+      while (lo < hi) {
+        var mid = (lo + hi) >> 1;
+        var mp = photoById(state.viewIds[mid]);
+        if (!mp || comparePhotos(p, mp) < 0) hi = mid; else lo = mid + 1;
+      }
+      state.viewIds.splice(lo, 0, p.id);
+      var ref = dom.grid.children[lo] || null;
+      if (p.el.parentNode !== dom.grid || p.el.nextSibling !== ref) dom.grid.insertBefore(p.el, ref);
+    }
+    scheduleLiveUiRefresh();
   }
 
   function matchesFilter(p, f) {
@@ -1242,7 +1348,139 @@
     return b;
   }
 
-  /* Decode straight to a small bitmap with createImageBitmap resize options.
+  /* ---------------------------------------------------------------- */
+  /* v8: analysis worker pool — pixel analysis & histogram off the UI   */
+  /* ---------------------------------------------------------------- */
+
+  var PSWORK = (function () {
+    var MAX_W = 3;
+    var workers = [], queue = [], jobs = {}, seq = 1;
+    var enabled = false, initTried = false, blobUrl = null;
+
+    var glue = '\nself.onmessage=function(ev){var d=ev.data;if(!d||!d.__ps)return;try{var data=new Uint8ClampedArray(d.buf);var E=self.PhotoEngine;var t0=performance.now();var raw=E.analyzePixels(data,d.w,d.h);if(!raw)throw new Error("analysis failed");var focus=null;try{focus=E.focusMap?E.focusMap(data,d.w,d.h):null;}catch(e1){focus=null;}try{raw.comp30=E.analyzeComp30?E.analyzeComp30(data,d.w,d.h,raw):null;}catch(e2){raw.comp30=null;}try{raw.style=E.analyzeStyle?E.analyzeStyle(raw):null;}catch(e3){raw.style=null;}if(E.applyStyleSubtags)E.applyStyleSubtags(raw);var cr=new Float64Array(64),cg=new Float64Array(64),cb=new Float64Array(64),cy=new Float64Array(64);var n=d.w*d.h;for(var i=0,p=0;i<n;i++,p+=4){var r=data[p],g=data[p+1],b=data[p+2];var y=0.2126*r+0.7152*g+0.0722*b;cr[r>>2]++;cg[g>>2]++;cb[b>>2]++;cy[Math.min(63,y>>2)]++;}var mx=1;for(var k=0;k<64;k++){if(cr[k]>mx)mx=cr[k];if(cg[k]>mx)mx=cg[k];if(cb[k]>mx)mx=cb[k];if(cy[k]>mx)mx=cy[k];}function norm(a){var o=new Array(64);for(var j=0;j<64;j++)o[j]=Math.round(Math.sqrt(a[j]/mx)*255);return o;}self.postMessage({__psr:1,id:d.id,raw:raw,focus:focus,hist:{r:norm(cr),g:norm(cg),b:norm(cb),y:norm(cy)},ms:Math.round((performance.now()-t0)*10)/10});}catch(err){self.postMessage({__psr:1,id:d.id,error:String(err&&err.message||err)});}};\n';
+
+    function init() {
+      if (initTried) return;
+      initTried = true;
+      if (typeof Worker !== 'function') return;
+      var srcs = [];
+      if (typeof window.__PS_ENGINE_SRC__ === 'string' && window.__PS_ENGINE_SRC__) {
+        try {
+          blobUrl = URL.createObjectURL(new Blob([window.__PS_ENGINE_SRC__, glue], { type: 'text/javascript' }));
+          srcs.push(blobUrl);
+        } catch (e) { blobUrl = null; }
+      } else if (!/^file:|^content:/.test(location.protocol)) {
+        srcs.push('engine-worker.js');   // served next to index.html (mini-app / APK / PWA)
+      }
+      if (!srcs.length) return;
+      for (var i = 0; i < MAX_W; i++) {
+        try {
+          var w = new Worker(srcs[0]);
+          w.__busy = false; w.__jobId = null;
+          (function (wk) {
+            wk.onmessage = function (ev) { onMessage(ev, wk); };
+            wk.onerror = function (ev) { onError(wk, ev); };
+          })(w);
+          workers.push(w);
+        } catch (e) { break; }
+      }
+      enabled = workers.length > 0;
+    }
+    function dropWorker(wk) {
+      var idx = workers.indexOf(wk);
+      if (idx >= 0) workers.splice(idx, 1);
+      var idq = queue.indexOf(wk);
+      if (idq >= 0) queue.splice(idq, 1);
+      if (jobs[wk.__jobId]) { var jj = jobs[wk.__jobId]; delete jobs[wk.__jobId]; try { jj.reject(new Error('worker error')); } catch (e) {} }
+      wk.__busy = false; wk.__jobId = null;
+      try { wk.terminate(); } catch (e2) {}
+      if (!workers.length) enabled = false;
+    }
+    function onError(wk, ev) {
+      try { if (ev && ev.preventDefault) ev.preventDefault(); } catch (e) {}
+      dropWorker(wk);
+      if (window.console) console.warn('analysis worker error', ev && ev.message);
+    }
+    function onMessage(ev, wk) {
+      var d = ev.data;
+      if (!d || !d.__psr) return;
+      var job = jobs[d.id];
+      delete jobs[d.id];
+      wk.__busy = false; wk.__jobId = null;
+      if (job) {
+        if (d.error) job.reject(new Error(d.error));
+        else job.resolve({ raw: d.raw, focus: d.focus, hist: d.hist, ms: d.ms });
+      }
+      pump();
+    }
+    function pump() {
+      while (queue.length) {
+        var wk = null;
+        for (var i = 0; i < workers.length; i++) if (!workers[i].__busy) { wk = workers[i]; break; }
+        if (!wk) return;
+        var job = queue.shift();
+        wk.__busy = true; wk.__jobId = job.id;
+        var msg = { __ps: 1, id: job.id, buf: job.buf, w: job.w, h: job.h };
+        try { wk.postMessage(msg, [job.buf]); }
+        catch (e) {
+          try { wk.postMessage(msg); } catch (e2) { wk.__busy = false; wk.__jobId = null; delete jobs[job.id]; job.reject(e2); continue; }
+        }
+      }
+    }
+    function run(buf, w, h) {
+      init();
+      if (!enabled) return Promise.reject(new Error('worker unavailable'));
+      return new Promise(function (resolve, reject) {
+        var id = seq++;
+        var job = { id: id, buf: buf, w: w, h: h, resolve: resolve, reject: reject };
+        jobs[id] = job;
+        queue.push(job);
+        pump();
+      });
+    }
+    function count() { init(); return workers.length; }
+    return { run: run, workerCount: count };
+  })();
+
+  /* Analyze an RGBA buffer: Worker pool first (parallel, off the UI thread);
+   * main-thread fallback yields to the task queue before/after so the UI paints. */
+  async function analyzeImageData(buffer, w, h, imgData) {
+    if (PSWORK.workerCount() > 0) {
+      try {
+        var res = await PSWORK.run(buffer, w, h);
+        res.via = 'worker';
+        return res;
+      } catch (eW) { /* fall through to main thread */ }
+    }
+    await yieldTask();
+    var data = (imgData && imgData.data && imgData.data.length) ? imgData.data : new Uint8ClampedArray(buffer);
+    var raw = E.analyzePixels(data, w, h);
+    if (!raw) return { raw: null, via: 'main' };
+    var focus = null; try { focus = E.focusMap ? E.focusMap(data, w, h) : null; } catch (eF) { focus = null; }
+    try { raw.comp30 = E.analyzeComp30 ? E.analyzeComp30(data, w, h, raw) : null; } catch (eC) { raw.comp30 = null; }
+    try { raw.style = E.analyzeStyle ? E.analyzeStyle(raw) : null; } catch (eS) { raw.style = null; }
+    if (E.applyStyleSubtags) E.applyStyleSubtags(raw);
+    var hist = buildHist(data, w * h);
+    await yieldTask();
+    return { raw: raw, focus: focus, hist: hist, ms: 0, via: 'main' };
+  }
+
+  function detectImageFormat() {
+    if (state.imgFormatReady) return state.imgFormatReady;
+    state.imgFormatReady = new Promise(function (resolve) {
+      try {
+        var c = document.createElement('canvas'); c.width = 8; c.height = 8;
+        canvasToBlob(c, 'image/webp', 0.8).then(function (b) {
+          var ok = !!(b && b.type === 'image/webp' && b.size > 0);
+          state.imgFormat = ok ? 'image/webp' : 'image/jpeg';
+          resolve(state.imgFormat);
+        }).catch(function () { state.imgFormat = 'image/jpeg'; resolve('image/jpeg'); });
+      } catch (e) { state.imgFormat = 'image/jpeg'; resolve('image/jpeg'); }
+    });
+    return state.imgFormatReady;
+  }
+
+  /* Decode straight to the analysis size with createImageBitmap resize options.
    * Header dims come from EXIF / JPEG SOF / PNG IHDR — no full-size decode. */
   async function decodeForAnalysis(file, exif, headBuf, targetLong) {
     var dims = null;
@@ -1254,8 +1492,10 @@
       var sc = Math.min(1, targetLong / Math.max(ow, oh));
       var tw = Math.max(1, Math.round(ow * sc)), th = Math.max(1, Math.round(oh * sc));
       try {
-        var bmp = await createImageBitmap(file, { imageOrientation: 'from-image', resizeWidth: tw, resizeHeight: th, resizeQuality: 'medium' });
-        return { src: bmp, ow: ow, oh: oh, resized: true };
+        var bmp = await createImageBitmap(file, sc < 1
+          ? { imageOrientation: 'from-image', resizeWidth: tw, resizeHeight: th, resizeQuality: 'high' }
+          : { imageOrientation: 'from-image' });
+        return { src: bmp, ow: ow, oh: oh, resized: sc < 1 };
       } catch (e1) { /* fall through */ }
       try {
         var bmp2 = await createImageBitmap(file, { imageOrientation: 'from-image' });
@@ -1264,6 +1504,18 @@
     }
     var src = await loadSource(file);
     return { src: src, ow: src.width || src.naturalWidth || ow, oh: src.height || src.naturalHeight || oh, resized: false };
+  }
+
+  /* v8: decode the preview bitmap at its target box (native resize during decode). */
+  async function decodePreviewBitmap(file, ow, oh) {
+    if (typeof createImageBitmap !== 'function' || !ow || !oh) return null;
+    var pt = previewTarget(ow, oh);
+    try {
+      var bmp = await createImageBitmap(file, pt.scale < 1
+        ? { imageOrientation: 'from-image', resizeWidth: pt.w, resizeHeight: pt.h, resizeQuality: 'high' }
+        : { imageOrientation: 'from-image' });
+      return { bmp: bmp, w: pt.w, h: pt.h };
+    } catch (e) { return null; }
   }
 
   function nowMs() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
@@ -1279,54 +1531,61 @@
     if (X && X.parse && headBuf) { try { exif = X.parse(headBuf); } catch (eX) { exif = null; } }
     if (!exif) exif = X && X.empty ? X.empty() : { found: false };
 
-    var dec = await decodeForAnalysis(file, exif, headBuf, 960);
+    var fmt = await detectImageFormat();
+    var dec = await decodeForAnalysis(file, exif, headBuf, ANALYSIS_LONG);
     var ow = dec.ow, oh = dec.oh;
     if (!ow || !oh) { releaseSource(dec.src); throw new Error('empty image'); }
+    // v8: preview decode starts now (native async) so it overlaps bitmap analysis
+    var previewDecP = decodePreviewBitmap(file, ow, oh).catch(function () { return null; });
     try {
-      // 1) 960px working canvas (preview + analysis source + thumb source)
-      var vsc = Math.min(1, 960 / Math.max(ow, oh));
-      var vw = Math.max(1, Math.round(ow * vsc)), vh = Math.max(1, Math.round(oh * vsc));
-      var viewCanvas = document.createElement('canvas');
-      viewCanvas.width = vw; viewCanvas.height = vh;
-      var vctx = viewCanvas.getContext('2d');
-      vctx.imageSmoothingEnabled = true; vctx.imageSmoothingQuality = 'high';
-      vctx.drawImage(dec.src, 0, 0, vw, vh);
-      releaseSource(dec.src); dec.src = null;
+      // 1) analysis canvas at ≤480px long side — drawn straight from the decoded bitmap
+      var asc = Math.min(1, ANALYSIS_LONG / Math.max(ow, oh));
+      var aw = Math.max(1, Math.round(ow * asc)), ah = Math.max(1, Math.round(oh * asc));
+      var ac = document.createElement('canvas');
+      ac.width = aw; ac.height = ah;
+      var actx = ac.getContext('2d', { willReadFrequently: true });
+      actx.imageSmoothingEnabled = true; actx.imageSmoothingQuality = 'high';
+      actx.drawImage(dec.src, 0, 0, aw, ah);
+      var imgData = actx.getImageData(0, 0, aw, ah);
+      ac.width = 0; ac.height = 0;
 
-      // 2) analysis pass at 480px (long side) — 2~3× faster than the v4 720px pass
-      var asc = Math.min(1, 480 / Math.max(vw, vh));
-      var aw = Math.max(1, Math.round(vw * asc)), ah = Math.max(1, Math.round(vh * asc));
-      if (!analysisCtx) analysisCtx = analysisCanvas.getContext('2d', { willReadFrequently: true });
-      analysisCanvas.width = aw; analysisCanvas.height = ah;
-      analysisCtx.imageSmoothingEnabled = true; analysisCtx.imageSmoothingQuality = 'high';
-      analysisCtx.drawImage(viewCanvas, 0, 0, aw, ah);
-      var imgData = analysisCtx.getImageData(0, 0, aw, ah);
-      var raw = E.analyzePixels(imgData.data, aw, ah);
-      if (!raw) throw new Error('analysis failed');
-      var focus = null;
-      try { focus = E.focusMap ? E.focusMap(imgData.data, aw, ah) : null; } catch (eF) { focus = null; }
-      try { var c30 = E.analyzeComp30 ? E.analyzeComp30(imgData.data, aw, ah, raw) : null; raw.comp30 = c30 || null; } catch (eC) { raw.comp30 = null; }
-      try { raw.style = E.analyzeStyle ? E.analyzeStyle(raw) : null; } catch (eS) { raw.style = null; }
-      if (E.applyStyleSubtags) E.applyStyleSubtags(raw);
-      var hist = buildHist(imgData.data, aw * ah);
-      imgData = null;
-      if (E.attachExif) E.attachExif(raw, exif); else raw.exif = (exif && exif.found) ? exif : null;
-      analysisCanvas.width = 1; analysisCanvas.height = 1;
-
-      // 3) compressed previews: view (≤960px, q0.76) + thumb (≤320px, q0.72)
-      var viewBlob = await canvasBlob(viewCanvas, 'image/jpeg', 0.76);
-      var tsc = Math.min(1, 320 / Math.max(vw, vh));
-      var tw = Math.max(1, Math.round(vw * tsc)), th = Math.max(1, Math.round(vh * tsc));
+      // 2) card thumbnail ≤360px long side (q0.74) — the only blob kept in memory for cards
+      var tsc = Math.min(1, THUMB_LONG / Math.max(ow, oh));
+      var tw = Math.max(1, Math.round(ow * tsc)), th = Math.max(1, Math.round(oh * tsc));
       var tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
       var tctx = tc.getContext('2d');
       tctx.imageSmoothingEnabled = true; tctx.imageSmoothingQuality = 'high';
-      tctx.drawImage(viewCanvas, 0, 0, tw, th);
-      var thumbBlob = await canvasBlob(tc, 'image/jpeg', 0.72);
-      tc.width = 0; tc.height = 0; viewCanvas.width = 0; viewCanvas.height = 0;
-      if (!thumbBlob) thumbBlob = viewBlob;
-      if (!viewBlob) viewBlob = thumbBlob;
-      var thumbUrl = thumbBlob ? URL.createObjectURL(thumbBlob) : '';
+      tctx.drawImage(dec.src, 0, 0, tw, th);
+      releaseSource(dec.src); dec.src = null;   // original bitmap freed before analysis/encode
+      var thumbBlob = await canvasBlob(tc, fmt, THUMB_Q);
+      tc.width = 0; tc.height = 0;
 
+      // 3) pixel analysis in a worker (or task-yielded main-thread fallback)
+      var res = await analyzeImageData(imgData.data.buffer, aw, ah, imgData);
+      imgData = null;
+      var raw = res.raw, focus = res.focus || null, hist = res.hist || null;
+      if (!raw) throw new Error('analysis failed');
+      if (E.attachExif) E.attachExif(raw, exif); else raw.exif = (exif && exif.found) ? exif : null;
+
+      // 4) preview ≤1080×2340 (portrait) / 2340×1080 (landscape), q0.84 → IndexedDB 'views'
+      var previewBlob = null, previewW = 0, previewH = 0;
+      try {
+        var pd = await previewDecP;
+        if (pd && pd.bmp) {
+          previewW = pd.w; previewH = pd.h;
+          var pc = document.createElement('canvas'); pc.width = pd.w; pc.height = pd.h;
+          var pctx = pc.getContext('2d');
+          pctx.imageSmoothingEnabled = true; pctx.imageSmoothingQuality = 'high';
+          pctx.drawImage(pd.bmp, 0, 0, pd.w, pd.h);
+          try { if (typeof pd.bmp.close === 'function') pd.bmp.close(); } catch (eP0) {}
+          pd.bmp = null;
+          previewBlob = await canvasBlob(pc, fmt, PREVIEW_Q);
+          pc.width = 0; pc.height = 0;
+        }
+      } catch (eP) { previewBlob = null; }
+      if (!previewBlob) { previewW = tw; previewH = th; }
+
+      var thumbUrl = thumbBlob ? URL.createObjectURL(thumbBlob) : '';
       var photo = {
         id: item.id,
         name: file.name || ('photo-' + state.nextOrder),
@@ -1334,12 +1593,14 @@
         size: file.size || 0,
         w: ow, h: oh,
         blob: null,
-        srcFile: item.fromZip ? null : file,
+        srcFile: null,                 // v8: original bytes are never retained
         ownBlob: false,
         thumb: thumbUrl,
         thumbBlob: thumbBlob || null,
         _pendingThumb: thumbBlob || null,
-        _pendingView: viewBlob || null,
+        _pendingPreview: previewBlob || null,
+        _previewSize: previewBlob ? previewBlob.size : 0,
+        _previewW: previewW, _previewH: previewH,
         raw: raw,
         hist: hist,
         exif: (exif && exif.found) ? exif : null,
@@ -1356,6 +1617,8 @@
       photo.diag = E.diagnose(photo.raw, photo.scores);
       photo.recipe = E.buildRecipe ? E.buildRecipe(photo.raw, photo.scores) : [];
       photo.ms = Math.round((nowMs() - t0) * 10) / 10;
+      photo.msAnalysis = res.ms;
+      photo.via = res.via;
       state.photos.push(photo);
       persistPhoto(photo, { silent: true, bulk: true });
       return photo;
@@ -1418,11 +1681,14 @@
     state.paused = !state.paused;
     dom.progressPause.textContent = state.paused ? '재개' : '일시정지';
     dom.progressPause.classList.toggle('is-on', state.paused);
+    dom.progressWrap.classList.toggle('is-paused', state.paused);
     if (state.paused) {
-      dom.progressLabel.textContent = '일시정지됨 — 재개를 누르세요';
+      dom.progressLabel.textContent = '일시정지됨';
+      setProgressTitle(state.progressDone || 0, state.progressTotal || 0, 'pause');
       dom.progressPause.classList.add('is-on');
     } else {
-      dom.progressLabel.textContent = state.progressLabelBase || '분석 중…';
+      dom.progressLabel.textContent = state.progressLabelBase || '분석 중';
+      setProgressTitle(state.progressDone || 0, state.progressTotal || 0, 'run');
       wakePauseWaiters();
     }
   }
@@ -1482,21 +1748,40 @@
   async function runAnalysis(todo, ctx) {
     ctx = ctx || {};
     var total = todo.length, done = 0, failed = 0, canceled = false;
-    var labelBase = ctx.labelBase || '분석 중…';
+    var labelBase = ctx.labelBase || '분석 중';
     setBusyUI(true);
+    document.body.classList.add('is-analyzing');
     updateWorkspaceVisibility();
     dom.progressPause.hidden = false;
     dom.progressPause.disabled = false;
     dom.progressPause.textContent = '일시정지';
     dom.progressPause.classList.remove('is-on');
+    dom.progressWrap.classList.remove('is-paused');
     dom.progressCancel.hidden = false;
     dom.progressCancel.disabled = false;
     state.paused = false;
     showProgress(labelBase, 0, total);
     dom.progressCurrent.textContent = '';
-    var started = nowMs(), lastYield = started;
+    var started = nowMs();
     var nextIdx = 0;
-    // 3-lane pipeline: while one lane decodes (native async), the others run pixel analysis
+    // v8: worker pool (pixel analysis) + async decode/encode lanes
+    var wc = 0; try { wc = PSWORK.workerCount(); } catch (eW) { wc = 0; }
+    var lanes = wc > 0 ? Math.min(5, wc + 2) : 2;
+    state.workerLanes = lanes;
+    // Android foreground-service notification + background-tab page title
+    notifStart(0, total);
+    setProgressTitle(0, total, 'run');
+    var lastNotif = 0;
+    function onTick() {
+      setProgress(done, total);
+      setProgressSpeed(done, total, nowMs() - started);
+      var now = nowMs();
+      if (now - lastNotif >= 180 || done === total) {
+        lastNotif = now;
+        notifUpdate(done, total);
+        setProgressTitle(done, total, state.paused ? 'pause' : 'run');
+      }
+    }
     async function lane() {
       while (true) {
         if (state.cancelRequested) { canceled = true; return; }
@@ -1505,33 +1790,43 @@
         var i = nextIdx++;
         if (i >= todo.length) return;
         var it = todo[i];
-        dom.progressCurrent.textContent = (it.folder ? shortFolder(it.folder) + ' · ' : '') + (it.file.name || '');
+        dom.progressCurrent.textContent = (it.folder ? shortFolder(it.folder) + ' · ' : '') + ((it.file && it.file.name) || '');
+        var photo = null;
         try {
-          await processOne(it);
+          photo = await processOne(it);
         } catch (err) {
           failed++;
           pushFailure((it.file && it.file.name) || '이름 없음', it.folder || '', classifyDecodeError(it.file && it.file.name, err));
           if (window.console) console.warn('photo analysis failed:', it.file && it.file.name, err);
+        } finally {
+          try { it.file = null; } catch (e0) {}   // release the original file reference immediately
         }
+        if (photo) liveAddPhoto(photo);             // v8: card streams into the grid right away
         done++;
-        setProgress(done, total);
-        setProgressSpeed(done, total, nowMs() - started);
-        // time-sliced: yield only when ~16ms of work has piled up (keeps UI at 60fps and 1000 photos fast)
-        if (nowMs() - lastYield >= 16) { await nextFrame(); lastYield = nowMs(); }
+        onTick();
+        // v8: task-queue yield — keeps running in background tabs (rAF would pause there)
+        await yieldTask();
       }
     }
-    await Promise.all([lane(), lane(), lane()]);
+    var laneList = [];
+    for (var li = 0; li < lanes; li++) laneList.push(lane());
+    await Promise.all(laneList);
     await flushPersistQueue();
+    if (liveUiTimer) { clearTimeout(liveUiTimer); liveUiTimer = null; }
     recomputeAll();
     state.photos.forEach(function (p) { if (!p.el) buildCard(p); });
     applyView();
     finishBusy();
     renderImportInfo();
     if (canceled) {
-      showProgress('취소됨 · ' + done + ' / ' + total + '장까지 분석', done, total);
+      notifCancel();
+      setProgressTitle(0, total, null);
+      showProgress('취소됨', done, total);
       scheduleProgressHide(2600);
       toast('분석을 취소했어요 · ' + done + '장은 그대로 남아 있어요');
     } else {
+      notifFinish(done, total);
+      setProgressTitle(0, total, null);
       var bits = [];
       if (ctx.dupSkipped) bits.push('이미 분석한 ' + ctx.dupSkipped + '장 건너뜀');
       if (ctx.batchSkipped) bits.push('1회 한도 ' + MAX_BATCH + '장 초과 ' + ctx.batchSkipped + '장은 다음에');
@@ -1540,9 +1835,12 @@
       if (state.persistFail) bits.push('기기 저장 ' + state.persistFail + '장 실패');
       var okN = total - failed;
       var el = nowMs() - started;
+      var ts = thumbStatsNow();
       showProgress(failed ? ('분석 완료 · ' + okN + '장 성공') : '분석 완료', total, total);
       scheduleProgressHide(1600);
-      toast(okN + '장 분석 완료 · ' + (okN / Math.max(0.001, el / 1000)).toFixed(1) + '장/초' + (bits.length ? ' · ' + bits.join(' · ') : ''));
+      toast(okN + '장 분석 완료 · ' + (okN / Math.max(0.001, el / 1000)).toFixed(1) + '장/초' +
+        (ts.n ? ' · 카드 썸네일 평균 ' + Math.max(1, Math.round(ts.avg / 1024)) + 'KB' : '') +
+        (bits.length ? ' · ' + bits.join(' · ') : ''));
     }
     updateWorkspaceVisibility();
     if (state.tab === 'records') renderRecords();
@@ -1555,6 +1853,8 @@
     state.cancelRequested = false;
     wakePauseWaiters();
     setBusyUI(false);
+    document.body.classList.remove('is-analyzing');
+    dom.progressWrap.classList.remove('is-paused');
     dom.progressPause.hidden = true;
     dom.progressCancel.hidden = true;
   }
@@ -1635,7 +1935,7 @@
       } catch (err) {
         pushZipSkip(zf.name, (err && err.message) || 'ZIP을 읽지 못했어요');
       }
-      await nextFrame();
+      await yieldTask();
     }
     var total = jobs.length;
     var items = [], done = 0, canceled = false;
@@ -1662,7 +1962,7 @@
       }
       done++;
       setProgress(done, total);
-      if ((j & 7) === 0) await nextFrame();
+      if ((j & 7) === 0) await yieldTask();
     }
     if (canceled) {
       finishBusy();
@@ -1810,17 +2110,45 @@
     }
   }
 
-  /* Full-size source for detail / EXIF frame / ZIP album:
-   *  - in-session disk File (original bytes) if still available
-   *  - otherwise the persisted 960px preview from IndexedDB
-   *  - last resort: the 320px thumb blob */
+  function waitPersistIdle(maxMs) {
+    return new Promise(function (resolve) {
+      var t0 = nowMs();
+      (function check() {
+        if (!state.persistBusy && !state.persistQueue.length) { resolve(); return; }
+        if (state.persistQueue.length && !state.persistBusy) { flushPersistQueue(); }
+        if (nowMs() - t0 >= (maxMs || 1500)) { resolve(); return; }
+        setTimeout(check, 40);
+      })();
+    });
+  }
+
+  /* Preview blob (1080×2340 / 2340×1080 WebP q0.84) — in-session pending queue, else IndexedDB. */
+  async function getPreviewBlob(photo) {
+    if (!photo) return null;
+    for (var i = 0; i < state.persistQueue.length; i++) {
+      var e = state.persistQueue[i];
+      if (e && e.id === photo.id && e.view) return e.view;
+    }
+    if (photo._previewBlob) return photo._previewBlob;
+    if (state.dbAvailable) {
+      if (state.persistBusy || state.persistQueue.length) {
+        try { await waitPersistIdle(1800); } catch (e0) {}
+      }
+      try { var v = await IDB.getView(photo.id); if (v) return v; } catch (e1) {}
+    }
+    return null;
+  }
+
+  /* Best available image for detail / EXIF frame / ZIP album:
+   *  - persisted / queued preview (≤1080×2340 or 2340×1080, q0.84)
+   *  - otherwise the 360px card thumbnail blob
+   *  (v8 never keeps original files in memory — released right after analysis) */
   async function getPhotoBlob(photo) {
     if (!photo) return null;
-    if (photo.srcFile) return { blob: photo.srcFile, full: true };
-    if (state.dbAvailable) {
-      try { var v = await IDB.getView(photo.id); if (v) return { blob: v, full: false }; } catch (e) {}
-    }
-    if (photo.thumbBlob) return { blob: photo.thumbBlob, full: false };
+    var pv = await getPreviewBlob(photo);
+    if (pv) return { blob: pv, full: false, preview: true };
+    if (photo.thumbBlob) return { blob: photo.thumbBlob, full: false, preview: false };
+    if (photo.srcFile) return { blob: photo.srcFile, full: true, preview: false };
     return null;
   }
 
@@ -2126,7 +2454,7 @@
     marker(1, cssH - 1, 1, loHot ? '#4da3ff' : 'rgba(120,130,150,0.35)');
     marker(cssW - 1, cssH - 1, -1, hiHot ? '#ff4d4d' : 'rgba(120,130,150,0.35)');
     // top-right luminance numeric
-    ctx.font = '10px ui-monospace, monospace';
+    ctx.font = '10px Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(255,110,110,0.95)'; ctx.fillText('R' + sm.meanR, 4, 11);
     ctx.fillStyle = 'rgba(110,225,150,0.95)'; ctx.fillText('G' + sm.meanG, 40, 11);
@@ -2144,7 +2472,7 @@
     var d = getData(detail.id);
     var photo = d && d.photo;
     if (!photo) return;
-    // only sample the full/persisted view (not the 320px placeholder thumb)
+    // sample the preview image once it is shown (detail.url = preview blob)
     if (!detail.urlFor || detail.urlFor !== photo.id) {
       if (dom.dImg.src && detail.url && dom.dImg.src === detail.url) { /* full view */ }
       else return;
@@ -2262,7 +2590,7 @@
       diag = E.diagnose(raw, scores);
     }
 
-    // image: 320px thumb placeholder immediately, then 960px persisted view / session original
+    // image: 360px card thumb immediately, then the 1080×2340 / 2340×1080 preview from IndexedDB
     if (photo) {
       dom.dFrame.hidden = false;
       dom.dNoImg.hidden = true;
@@ -2512,8 +2840,9 @@
       sum += r.scores ? r.scores.total : 0;
       if (r.override === 'pick') pickN++;
     });
+    var ts = thumbStatsNow();
     dom.recSummary.textContent = recs.length
-      ? ('이 기기에 저장된 기록 ' + recs.length + '장 · 평균 ' + Math.round(sum / recs.length) + '점 · 수동 픽 ' + pickN + '장 — IndexedDB에 사진·썸네일이, 서버 DB에 점수·메모·픽·태그가 사진별로 저장돼요.')
+      ? ('이 기기에 저장된 기록 ' + recs.length + '장 · 평균 ' + Math.round(sum / recs.length) + '점 · 수동 픽 ' + pickN + '장 — IndexedDB에 360px 카드 썸네일(평균 ' + Math.max(1, Math.round(ts.avg / 1024)) + 'KB)과 화면용 미리보기(최대 1080×2340 / 2340×1080)가, 서버 DB에 점수·메모·픽·태그가 사진별로 저장돼요.')
       : '이 기기에 아직 저장된 기록이 없어요. 사진을 분석하면 점수·선택·메모가 기기(IndexedDB)와 서버 DB에 남습니다.';
     renderCloudRecords();
 
@@ -3489,7 +3818,8 @@
       burstGroup: p.burstGroup, burstBest: p.burstBest, burstSize: p.burstSize,
       override: p.override, selected: isSelected(p),
       total: p.scores ? p.scores.total : 0, grade: p.scores ? p.scores.grade : 'D',
-      note: p.note ? p.note.text : '', hasFile: !!p.srcFile };
+      note: p.note ? p.note.text : '', hasFile: !!p.srcFile,
+      ms: p.ms || 0, msAnalysis: p.msAnalysis || 0, via: p.via || '', thumbSize: (p.thumbBlob && p.thumbBlob.size) || 0, previewSize: p._previewSize || 0, previewW: p._previewW || 0, previewH: p._previewH || 0, size: p.size || 0 };
   }
 
   function albumKeyOf(p, key) {
@@ -3524,6 +3854,7 @@
     bindEvents();
     SYNC.cloud = isCloudContext();
     setSyncChip(SYNC.cloud ? 'saved' : 'local');
+    try { detectImageFormat(); } catch (eFmt) {}   // v8: probe WebP encode support early
     if (window.PSInstaAnalysis && window.PSInstaAnalysis.init) { try { window.PSInstaAnalysis.init(); } catch (eA) { if (window.console) console.warn('insta analysis init failed', eA); } }
     updateRecCount();
     updateWorkspaceVisibility();
@@ -3547,7 +3878,10 @@
       getAlbumCounts: albumCounts,
       getAlbumPhotoIds: albumPhotoIds,
       getPhotoBlob: photoBlobFor,
-      isDbAvailable: function () { return state.dbAvailable; }
+      isDbAvailable: function () { return state.dbAvailable; },
+      getThumbStats: thumbStatsNow,
+      getImageFormat: function () { return state.imgFormat; },
+      getEngineInfo: function () { return { version: E.VERSION, workers: (function () { try { return PSWORK.workerCount(); } catch (e) { return 0; } })(), lanes: state.workerLanes, format: state.imgFormat }; }
     };
     if (INSTA && INSTA.init) { try { INSTA.init({ toast: toast }); } catch (e) {} }
     loadFromStore().then(function () {

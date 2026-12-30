@@ -1,8 +1,13 @@
-/* PhotoEngine v5 — pure-pixel local vision for the Photo Selector mini-app.
- * v5 adds: 30-item composition analysis (analyzeComp30), silhouette / high-key /
- * low-key / high-contrast style protection (analyzeStyle), a 6th "감성·무드"
- * metric, re-calibrated honest grading (S 90+ / A 75+ / B 50+ / C 30+ / D),
- * detail crop suggestion, and keeps v1–v4 raw records compatible.
+/* PhotoEngine v6 — pure-pixel local vision for the Photo Selector mini-app.
+ * v6 (v8 app) precision tuning: robust median-Laplacian noise estimate, centre
+ * motion-blur anisotropy, Otsu bimodality for silhouette / high-contrast
+ * protection, saliency-based subject contrast, face-confidence from skin
+ * cluster features (eye-band dark-feature contrast), top/bottom point-source
+ * split for astro vs night-city separation, and a focus-weighted burst pick.
+ * Keeps v5: 30-item composition analysis (analyzeComp30), silhouette / high-key
+ * / low-key / high-contrast style protection (analyzeStyle), 6th "감성·무드"
+ * metric, honest grading (S 90+ / A 75+ / B 50+ / C 30+ / D), detail crop
+ * suggestion, and keeps v1–v5 raw records compatible.
  * No DOM, no network, no cloud model: takes an RGBA buffer and returns raw
  * metrics, a local scene-classifier + auto sub-tags, 64-bit dHash + colour
  * histogram (for burst grouping), 5-colour palette, backlight balance, detailed
@@ -16,7 +21,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var VERSION = 5;
+  var VERSION = 6;
   var METRICS = ['sharp', 'exposure', 'composition', 'color', 'wb', 'mood'];
   var LABELS = {
     sharp: '초점·선명도',
@@ -911,20 +916,36 @@
     var backlight = sc.backlight || 0;
     var focusOK = 0.55 + 0.45 * ramp(sh.edgeStrength != null ? sh.edgeStrength : 2, 1.5, 8);
     if (sh.shake > 0.55) focusOK *= 0.8;
+    var otsuEta = (typeof ex.otsuEta === 'number') ? ex.otsuEta : 0;
+    var dCluster = (typeof ex.darkClusterFrac === 'number') ? ex.darkClusterFrac : darkFrac;
+    var bottomLum = (typeof sc.bottomLum === 'number') ? sc.bottomLum : 999;
     // silhouette: dark subject outline against a bright background (window/sunset style)
     var silA = ramp(backlight, 28, 95) * ramp(bgLum, 105, 185) * (1 - ramp(cLum, 60, 125)) * (0.55 + 0.45 * ramp(darkFrac, 0.04, 0.25)) * focusOK;
-    // lower-frame / top-bright silhouette (sunset horizon silhouette)
+    // lower-frame / top-bright silhouette (sunset horizon silhouette): the dark foreground
+    // must actually be near-black — a daytime city with a darker street stays below.
     var silB = 0;
     if (sc.topLum != null && sc.bottomLum != null) {
-      silB = ramp(sc.topLum - sc.bottomLum, 38, 110) * ramp(sc.topLum, 110, 190) * (1 - ramp(sc.bottomLum, 55, 110)) * (0.55 + 0.45 * ramp(darkFrac, 0.08, 0.35)) * focusOK;
+      silB = ramp(sc.topLum - sc.bottomLum, 32, 95) * ramp(sc.topLum, 100, 175) * (1 - ramp(sc.bottomLum, 55, 100)) * ramp(62 - sc.bottomLum, 0, 30) * (0.5 + 0.5 * ramp(darkFrac, 0.05, 0.28)) * (0.55 + 0.45 * ramp(dCluster, 0.1, 0.35)) * focusOK;
     }
     // dark foreground mass against bright sky/background with crisp separation
     var p95v = ex.p95 != null ? ex.p95 : 255;
     var silC = ramp(darkFrac, 0.06, 0.28) * ramp(stdY, 42, 78) * ramp(spread, 0.70, 0.94) * ramp(p95v, 120, 215) * focusOK;
-    var silhouette = clamp(Math.max(silA, silB, silC), 0, 1);
+    // v6: Otsu bimodality — a dark near-black foreground mass that separates cleanly from
+    // a brighter backdrop (outer ellipse brighter than centre, or sky brighter than a
+    // near-black bottom) is a deliberate silhouette even when the backlight alone is modest.
+    var brightBehind = Math.max(
+      ramp(backlight, 26, 70),
+      ramp((sc.topLum || 0) - bottomLum, 55, 120) * ramp(95 - bottomLum, 0, 45)
+    );
+    // near-black foreground mass (darkFrac) + clean Otsu split + a real bright cluster (p95)
+    var silD = ramp(otsuEta, 0.60, 0.74) * ramp(darkFrac, 0.10, 0.28) * ramp(1 - dCluster, 0.18, 0.36) * ramp(p95v, 140, 200) * focusOK * 0.92;
+    var silhouette = clamp(Math.max(silA, silB, silC, silD, silD * ramp(brightBehind, 0.2, 0.7)), 0, 1);
     var highKey = clamp(ramp(meanY, 150, 205) * (1 - ramp(darkFrac, 0.03, 0.14)) * (1 - ramp(clipHi, 0.03, 0.14)) * (1 - ramp(stdY, 68, 95)), 0, 1);
     var lowKey = clamp(ramp(105 - meanY, 0, 55) * ramp(darkFrac, 0.32, 0.66) * (1 - ramp(brightFrac, 0.12, 0.32)) * (1 - ramp(clipLo, 0.35, 0.6)), 0, 1);
-    var highContrast = clamp(0.55 * ramp(stdY, 56, 86) + 0.45 * ramp(spread, 0.76, 0.96), 0, 1);
+    var highContrast = clamp(Math.max(
+      0.55 * ramp(stdY, 56, 86) + 0.45 * ramp(spread, 0.76, 0.96),
+      0.70 * ramp(otsuEta, 0.66, 0.88) * ramp(stdY, 46, 78)
+    ), 0, 1);
     if (co.oversatPct > 0.05) highContrast *= 0.8;
     var negSpace = byKey.negative_space != null ? ramp(byKey.negative_space, 55, 85) : 0;
     var minimal = clamp(negSpace * (1 - ramp(sh.edgeMean || 0, 9, 16)) * (0.5 + 0.5 * (1 - ramp(co.satMean || 0, 0.12, 0.4))), 0, 1);
@@ -964,6 +985,129 @@
   /* Pixel analysis                                                      */
   /* ------------------------------------------------------------------ */
 
+  /* v6 speed: the v6 additions live in small helper functions so analyzePixels stays under
+   * V8's bytecode-size limit for TurboFan/Maglev optimization (it bailed out when inlined). */
+  function computeOtsu(hist, n, sumY2, mean) {
+    var totalVar = Math.max(1e-6, sumY2 / n - mean * mean);
+    var sumAll = 0;
+    for (var ok0 = 0; ok0 < 256; ok0++) sumAll += ok0 * hist[ok0];
+    var wB = 0, sumB = 0, bestBetween = -1, otsuT = 128;
+    for (var ok = 0; ok < 255; ok++) {
+      wB += hist[ok];
+      if (!wB) continue;
+      var wF = n - wB;
+      if (!wF) break;
+      sumB += ok * hist[ok];
+      var mB = sumB / wB, mF = (sumAll - sumB) / wF;
+      var between = (wB / n) * (wF / n) * (mB - mF) * (mB - mF);
+      if (between > bestBetween) { bestBetween = between; otsuT = ok; }
+    }
+    var dAcc = 0;
+    for (var dk = 0; dk <= otsuT; dk++) dAcc += hist[dk];
+    return { t: otsuT, eta: clamp(bestBetween / totalVar, 0, 1), darkClusterFrac: dAcc / n };
+  }
+
+  function finalizeNoise(lap, w, h, n, flatDiffSq, flatDiffN) {
+    // robust noise estimate: p10(|Laplacian|) over interior pixels, stride 2 (0.562·σ for Gaussian noise)
+    var lapHistAll = new Uint32Array(256), lapAllN = 0;
+    for (var ly = 1; ly < h - 1; ly += 2) {
+      var lrow = ly * w;
+      for (var lx = 1; lx < w - 1; lx += 2) {
+        var lav = (Math.abs(lap[lrow + lx]) + 0.5) | 0;
+        if (lav > 255) lav = 255;
+        lapHistAll[lav]++; lapAllN++;
+      }
+    }
+    var noiseSigmaLap = 0;
+    if (lapAllN > 100) {
+      var wantL = lapAllN * 0.10, accL = 0, lapQ = 0;
+      for (var lh = 0; lh < 256; lh++) { accL += lapHistAll[lh]; if (accL >= wantL) { lapQ = lh; break; } }
+      noiseSigmaLap = lapQ / 0.562;
+    }
+    var diffValid = flatDiffN > Math.max(60, n * 0.015);
+    var noiseSigmaDiff = diffValid ? Math.sqrt(flatDiffSq / (2 * flatDiffN)) : -1;
+    var noiseSigma = noiseSigmaLap > 0.05 ? noiseSigmaLap : (diffValid ? noiseSigmaDiff : 1.5);
+    if (diffValid && noiseSigmaLap > 0.05) noiseSigma = Math.min(noiseSigmaDiff, noiseSigmaLap * 1.25);
+    noiseSigma = clamp(noiseSigma, 0.2, 40);
+    return { sigma: noiseSigma, lapSigma: noiseSigmaLap, diffSigma: noiseSigmaDiff };
+  }
+
+  function orientPeakShare(hist90, tot) {
+    if (tot <= 1e-6) return 0;
+    var best = 0;
+    for (var cob = 0; cob < 90; cob++) {
+      var cov = hist90[cob] + hist90[(cob + 89) % 90] + hist90[(cob + 1) % 90];
+      if (cov > best) best = cov;
+    }
+    return best / tot;
+  }
+
+  function buildSaliency(mag, gray, mean, w, h, n) {
+    var SG = 16;
+    var salGrid = new Float32Array(SG * SG), salTot = 0;
+    var salCellX = new Int32Array(w), salCellY = new Int32Array(h);
+    for (var sx = 0; sx < w; sx++) salCellX[sx] = Math.min(SG - 1, Math.floor(sx / w * SG));
+    for (var sy = 0; sy < h; sy++) salCellY[sy] = Math.min(SG - 1, Math.floor(sy / h * SG));
+    for (var sly = 0; sly < h; sly += 2) {
+      var sRowOff = salCellY[sly] * SG;
+      var sBase = sly * w;
+      for (var slx = 0; slx < w; slx += 2) {
+        var si2 = sBase + slx;
+        var sv = mag[si2] + 0.30 * Math.abs(gray[si2] - mean);
+        salGrid[sRowOff + salCellX[slx]] += sv; salTot += sv;
+      }
+    }
+    var salPeak = -1, salPeakI = 0, salVals = [];
+    for (var sci = 0; sci < SG * SG; sci++) {
+      salVals.push(salGrid[sci]);
+      if (salGrid[sci] > salPeak) { salPeak = salGrid[sci]; salPeakI = sci; }
+    }
+    salVals.sort(function (a, b) { return b - a; });
+    var salTop9 = 0;
+    for (var s9 = 0; s9 < 9 && s9 < salVals.length; s9++) salTop9 += salVals[s9];
+    var salMeanCell = salTot / (SG * SG) / n;
+    return {
+      x: ((salPeakI % SG) + 0.5) / SG,
+      y: (Math.floor(salPeakI / SG) + 0.5) / SG,
+      strength: salMeanCell > 1e-6 ? (salPeak / n) / salMeanCell : 1,
+      conc: salTot > 1e-6 ? salTop9 / salTot : 0.33
+    };
+  }
+
+  function computeFaceScore(gray, bbox, skinCnt, skinLum, w, h, n, skinRatio, skinAspect, skinClusterShare, skinHue, skinSat) {
+    var skinFit0 = 0.55 * bell(skinHue, 23, 18) + 0.45 * bell(skinSat, 0.34, 0.18);
+    var faceFeature = 0, faceScore = 0;
+    if (bbox && skinCnt > 30 && skinLum != null) {
+      var fbx0 = Math.max(0, Math.floor(bbox.x0 * w)), fbx1 = Math.min(w - 1, Math.ceil(bbox.x1 * w));
+      var fby0 = Math.max(0, Math.floor(bbox.y0 * h)), fby1 = Math.min(h - 1, Math.ceil(bbox.y1 * h));
+      if ((fbx1 - fbx0 + 1) * (fby1 - fby0 + 1) < n * 0.50) {
+        var upDark = 0, upN = 0, loDark = 0, loN = 0;
+        var ySplit = fby0 + Math.floor((fby1 - fby0 + 1) * 0.55);
+        for (var fby = fby0; fby <= fby1; fby += 2) {
+          var fRow = fby * w;
+          for (var fbx = fbx0; fbx <= fbx1; fbx += 2) {
+            var fgy = gray[fRow + fbx];
+            if (fby < ySplit) { upN++; if (fgy < skinLum * 0.62) upDark++; }
+            else { loN++; if (fgy < skinLum * 0.62) loDark++; }
+          }
+        }
+        var upDF = upN ? upDark / upN : 0, loDF = loN ? loDark / loN : 0;
+        faceFeature = clamp((upDF - loDF * 0.75) * 3.0 + 0.12, 0, 1);
+      }
+      var faceShape0 = ramp(skinAspect, 0.40, 0.56) * (1 - ramp(skinAspect, 1.02, 1.28));
+      // skin covering a large share of the frame is a wall/sand/wood surface, not a face
+      var areaGuard = 1 - 0.9 * ramp(skinRatio, 0.36, 0.58);
+      faceScore = clamp((
+        0.34 * ramp(skinRatio, 0.02, 0.09) +
+        0.18 * faceShape0 +
+        0.18 * ramp(skinClusterShare, 0.45, 0.9) +
+        0.18 * faceFeature +
+        0.12 * skinFit0) * areaGuard, 0, 1);
+    }
+    return { score: faceScore, feature: faceFeature, fit: skinFit0 };
+  }
+
+
   function analyzePixels(data, width, height) {
     var w = width | 0, h = height | 0;
     var n = w * h;
@@ -984,6 +1128,7 @@
     var rgSum = 0, rg2 = 0, ybSum = 0, yb2 = 0;
     var dRG = 0, dRG2 = 0, dN = 0;
     var skinCnt = 0, skinX = 0, skinY = 0, skinHueSum = 0, skinSatSum = 0, skinVSum = 0, skinLumSum = 0;
+    var skinClusterCnt = 0;
     var outerBright = 0;
     var G = 14;
     var skinGrid = new Float32Array(G * G);
@@ -1096,6 +1241,10 @@
     for (var lb = 0; lb <= 4; lb++) clipLo += hist[lb];
     clipHi /= n; clipLo /= n;
 
+    // v6: Otsu bimodality (between-class variance / total variance, 0..1)
+    var otsuRes = computeOtsu(hist, n, sumY2, mean);
+    var otsuT = otsuRes.t, otsuEta = otsuRes.eta, darkClusterFrac = otsuRes.darkClusterFrac;
+
     // zone system (11 zones of ~25.5 levels)
     var zoneFrac = new Float32Array(11);
     for (var zb = 0; zb < 256; zb++) {
@@ -1207,6 +1356,7 @@
     var gxArr = new Float32Array(n), gyArr = new Float32Array(n);
     var RAD2DEG = 180 / Math.PI;
     var cRad = 0.15 * minDim0, oRad = 0.34 * minDim0;
+    var centerGxE = 0, centerGyE = 0, centerOrient = new Float64Array(90), centerOrientTot = 0;
     var centerLapS = 0, centerLapS2 = 0, centerLapN = 0, centerAbsLap = 0;
     var outerLapS = 0, outerLapS2 = 0, outerLapN = 0, outerAbsLap = 0;
     var innerMagS = 0, innerMagN = 0, outerMagS = 0, outerMagN = 0;
@@ -1232,10 +1382,10 @@
         sumG2 += e2;
         gxE += gx * gx; gyE += gy * gy; jxy += gx * gy;
         gxArr[ii] = gx; gyArr[ii] = gy;
-        if (e2 > 16) {
+        if (e2 > 16 && ((xx & 1) === 0) && ((yy & 1) === 0)) {
           var ang = Math.atan2(gy, gx) * RAD2DEG + 90;
           ang = ((ang % 90) + 90) % 90;
-          orientHist[ang | 0] += e2;
+          orientHist[ang | 0] += e2 * 4; // quarter-sample, rescaled to full-frame energy
         }
 
         var dx = xx - cxW, dy = yy - cyH;
@@ -1244,6 +1394,12 @@
           centerLapS += lp; centerLapS2 += lp * lp; centerLapN++;
           centerAbsLap += Math.abs(lp);
           innerMagS += m; innerMagN++;
+          centerGxE += gx * gx; centerGyE += gy * gy;
+          if (e2 > 16 && ((xx & 1) === 0) && ((yy & 1) === 0)) {
+            var angC = Math.atan2(gy, gx) * RAD2DEG + 90;
+            angC = ((angC % 90) + 90) % 90;
+            centerOrient[angC | 0] += e2 * 4; centerOrientTot += e2 * 4;
+          }
         } else if (dr2 >= oRad * oRad) {
           outerLapS += lp; outerLapS2 += lp * lp; outerLapN++;
           outerAbsLap += Math.abs(lp);
@@ -1290,9 +1446,9 @@
 
     // noise estimate from flat regions (so grain doesn't inflate sharpness)
     var flatDiffSq = 0, flatDiffN = 0, flatChromaSq = 0;
-    for (var ny = 1; ny < h - 1; ny++) {
+    for (var ny = 1; ny < h - 1; ny += 2) {
       var nrow = ny * w;
-      for (var nx = 1; nx < w - 1; nx++) {
+      for (var nx = 1; nx < w - 1; nx += 2) {
         var ni = nrow + nx;
         if (mag[ni] < 18) {
           var dd = gray[ni] - gray[ni + 1];
@@ -1304,7 +1460,9 @@
         }
       }
     }
-    var noiseSigma = flatDiffN > 20 ? Math.sqrt(flatDiffSq / (2 * flatDiffN)) : 1.5;
+    // v6: robust noise estimate (median-Laplacian p10 + flat-region cross-check)
+    var nzRes = finalizeNoise(lap, w, h, n, flatDiffSq, flatDiffN);
+    var noiseSigma = nzRes.sigma, noiseSigmaLap = nzRes.lapSigma, noiseSigmaDiff = nzRes.diffSigma;
     var noiseVarLap = 20 * noiseSigma * noiseSigma;
     var chromaNoiseFlat = flatDiffN > 20 ? Math.sqrt(flatChromaSq / (2 * flatDiffN)) : 0;
     var chromaNoise = Math.min(chromaNoiseFlat, Math.sqrt(Math.max(0, dRG2 / (dN || 1) - (dRG / (dN || 1)) * (dRG / (dN || 1)))));
@@ -1317,6 +1475,8 @@
     var thirdVar = Math.max(0, thirdVarRaw - noiseVarLap);
     var lapGlobalAdj = Math.max(0, lapGlobal - noiseVarLap);
     var lapFocus = Math.max(centerVar, thirdVar);
+    var centerAniso = Math.abs(Math.log2((centerGyE + 1) / (centerGxE + 1)));
+    var centerOrientShare = orientPeakShare(centerOrient, centerOrientTot);
     var lapBlend = 0.35 * lapGlobalAdj + 0.65 * lapFocus;
     var bokeh = Math.min(8, (centerVar + 2) / (outerVar + 2));
     var axisBalance = Math.min(gxE, gyE) / (Math.max(gxE, gyE) + 1e-6);
@@ -1347,14 +1507,14 @@
       if (pts.length < 90 || base <= 0) return { deg: 0, strength: 0, span: 0, contig: 0, idx: 0 };
       function evalDeg(deg) {
         var slope = Math.tan(deg * Math.PI / 180);
-        var sum = new Float64Array(N);
+        var sumBuf = new Float64Array(N);
         for (var i = 0; i < pts.length; i += 3) {
           var px = pts[i], py = pts[i + 1], wt = pts[i + 2];
           var idx = vertical ? Math.round(px - slope * (py - cy)) : Math.round(py + slope * (cx - px));
-          if (idx >= 0 && idx < N) sum[idx] += wt;
+          if (idx >= 0 && idx < N) sumBuf[idx] += wt;
         }
         var bestI = 0, bestV = -1;
-        for (var i2 = 0; i2 < N; i2++) if (sum[i2] > bestV) { bestV = sum[i2]; bestI = i2; }
+        for (var i2 = 0; i2 < N; i2++) if (sumBuf[i2] > bestV) { bestV = sumBuf[i2]; bestI = i2; }
         return { strength: bestV / base, idx: bestI, deg: deg };
       }
       function measure(deg, idx) {
@@ -1389,13 +1549,13 @@
       // score by strength × straight-line contiguity (so a long straight line
       // beats a stronger but wiggly boundary)
       var cands = [];
-      for (var d = -8; d <= 8.001; d += 0.5) {
+      for (var d = -8; d <= 8.001; d += 1.0) {
         var r0 = evalDeg(d);
         cands.push(r0);
       }
       cands.sort(function (a, b) { return b.strength - a.strength; });
       var picked = [];
-      for (var ci = 0; ci < cands.length && picked.length < 4; ci++) {
+      for (var ci = 0; ci < cands.length && picked.length < 2; ci++) {
         var cdeg = cands[ci].deg, far = true;
         for (var pj = 0; pj < picked.length; pj++) if (Math.abs(picked[pj].deg - cdeg) < 0.9) { far = false; break; }
         if (far) picked.push(cands[ci]);
@@ -1403,7 +1563,7 @@
       var best = { deg: 0, strength: 0, span: 0, contig: 0, idx: 0, score: -1 };
       for (var pk = 0; pk < picked.length; pk++) {
         var base0 = picked[pk], rb = base0;
-        for (var dd = -0.4; dd <= 0.401; dd += 0.1) {
+        for (var dd = -0.4; dd <= 0.401; dd += 0.2) {
           var r1 = evalDeg(base0.deg + dd);
           if (r1.strength > rb.strength) rb = r1;
         }
@@ -1481,7 +1641,7 @@
     var cellSize = Math.max(4, Math.round(minDim0 / 56));
     var gw = Math.ceil(w / cellSize), gh = Math.ceil(h / cellSize);
     var seenCell = new Uint8Array(gw * gh);
-    var pointCount = 0, pointPeaks = 0;
+    var pointCount = 0, pointPeaks = 0, pointTop = 0, pointBot = 0;
     for (var py = rad + 1; py < h - rad - 1; py++) {
       for (var px = rad + 1; px < w - rad - 1; px++) {
         var pi2 = py * w + px;
@@ -1495,10 +1655,17 @@
           pointPeaks++;
           var cxi = Math.floor(px / cellSize), cyi = Math.floor(py / cellSize);
           var ci = cyi * gw + cxi;
-          if (!seenCell[ci]) { seenCell[ci] = 1; pointCount++; }
+          if (!seenCell[ci]) {
+            seenCell[ci] = 1; pointCount++;
+            if (py < h * 0.65) pointTop++; else pointBot++;
+          }
         }
       }
     }
+
+    // v6: saliency map (16×16) — edge energy + luminance deviation from frame mean
+    var salRes = buildSaliency(mag, gray, mean, w, h, n);
+    var saliencyX = salRes.x, saliencyY = salRes.y, saliencyStrength = salRes.strength, saliencyConc = salRes.conc;
 
     var centerMean = centerCnt ? centerY / centerCnt : mean;
     var outerMean = outerCnt ? outerY / outerCnt : mean;
@@ -1519,6 +1686,9 @@
     var palette = computePalette(data, n, 5);
     var symmetry = computeSymmetry(gray, w, h);
     var skinLum = skinCnt ? skinLumSum / skinCnt : null;
+    // v6: face confidence — eye/hair band dark-feature contrast inside the largest skin cluster
+    var faceRes = computeFaceScore(gray, bbox, skinCnt, skinLum, w, h, n, skinRatio, skinAspect, skinClusterShare, skinHue, skinSat);
+    var faceFeature = faceRes.feature, faceScore = faceRes.score, skinFit0 = faceRes.fit;
     var backlight = outerMean - centerMean; // >0: background brighter than centre subject
     var outerBrightFrac = outerCnt ? outerBright / outerCnt : 0;
 
@@ -1530,7 +1700,8 @@
         centerVar: centerVar, thirdVar: thirdVar, outerVar: outerVar,
         edgeMean: edgeMean, tenengrad: tenengrad, edgeStrength: edgeStrength, microContrast: Math.max(0, microContrast - 0.65 * noiseSigma),
         bokeh: bokeh, shake: shake, gxE: gxE, gyE: gyE,
-        noiseSigma: noiseSigma, noiseVarLap: noiseVarLap
+        centerGxE: centerGxE, centerGyE: centerGyE, centerAniso: centerAniso, centerOrientShare: centerOrientShare,
+        noiseSigma: noiseSigma, noiseVarLap: noiseVarLap, noiseSigmaLap: noiseSigmaLap, noiseSigmaDiff: noiseSigmaDiff
       },
       exposure: {
         mean: mean, std: std, clipHi: clipHi, clipLo: clipLo,
@@ -1538,6 +1709,7 @@
         spread: (p98 - p02) / 255,
         darkFrac: darkCnt / n, brightFrac: brightCnt / n,
         zoneEntropy: zoneEntropy, zoneFrac: Array.prototype.slice.call(zoneFrac),
+        otsuT: otsuT, otsuEta: otsuEta, darkClusterFrac: darkClusterFrac,
         noiseSigma: noiseSigma, darkNoise: darkNoiseEst, chromaNoise: chromaNoise
       },
       composition: {
@@ -1560,7 +1732,11 @@
       scene: {
         meanY: mean, stdY: std, darkFrac: darkCnt / n, brightFrac: brightCnt / n, clipHi: clipHi,
         satMean: satMean, neonFrac: neonCnt / n, colorfulness: colorfulness,
-        pointCount: pointCount, pointPeaks: pointPeaks,
+        pointCount: pointCount, pointPeaks: pointPeaks, pointTop: pointTop, pointBot: pointBot,
+        saliencyX: saliencyX, saliencyY: saliencyY, saliencyStrength: saliencyStrength, saliencyConc: saliencyConc,
+        faceScore: faceScore, faceFeature: faceFeature,
+        otsuEta: otsuEta, otsuT: otsuT, darkClusterFrac: darkClusterFrac,
+        centerAniso: centerAniso, centerEdgeRatio: innerEdgeMean / (edgeMean + 1e-6),
         skyRatio: topCnt ? skyCnt / topCnt : 0,
         horizonStrength: horizonStrength, horizonSpan: horizonSpan, hasHorizon: hasHorizon,
         greenRatio: greenCnt / n, blueRatio: blueCnt / n, warmRatio: warmCnt / n, warmMidRatio: warmMidCnt / n,
@@ -1603,17 +1779,25 @@
     var aspect = sc.skinAspect || 0;
     var skinFit = 0.55 * bell(sc.skinHue, 23, 18) + 0.45 * bell(sc.skinSat, 0.34, 0.18);
     var faceShape = ramp(aspect, 0.40, 0.56) * (1 - ramp(aspect, 1.02, 1.28)); // W/H ~0.56..1.0
-    var skinPlaus = ramp(skin, 0.015, 0.06) * (1 - 0.75 * ramp(skin, 0.45, 0.72));
+    var skinPlaus = ramp(skin, 0.015, 0.06) * (1 - 0.9 * ramp(skin, 0.38, 0.62));
+    var faceScore = (typeof sc.faceScore === 'number') ? sc.faceScore : 0;
+    var ptTop = (typeof sc.pointTop === 'number') ? sc.pointTop : pointCount;
+    var ptBot = (typeof sc.pointBot === 'number') ? sc.pointBot : 0;
+    var salConc = (typeof sc.saliencyConc === 'number') ? sc.saliencyConc : 0.33;
+    var salStr = (typeof sc.saliencyStrength === 'number') ? sc.saliencyStrength : 1;
 
     var sc_astro = 0;
     sc_astro += 54 * ramp(62 - meanY, 0, 46);
     sc_astro += 14 * ramp(darkFrac, 0.30, 0.72);
-    sc_astro += 36 * ramp(pointCount, 10, 130);
+    // v6: stars live in the frame's sky (top 65%) — bottom point lights mean city night, not astro
+    sc_astro += 34 * ramp(ptTop, 7, 90);
+    sc_astro += 10 * ramp(pointCount, 10, 130) * ramp(ptTop / (pointCount + 1), 0.45, 0.85);
     sc_astro += 16 * ramp(1 - satMean * 4.2, 0, 1);
     sc_astro += 10 * (sc.hasHorizon ? 0 : 1);
     sc_astro += 12 * (1 - ramp(clipHi, 0.004, 0.05));
     sc_astro += 8 * (1 - ramp(neon, 0.0002, 0.004));
-    sc_astro -= 46 * ramp(pointCount < 2 ? 1 : 0, 0, 1) * 0 + 42 * (1 - ramp(pointCount, 1, 9)); // stars required
+    sc_astro -= 42 * (1 - ramp(ptTop, 1, 9)); // stars required
+    sc_astro -= 18 * ramp(ptBot / (pointCount + 1), 0.40, 0.78);
     sc_astro -= 46 * ramp(skin, 0.02, 0.09);
     sc_astro -= 34 * ramp(satMean, 0.16, 0.42);
     sc_astro -= 30 * ramp(centerWarm, 0.04, 0.2);
@@ -1627,6 +1811,8 @@
     sc_night += 14 * ramp(sc.stdY, 42, 82);
     sc_night += 12 * ramp(sc.brightFrac, 0.004, 0.045);
     sc_night += 14 * ramp(sc.hueEntropy, 0.5, 0.82) * ramp(neon, 0.02, 0.1);
+    // v6: city lights gather near the bottom / horizon
+    sc_night += 12 * ramp(ptBot, 4, 40) * ramp(neon, 0.008, 0.06) + 8 * ramp(ptBot, 6, 50) * ramp(sc.brightFrac, 0.01, 0.05);
     sc_night -= 30 * ramp(skin, 0.05, 0.16);
     sc_night -= 22 * ramp(centerWarm, 0.35, 0.6) * (1 - ramp(neon, 0.03, 0.1));
     sc_night -= 18 * ramp(ortho * (1 - ramp(neon, 0.02, 0.08)), 0.6, 0.85);
@@ -1634,6 +1820,7 @@
 
     var sc_portrait = 0;
     sc_portrait += 58 * skinPlaus * (0.55 + 0.45 * skinFit) * (0.35 + 0.65 * faceShape);
+    sc_portrait += 16 * faceScore; // v6: eye-band / hair contrast face confidence
     sc_portrait += 14 * bell(sc.skinCx, 0.5, 0.26) * bell(sc.skinCy, 0.40, 0.22);
     sc_portrait += 14 * ramp(sc.skinClusterShare, 0.50, 0.92) * faceShape;
     sc_portrait += 8 * ramp(bokeh, 1.4, 3.6);
@@ -1645,6 +1832,7 @@
     sc_portrait -= 26 * ramp(sc.brightFrac, 0.025, 0.075) * (1 - ramp(skin, 0.075, 0.12));
     sc_portrait -= 18 * ramp(meanY, 165, 215);
     sc_portrait -= 16 * ramp(neon, 0.03, 0.12);
+    sc_portrait -= 14 * ramp(0.28 - faceScore, 0, 0.28) * (1 - ramp(skin, 0.3, 0.5));
 
     var sc_landscape = 0;
     sc_landscape += 44 * ramp(sky, 0.08, 0.34);
@@ -1680,6 +1868,7 @@
     sc_food += 14 * ramp(sc.centerContrast, 14, 58);
     sc_food += 8 * ramp(meanY, 70, 140);
     sc_food += 14 * ramp(sc.brightFrac, 0.02, 0.09);
+    sc_food += 8 * ramp(salConc, 0.34, 0.66) * ramp(salStr, 1.5, 3.2);
     sc_food -= 36 * ramp(skin, 0.07, 0.14);
     sc_food -= 18 * ramp(skin, 0.04, 0.10) * skinFit;
     sc_food -= 26 * ramp(sky, 0.14, 0.4);
@@ -1695,6 +1884,7 @@
     sc_macro += 8 * ramp(meanY, 80, 160);
     sc_macro += 14 * ramp(sc.greenRatio, 0.25, 0.6) * ramp(bokeh, 2, 5);
     sc_macro += 6 * ramp(sc.straightShare, 0.08, 0.22);
+    sc_macro += 9 * ramp(salConc, 0.36, 0.70) * ramp(salStr, 1.6, 3.4);
     sc_macro -= 40 * ramp(centerWarm, 0.12, 0.36);
     sc_macro -= 34 * ramp(skin, 0.085, 0.16);
     sc_macro -= 26 * ramp(sky, 0.14, 0.4);
@@ -1806,13 +1996,15 @@
 
     // 13. 피부톤 검출 (얼굴 크기의 피부 클러스터)
     var skinOK = (sc.skinRatio || 0) <= 0.32 && (sc.skinAspect || 0) >= 0.35 && (sc.skinAspect || 0) <= 1.35 &&
-      (sc.skinClusterShare || 0) >= 0.45 && sc.skinLum != null && sc.skinLum >= 55 && sc.skinLum <= 215;
-    if (skinOK) add('피부톤 검출', ramp(sc.skinRatio || 0, 0.03, 0.10));
+      (sc.skinClusterShare || 0) >= 0.45 && sc.skinLum != null && sc.skinLum >= 55 && sc.skinLum <= 215 &&
+      (sc.faceScore == null || sc.faceScore >= 0.30);
+    if (skinOK) add('피부톤 검출', ramp(sc.skinRatio || 0, 0.03, 0.10) * (0.78 + 0.32 * (sc.faceScore != null ? sc.faceScore : 0.6)));
 
-    // 14. 흔들림 주의 — 초점이 낮고 방향성 흔들림 정황
+    // 14. 흔들림 주의 — 초점이 낮고 방향성 흔들림 정황 (v6: 중앙 모션블러 이방성 함께 판정)
     var fScore = logMap(sh.lapBlend || 0, 0.95, 3.15);
     var aniso = Math.abs(Math.log2(((sh.gyE || 0) + 1) / ((sh.gxE || 0) + 1)));
-    add('흔들림 주의', Math.max(ramp(55 - fScore, 0, 35), ramp(aniso, 1.25, 2.5) * ramp(72 - fScore, 0, 42)));
+    var anisoC = (typeof sh.centerAniso === 'number') ? sh.centerAniso : 0;
+    add('흔들림 주의', Math.max(ramp(55 - fScore, 0, 35), ramp(Math.max(aniso, anisoC * 0.9), 1.25, 2.5) * ramp(72 - fScore, 0, 42)));
 
     cands.sort(function (a, b) { return b.s - a.s; });
     var out = [], seen = {};
@@ -1859,18 +2051,38 @@
     var dist = hammingHex(da, db);
     var cos = histCosine(a.hist64, b.hist64);
     var similar = (dist <= 10 && cos >= 0.86) || (dist <= 6 && cos >= 0.72) || (dist <= 3 && cos >= 0.55);
+    // v6: same-scene guard — a burst shares exposure & framing, so a large exposure
+    // jump or a different aspect ratio means another shot, not another frame.
+    if (similar) {
+      var ma = a.exposure && a.exposure.mean, mb = b.exposure && b.exposure.mean;
+      if (typeof ma === 'number' && typeof mb === 'number' && Math.abs(ma - mb) > 36) similar = false;
+      if (a.w && a.h && b.w && b.h) {
+        var ra = a.w / a.h, rb = b.w / b.h;
+        if (Math.abs(ra - rb) > 0.16 * Math.max(ra, rb)) similar = false;
+      }
+    }
     return { dist: dist, cos: Math.round(cos * 1000) / 1000, similar: similar };
   }
 
-  /* Weighted burst ranking: overall score + focus/shake + exposure. */
+  /* Weighted burst ranking (v6): inside one burst the differences are focus precision,
+   * motion blur, highlight/shadow clipping and noise — weight those sub-items directly. */
+  function burstSubScore(scores, group, key, fallback) {
+    if (!scores) return fallback;
+    var g = scores.subs && scores.subs[group];
+    if (!g || !g.items) return fallback;
+    for (var i = 0; i < g.items.length; i++) if (g.items[i].key === key) return g.items[i].score;
+    return fallback;
+  }
   function burstScore(scores) {
     if (!scores) return 0;
-    var shake = 80;
-    if (scores.subs && scores.subs.sharp && scores.subs.sharp.items) {
-      var items = scores.subs.sharp.items;
-      for (var i = 0; i < items.length; i++) if (items[i].key === 'shake') { shake = items[i].score; break; }
-    }
-    return 0.68 * (scores.total || 0) + 0.17 * (scores.sharp || 0) + 0.10 * (scores.exposure || 0) + 0.05 * shake;
+    var total = scores.total || 0, sharp = scores.sharp || 0, exp = scores.exposure || 0;
+    var focus = burstSubScore(scores, 'sharp', 'focus', sharp);
+    var micro = burstSubScore(scores, 'sharp', 'micro', sharp);
+    var shake = burstSubScore(scores, 'sharp', 'shake', 80);
+    var hi = burstSubScore(scores, 'exposure', 'hi', exp);
+    var lo = burstSubScore(scores, 'exposure', 'lo', exp);
+    var meanI = burstSubScore(scores, 'exposure', 'mean', exp);
+    return 0.52 * total + 0.12 * sharp + 0.06 * exp + 0.12 * focus + 0.06 * micro + 0.05 * shake + 0.03 * hi + 0.02 * lo + 0.02 * meanI;
   }
 
   /* Group similar/burst photos. items: [{id, raw, scores}].
@@ -1968,21 +2180,30 @@
     }
     items.push(subItem('sep', '피사체 분리(보케·심도)', sepScore, sepRaw, sepNote));
 
-    // 5) directional shake estimate: only meaningful when the frame is soft
-    // (sharp frames naturally have directional edges: horizon, buildings)
-    var aniso = Math.abs(Math.log2((sh.gyE + 1) / (sh.gxE + 1)));
-    var ratioXY = (sh.gyE + 1) / (sh.gxE + 1);
-    var blurFactor = clamp(1 - focusScore / 62, 0, 1);
-    var shakePen = clamp((aniso - 0.8) / 1.4, 0, 1) * blurFactor * 100;
+    // 5) directional shake / motion-blur estimate: only meaningful when the frame is soft
+    // (sharp frames naturally have directional edges: horizon, buildings).
+    // v6: compare the centre-region anisotropy with the global one — a smeared subject
+    // in the middle shows up even when the rest of the frame has crisp lines.
+    var anisoG = Math.abs(Math.log2((sh.gyE + 1) / (sh.gxE + 1)));
+    var cGx = (typeof sh.centerGxE === 'number') ? sh.centerGxE : sh.gxE;
+    var cGy = (typeof sh.centerGyE === 'number') ? sh.centerGyE : sh.gyE;
+    var anisoC = (typeof sh.centerAniso === 'number') ? sh.centerAniso : Math.abs(Math.log2((cGy + 1) / (cGx + 1)));
+    var aniso = Math.max(anisoG * 0.85, anisoC);
+    var ratioXY = (cGy + 1) / (cGx + 1);
+    var blurFactor = clamp(1 - focusScore / 74, 0, 1);
+    var softC = clamp(1 - focusScore / 92, 0, 1);
+    var motionConf = clamp((anisoC - 1.15) / 0.75, 0, 1) * softC;
+    var shakePen = clamp((aniso - 0.8) / 1.4, 0, 1) * blurFactor * 70 + motionConf * 70;
     var shakeScore = clamp(100 - shakePen, 30, 100);
     var shakeNote;
-    if (blurFactor <= 0.05) shakeNote = '선명한 프레임 — 방향성 에너지 차이는 장면 특성(수평선·건물 등)';
+    if (softC <= 0.08) shakeNote = '선명한 프레임 — 방향성 에너지 차이는 장면 특성(수평선·건물 등)';
+    else if (anisoC >= 1.35 && softC >= 0.20 && anisoC >= anisoG * 0.55) shakeNote = '중앙 방향성 모션블러 의심(에너지 편향 ' + Math.round(sh.shake * 100) + '%) → 셔터속도 1/250 이상·손떨림 보정·연사 재촬영';
     else shakeNote = bandNote(shakeScore,
       '방향성 흔들림 거의 없음',
       shakeScore >= 60 ? '방향 선호가 다소 강해요 — 흔들림인지 장면 특성인지 확인' : '한 방향으로 퍼진 듯해요 → 손떨림 보정·셔터속도 확인',
       '강한 방향성 흔들림 의심 → 삼각대/더 빠른 셔터로 재촬영');
     items.push(subItem('shake', '방향성 흔들림 추정', shakeScore,
-      'X/Y 에너지비 ' + f1(Math.max(ratioXY, 1 / ratioXY)) + ' · 편향 ' + Math.round(sh.shake * 100) + '%',
+      '중앙 Y/X 에너지비 ' + f1(Math.max(ratioXY, 1 / ratioXY)) + ' · 전체 편향 ' + Math.round(sh.shake * 100) + '%' + (typeof sh.centerOrientShare === 'number' ? ' · 방향 집중 ' + pct(sh.centerOrientShare, 0) : ''),
       shakeNote));
 
     var silS = (raw.style && raw.style.silhouette) || 0;
@@ -2002,6 +2223,9 @@
     var glareGrace = Math.max(silS, (raw.style && raw.style.highContrast) || 0);
     if (ex.clipHi > 0.06 && glareGrace < 0.45) score -= Math.min(26, (ex.clipHi - 0.06) * 180);
     if (sh.noiseSigma > 4) score -= Math.min(14, (sh.noiseSigma - 4) * 2.6);
+    // v6: a soft frame whose centre is strongly directional is motion blur — a real defect
+    // on top of plain softness (isotropic defocus keeps anisoC low).
+    if (softC > 0.20 && anisoC > 1.35 && glareGrace < 0.45) score -= Math.min(10, (anisoC - 1.35) * 6 * softC);
     score = clamp(score, 0, 100);
     return { score: score, items: items };
   }
@@ -2429,7 +2653,11 @@
       microContrast: num(sh0.microContrast, Math.sqrt(Math.max(0, lapB)) / 4),
       bokeh: num(sh0.bokeh, (centerVar + 2) / (outerVar + 2)),
       shake: num(sh0.shake, 0.1), gxE: num(sh0.gxE, 1), gyE: num(sh0.gyE, 1),
-      noiseSigma: num(sh0.noiseSigma, 1.6), noiseVarLap: num(sh0.noiseVarLap, 0)
+      centerGxE: num(sh0.centerGxE, num(sh0.gxE, 1)), centerGyE: num(sh0.centerGyE, num(sh0.gyE, 1)),
+      centerAniso: num(sh0.centerAniso, Math.abs(Math.log2((num(sh0.centerGyE, num(sh0.gyE, 1)) + 1) / (num(sh0.centerGxE, num(sh0.gxE, 1)) + 1)))),
+      centerOrientShare: num(sh0.centerOrientShare, 0),
+      noiseSigma: num(sh0.noiseSigma, 1.6), noiseVarLap: num(sh0.noiseVarLap, 0),
+      noiseSigmaLap: num(sh0.noiseSigmaLap, num(sh0.noiseSigma, 1.6)), noiseSigmaDiff: num(sh0.noiseSigmaDiff, num(sh0.noiseSigma, 1.6))
     };
 
     var meanY = num(ex0.mean, 0);
@@ -2445,6 +2673,7 @@
       darkFrac: num(ex0.darkFrac, meanY < 60 ? 0.4 : 0.05),
       brightFrac: num(ex0.brightFrac, meanY > 170 ? 0.25 : 0.03),
       zoneEntropy: num(ex0.zoneEntropy, 0.7), zoneFrac: zoneFrac,
+      otsuT: num(ex0.otsuT, 128), otsuEta: num(ex0.otsuEta, 0), darkClusterFrac: num(ex0.darkClusterFrac, num(ex0.darkFrac, meanY < 60 ? 0.4 : 0.05)),
       noiseSigma: num(ex0.noiseSigma, 1.6), darkNoise: num(ex0.darkNoise, 1.6), chromaNoise: num(ex0.chromaNoise, 1.2)
     };
 
@@ -2503,6 +2732,26 @@
       if (!r.sceneAuto || !r.sceneAuto.genre || !GENRES[r.sceneAuto.genre]) {
         r.sceneAuto = { genre: 'street', conf: 0, probs: {}, scores: {} };
       }
+    }
+    // v6 additive scene defaults (v5 records upgrade transparently)
+    var s6 = r.scene;
+    function num6(v, d) { return typeof v === 'number' && isFinite(v) ? v : d; }
+    if (s6) {
+      s6.pointTop = num6(s6.pointTop, num6(s6.pointCount, 0));
+      s6.pointBot = num6(s6.pointBot, 0);
+      s6.saliencyX = num6(s6.saliencyX, 0.5); s6.saliencyY = num6(s6.saliencyY, 0.5);
+      s6.saliencyStrength = num6(s6.saliencyStrength, 1); s6.saliencyConc = num6(s6.saliencyConc, 0.33);
+      s6.otsuEta = num6(s6.otsuEta, num6(r.exposure.otsuEta, 0)); s6.otsuT = num6(s6.otsuT, num6(r.exposure.otsuT, 128));
+      s6.darkClusterFrac = num6(s6.darkClusterFrac, num6(r.exposure.darkClusterFrac, num6(s6.darkFrac, 0)));
+      s6.centerAniso = num6(s6.centerAniso, num6(r.sharp.centerAniso, 0));
+      s6.centerEdgeRatio = num6(s6.centerEdgeRatio, 1);
+      if (typeof s6.faceScore !== 'number') {
+        // derive a conservative face confidence from the v5 skin features
+        var fSh = ramp(s6.skinAspect || 0, 0.40, 0.56) * (1 - ramp(s6.skinAspect || 0, 1.02, 1.28));
+        s6.faceScore = clamp(0.34 * ramp(s6.skinRatio || 0, 0.02, 0.09) + 0.18 * fSh + 0.18 * ramp(s6.skinClusterShare || 0, 0.45, 0.9) + 0.12 * (0.55 * bell(s6.skinHue || 23, 23, 18) + 0.45 * bell(s6.skinSat || 0.34, 0.34, 0.18)), 0, 1);
+        if (!s6.skinRatio) s6.faceScore = 0;
+      }
+      s6.faceFeature = num6(s6.faceFeature, 0);
     }
 
     r.v = VERSION;

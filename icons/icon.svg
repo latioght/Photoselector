@@ -1,14 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="포토 셀렉터">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1A1C20"/><stop offset="1" stop-color="#0F1012"/></linearGradient></defs>
-  <rect width="512" height="512" rx="115" fill="url(#bg)"/>
-  <rect x="37" y="37" width="438" height="438" rx="84" fill="none" stroke="#2A2D34" stroke-width="6"/>
-  <circle cx="256" cy="256" r="110" fill="none" stroke="#4EA1FF" stroke-width="15"/>
-  <circle cx="256" cy="256" r="40" fill="none" stroke="#F2F4F7" stroke-width="8"/>
-  <path d="M256.0 216.0 Q262.0 184.5 256.0 153.0" fill="none" stroke="#F2F4F7" stroke-width="10" stroke-linecap="round"/>
-  <path d="M290.6 236.0 Q320.9 225.4 345.2 204.5" fill="none" stroke="#F2F4F7" stroke-width="10" stroke-linecap="round"/>
-  <path d="M290.6 276.0 Q314.9 296.9 345.2 307.5" fill="none" stroke="#F2F4F7" stroke-width="10" stroke-linecap="round"/>
-  <path d="M256.0 296.0 Q250.0 327.5 256.0 359.0" fill="none" stroke="#F2F4F7" stroke-width="10" stroke-linecap="round"/>
-  <path d="M221.4 276.0 Q191.1 286.6 166.8 307.5" fill="none" stroke="#F2F4F7" stroke-width="10" stroke-linecap="round"/>
-  <path d="M221.4 236.0 Q197.1 215.1 166.8 204.5" fill="none" stroke="#F2F4F7" stroke-width="10" stroke-linecap="round"/>
-  <circle cx="256" cy="256" r="10" fill="#4EA1FF"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#121B2D"/>
+      <stop offset="1" stop-color="#070B13"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="115" fill="url(#g)"/>
+  <rect x="38.4" y="38.4" width="435.2" height="435.2" rx="79.4" fill="none" stroke="#4EA1FF" stroke-width="11" stroke-opacity="0.94"/>
+  <rect x="57.3" y="57.3" width="397.4" height="397.4" rx="62.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2.8"/>
+  <text x="256" y="302" text-anchor="middle" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Liberation Sans', Arial, sans-serif" font-weight="800" font-size="240" letter-spacing="-10" fill="#F5F8FC">Ps</text>
+  <rect x="176.6" y="353.3" width="158.8" height="13.3" rx="6.65" fill="#4EA1FF"/>
+  <circle cx="158" cy="360" r="5.4" fill="#4EA1FF" fill-opacity="0.55"/>
+  <circle cx="354" cy="360" r="5.4" fill="#4EA1FF" fill-opacity="0.55"/>
 </svg>

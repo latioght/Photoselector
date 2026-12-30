@@ -1,13 +1,23 @@
-# 📸 포토 셀렉터 v7
+# 📸 포토 셀렉터 v8
 
-갤럭시 앨범 사진을 한 번에 **셀렉 · 채점 · EXIF · 구도 30 · 캐논 피킹 · 스튜디오**까지 다루고,
+갤럭시 앨범 사진을 한 번에 **실시간 스트리밍 분석 · 셀렉 · 채점 · EXIF · 구도 30 · 캐논 피킹 · 스튜디오**까지 다루고,
 **@latioght 인스타 723장 실력 분석 그래프**와 **서버 DB 동기화**를 내장한 사진 셀렉 도구입니다.
 
-## v7 새 기능
+## v8 새 기능
+
+- **속도 · 논블로킹 분석 파이프라인** — `createImageBitmap` 다운스케일 디코드 + 3개 Worker 풀(분석은 Worker, 디코드·인코드는 5개 비동기 레인)로 메인 UI 스레드 블로킹 없이 처리. v7 대비 메인 스레드 최대 스톨 302ms → 105ms. 내장 엔진도 v6으로 정밀 튜닝(Otsu 이중모드 · 얼굴 신뢰도 · 중앙 방향성 모션블러 · 천체/야경 점광원 상하 분리 · 연사 초점 가중치).
+- **분석 도중 실시간 사진 보기** — 완료된 사진 카드가 그리드에 **바로바로 실시간 추가**되고, 분석이 끝나기 전에도 아무 카드나 탭해 상세 인스펙터·보완점·픽/제외를 즉시 볼 수 있어요. 진행률은 화면 하단의 **슬림 플로팅 진행 바**(`분석 중 42 / 200 · 완료된 사진부터 바로 볼 수 있어요 · [일시정지] [취소]`)로만 표시.
+- **2단 캐시(low-storage)** — IndexedDB에는 카드용 썸네일(긴 변 360px WebP q0.74, 장당 ~10KB)과 화면용 미리보기(세로 1080×2340 / 가로 2340×1080 박스에 맞춘 WebP q0.84)만 저장. 원본 파일 바이너리는 분석 즉시 메모리에서 해제.
+- **백그라운드 분석 지속 + 진행 알림** — Android APK는 `AnalysisForegroundService`(`foregroundServiceType="dataSync"` + WakeLock)로 상단 알림바에 `포토 셀렉터 분석 중 · 142 / 2,000장` 진행률을 표시하고, 웹/미니앱은 rAF 없이 Worker/MessageChannel로 계속 돌며 탭 제목도 `(42/200) 포토 셀렉터`로 갱신.
+- **글씨체 통일** — JetBrains Mono 등 모노 폰트를 전부 제거하고 UI·숫자·캔버스를 **Pretendard 스택 + `tabular-nums`** 하나로 통일.
+- **새 Ps 모노그램 아이콘** — Lightroom·Evoto·Canon 스타일 다크 네이비 라운드 스퀘어 + 절제된 라이트룸 블루 프레임 + 볼드 `Ps` + 서브라인. PWA 6종 + Android 런처 5밀도 + adaptive foreground/background 모두 교체.
+- **프로 UI 다듬기** — 카드 호버/프레스, 정렬·필터 바, 진행률 바, 앨범·인스펙터 여백과 보더를 정갈하게 정리.
+
+## v7 기능 (그대로 유지)
 
 - **일괄 가져오기 2,000장 확장** — 1회 최대 `2,000장`까지(기존 1,000장), 배치·메모리 해제·진행률·일시정지·취소 그대로.
 - **앨범 자동 분류 · 앨범별 보기** — 폴더(ZIP·드래그 포함) 경로(`webkitRelativePath`)로 앨범을 자동 분류하고, `전체 / 앨범별` 카드(커버·장수·평균점수)로 필터합니다. 모바일은 셀렉 화면의 가로 앨범 스트립, 데스크톱은 좌측 라이브러리 패널.
-- **Evoto / Lightroom 감성 프로 UI/UX** — 뉴트럴 다크룸 차콜(`#0F1012` / `#16171A` / `#1E2024` / `#2A2D34`) + 단일 포인트 컬러 라이트룸 블루(`#4EA1FF`), Pretendard + JetBrains Mono(tabular-nums), 1.5px 모노크롬 라인 SVG 아이콘(이모지 제거, `↗` 포함).
+- **Evoto / Lightroom 감성 프로 UI/UX** — 뉴트럴 다크룸 차콜(`#0F1012` / `#16171A` / `#1E2024` / `#2A2D34`) + 단일 포인트 컬러 라이트룸 블루(`#4EA1FF`), Pretendard(tabular-nums — v8에서 모노 폰트 제거), 1.5px 모노크롬 라인 SVG 아이콘(이모지 제거, `↗` 포함).
 - **적응형 레이아웃 (`<html data-wide>`)** — 390px 모바일은 컴팩트 상단바·하단 탭·44px 터치, ≥900px 데스크톱은 **좌측 앨범·필터 / 중앙 사진 그리드 / 우측 인스펙터(점수·히스토그램·EXIF·보완점)** 3단 구조.
 - **새 프로 로고/앱 아이콘** — 다크 그래파이트 라운드 스퀘어 + 블루 링·화이트 조리개. PWA 아이콘 6종 + Android 런처(5밀도, adaptive foreground/background) 모두 교체.
 - **v6.1 바로가기 수정 유지** — `↗`는 `target="_blank"` 없는 순수 `<a href="https://www.instagram.com/p/<code>/">`(44×44px).
@@ -59,7 +69,7 @@
 │   ├── app/src/main/java/com/latioght/photoselector/MainActivity.java
 │   └── app/src/main/assets/ps-android-shim.js   # blob 저장 · 폴더 선택 브리지
 └── .github/workflows/
-    ├── build-apk.yml           # assembleDebug → PhotoSelector-v7.apk → Artifact + Release
+    ├── build-apk.yml           # assembleDebug → PhotoSelector-v8.apk → Artifact + Release
     └── deploy-pages.yml        # GitHub Pages (main) 자동 배포
 ```
 

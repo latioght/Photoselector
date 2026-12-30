@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>포토 셀렉터</title>
-<meta name="description" content="갤럭시 앨범 사진을 한 번에 셀렉·채점·EXIF·구도 30·캐논 피킹·스튜디오까지. @latioght 인스타 723장 실력 분석과 서버 DB 동기화를 내장했어요.">
+<meta name="description" content="갤럭시 앨범 사진을 한 번에 실시간으로 셀렉·채점·EXIF·구도 30·캐논 피킹·스튜디오까지. @latioght 인스타 723장 실력 분석과 서버 DB 동기화, 2단 캐시 미리보기를 내장했어요.">
 <meta name="application-name" content="포토 셀렉터">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -22,14 +22,14 @@
   <header class="topbar v4-top">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="8" fill="#16171A" stroke="#2A2D34"/><circle cx="16" cy="16" r="8.4" fill="none" stroke="#4EA1FF" stroke-width="1.6"/><path d="M16 7.6v5.2M23.3 11.8l-4.5 2.6M23.3 20.2l-4.5-2.6M16 24.4v-5.2M8.7 20.2l4.5-2.6M8.7 11.8l4.5 2.6" fill="none" stroke="#F2F4F7" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <svg viewBox="0 0 32 32"><defs><linearGradient id="psMarkBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#131B2C"/><stop offset="1" stop-color="#090D16"/></linearGradient></defs><rect x="0.75" y="0.75" width="30.5" height="30.5" rx="7.4" fill="url(#psMarkBg)"/><rect x="2.4" y="2.4" width="27.2" height="27.2" rx="5.8" fill="none" stroke="#4EA1FF" stroke-width="1.1" stroke-opacity="0.88"/><text x="15.3" y="21.4" text-anchor="middle" font-family="Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif" font-size="14.2" font-weight="800" letter-spacing="-0.6" fill="#F4F7FB">Ps</text><rect x="10.6" y="24.3" width="10.8" height="1.15" rx="0.55" fill="#4EA1FF"/></svg>
       </span>
       <div class="brand-text">
         <div class="brand-row">
-          <h1>포토 셀렉터 <span class="ver">v7</span></h1>
+          <h1>포토 셀렉터 <span class="ver">v8</span></h1>
           <span id="syncChip" class="sync-chip mono" role="status" aria-live="polite"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg><span class="sync-txt">서버 저장됨</span></span>
         </div>
-        <p class="sub" id="headSummary">셀렉 · EXIF · 구도30 · 캐논피킹 · 스튜디오 · 인스타 @latioght 723장 분석</p>
+        <p class="sub" id="headSummary">실시간 스트리밍 분석 · 2단 캐시 미리보기 · 스튜디오 · 인스타 @latioght 723장 분석</p>
       </div>
     </div>
     <button id="addBtn" class="btn btn-primary btn-add" type="button">
@@ -95,7 +95,7 @@
       <div id="dropzone" class="dropzone hero-cta" tabindex="0" role="button" aria-label="갤러리에서 사진 고르기">
         <span class="hero-ico"><svg class="glyph" aria-hidden="true"><use href="#glyph-gallery"></use></svg></span>
         <p class="dz-title">갤러리에서 사진 가져오기</p>
-        <p class="dz-sub">한 번에 <b>최대 2,000장</b>까지 · 앨범 통째로도 OK<br>사진은 기기 밖으로 나가지 않고 <b>기기·서버 DB에 저장</b>돼요</p>
+        <p class="dz-sub">한 번에 <b>최대 2,000장</b>까지 · 앨범 통째로도 OK<br>분석 중에도 사진이 <b>실시간으로</b> 나타나고, 기기 밖으로 나가지 않고 <b>기기·서버 DB에 저장</b>돼요</p>
       </div>
       <div class="import-grid two">
         <button id="folderBtn" class="import-btn" type="button">
@@ -111,9 +111,10 @@
       </div>
 
       <ul class="empty-points">
-        <li><b>기기 + 서버 DB 저장</b> — 앱을 나갔다 와도, 다른 기기에서 열어도 사진·점수·메모·설정이 그대로 남아요</li>
+        <li><b>2단 캐시 저장</b> — 카드용 360px 초경량 썸네일 + 화면별 미리보기(세로 1080×2340 · 가로 2340×1080, WebP q0.84)로 IndexedDB에 보관하고 점수·메모·설정은 서버 DB에 동기화돼요</li>
         <li><b>EXIF 판독</b> — 바디·렌즈·초점거리(35mm 환산)·f값·셔터·ISO·노출보정을 읽어 채점</li>
         <li><b>구도 30지표</b> — 3분할·황금비·황금나선·리딩라인·여백·헤드룸까지 픽셀로 측정 + 디테일 크롭 제안</li>
+        <li><b>백그라운드 분석</b> — 화면을 내려도 분석이 이어지고, 진행률이 페이지 타이틀·Android 알림바에 표시돼요</li>
         <li><b>캐논 라이브뷰</b> — 초점 피킹(R/Y/B)·지브라 패턴·RGB+휘도 히스토그램</li>
         <li><b>스튜디오</b> — 장노출 스택 · 파노라마 · 2.5D 3D 릴리프 · EXIF 프레임 · 급별 ZIP 앨범</li>
       </ul>
@@ -128,20 +129,6 @@
     </div>
 
     <section id="workspace" hidden>
-      <div id="progressWrap" class="progress-wrap" hidden>
-        <div class="progress-top">
-          <span id="progressLabel">분석 중…</span>
-          <span class="progress-right">
-            <span id="progressCount" class="mono">0 / 0</span>
-            <button id="progressPause" type="button" class="btn btn-sm btn-quiet">일시정지</button>
-            <button id="progressCancel" type="button" class="btn btn-sm btn-quiet">취소</button>
-          </span>
-        </div>
-        <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
-        <p id="progressSpeed" class="progress-speed mono"></p>
-        <p id="progressCurrent" class="progress-current mono"></p>
-      </div>
-
       <section id="albumBarWrap" class="album-bar-wrap" hidden aria-label="앨범별 보기">
         <div class="album-bar-head">
           <h3 class="ab-title"><svg class="ic" aria-hidden="true"><use href="#glyph-album"></use></svg>앨범별 보기</h3>
@@ -345,7 +332,7 @@
         <button id="stAlbumRun" type="button" class="btn btn-primary btn-run">ZIP 앨범 만들기</button>
       </div>
       <p id="stAlbumInfo" class="tool-info mono"></p>
-      <p class="honest">이번 세션에 불러온 원본 파일이 남아 있는 사진은 <b>원본 해상도</b>로, 앱을 다시 열어 미리보기만 남은 사진은 <b>960px 고화질 미리보기</b>로 묶습니다(완료 안내에 장수가 표시돼요).</p>
+      <p class="honest">원본 파일은 분석 직후 메모리에서 해제되고, 앱 기록에는 <b>화면용 미리보기</b>(세로 1080×2340 · 가로 2340×1080, WebP q0.84)와 360px 카드 썸네일만 남아요. ZIP 앨범은 이 화면용 미리보기로 묶입니다(완료 안내에 장수가 표시돼요).</p>
     </section>
 
     <input id="stFileInput" type="file" accept="image/*" multiple hidden>
@@ -561,6 +548,22 @@
       <div id="cloudRecList" class="rec-list"></div>
     </div>
   </main>
+</div>
+
+<!-- ============ v8: 슬림 플로팅 분석 진행 바 (작업 방해 0) ============ -->
+<div id="progressWrap" class="progress-wrap" hidden role="status" aria-live="polite">
+  <div class="progress-card">
+    <div class="progress-row">
+      <span class="progress-pulse" aria-hidden="true"></span>
+      <span class="progress-line"><span id="progressLabel">분석 중</span> <b id="progressCount" class="progress-count">0 / 0</b><span class="progress-hint"> · 완료된 사진부터 바로 볼 수 있어요</span></span>
+      <span class="progress-actions">
+        <button id="progressPause" type="button" class="btn btn-sm btn-quiet">일시정지</button>
+        <button id="progressCancel" type="button" class="btn btn-sm btn-quiet">취소</button>
+      </span>
+    </div>
+    <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+    <div class="progress-sub"><span id="progressSpeed"></span><span id="progressCurrent"></span></div>
+  </div>
 </div>
 
 <!-- ============ 사진 추가 시트 ============ -->
@@ -887,7 +890,7 @@
 <!-- SVG symbols -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <!-- v7 프로 아이콘: 모두 1.5px 선폭 모노크롬 라인 SVG -->
+    <!-- 프로 아이콘: 모두 1.5px 선폭 모노크롬 라인 SVG -->
     <symbol id="glyph-chevron-down" viewBox="0 0 24 24">
       <path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>

@@ -2,8 +2,8 @@
  * DB: photo_selector_v5
  *   photos      : { id, name, folder, size, w, h, order, savedAt, raw, hist, exif,
  *                   override, note, genreManual, focus, kind? }  (metadata + analysis)
- *   thumbs      : { id, blob }   compact 320px JPEG thumbnails (~20KB each)
- *   views       : { id, blob }   ~960px JPEG previews used when the original file is gone
+ *   thumbs      : { id, blob }   compact card thumbnails — ≤360px long side, WebP/JPEG (~15–30KB)
+ *   views       : { id, blob }   screen previews — fit inside 1080×2340 (portrait) / 2340×1080 (landscape), WebP/JPEG q0.84
  *   insta       : { id, kind, date, name, score, ... raw }  Instagram tab records
  *   instaThumbs : { id, blob }
  * Falls back to "unavailable" (memory-only) when IndexedDB is missing or blocked. */
