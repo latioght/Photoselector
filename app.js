@@ -1,4 +1,7 @@
-/* 포토 셀렉터 — 앱 로직 v9
+/* 포토 셀렉터 — 앱 로직 v10
+ * v10: Adobe Lightroom 정통 UI(리포트·설정 뷰) · 인간 시각 평가 엔진 v8 연동(지각 대비·시선 유도·여백) ·
+ *      개선 리포트(종합 진단·장면별 성적표·점수 향상 로드맵·출사 미션 체크리스트·Markdown/TXT 내보내기) ·
+ *      Firebase 클라우드 동기화(설정 UI·동적 SDK 로드·메타데이터 기본) · Worker 분석에 analyzeVision 포함 ·
  * v9: 최대 10,000장 일괄 가져오기(청크 IDB 커밋 · 코어 기반 Worker 풀 최대 4개 · 즉시 ImageBitmap.close/파일 참조 해제) ·
  *     커스텀 앨범(만들기/이름 변경/삭제 · 선택 모드로 담기·이동·빼기 · 갤러리 앨범 저장 MediaStore/ZIP) ·
  *     EXIF 풀 판독(촬영 일시 ISO · GPS 십진수/지도 링크 · 촬영 환경 태그) + 인스타 723장 그래프/기록 자동 병합(주간/월간/연간 · 소스 토글) ·
@@ -321,6 +324,7 @@
 
   function queueCloudSave(p) {
     if (!p || !p.id) return;
+    if (window.PSFirebase && window.PSFirebase.noteSaved) { try { window.PSFirebase.noteSaved(p.id); } catch (eFB) {} }
     if (!isCloudContext()) { setSyncChip('local'); return; }
     SYNC.pending[p.id] = cloudRecordOf(p);
     setSyncChip('saving');
@@ -1487,7 +1491,7 @@
     var chk = document.createElement('span');
     chk.className = 'card-check';
     chk.setAttribute('aria-hidden', 'true');
-    chk.textContent = '✓';
+    chk.innerHTML = '<svg class="glyph" aria-hidden="true"><use href="#glyph-check"></use></svg>';
     thumb.appendChild(chk);
 
     var tags = document.createElement('div');
@@ -3827,6 +3831,7 @@
   function switchTab(tab) {
     state.tab = tab;
     var isAnalyze = tab === 'analyze', isStudio = tab === 'studio', isRecords = tab === 'records', isInsta = tab === 'insta';
+    var isReport = tab === 'report', isSettings = tab === 'settings';
     function setTb(btn, on) {
       if (!btn) return;
       btn.classList.toggle('is-on', on);
@@ -3834,14 +3839,23 @@
     }
     setTb(dom.tabAnalyze, isAnalyze);
     setTb(dom.tabStudio, isStudio);
+    setTb(dom.tabReport, isReport);
     setTb(dom.tabInsta, isInsta);
     setTb(dom.tabRecords, isRecords);
+    if (dom.settingsBtn) {
+      dom.settingsBtn.classList.toggle('is-on', isSettings);
+      dom.settingsBtn.setAttribute('aria-pressed', isSettings ? 'true' : 'false');
+    }
     dom.viewAnalyze.hidden = !isAnalyze;
     if (dom.viewStudio) dom.viewStudio.hidden = !isStudio;
     if (dom.viewInsta) dom.viewInsta.hidden = !isInsta;
+    if (dom.viewReport) dom.viewReport.hidden = !isReport;
+    if (dom.viewSettings) dom.viewSettings.hidden = !isSettings;
     dom.viewRecords.hidden = !isRecords;
     if (isRecords) { renderRecords(); if (window.PSInstaAnalysis && window.PSInstaAnalysis.onShow) { try { window.PSInstaAnalysis.onShow(); } catch (e0) {} } }
     else if (isAnalyze) applyView();
+    else if (isReport) { if (window.PSReport && window.PSReport.onShow) { try { window.PSReport.onShow(); } catch (eR) {} } }
+    else if (isSettings) { if (window.PSFirebase && window.PSFirebase.onShow) { try { window.PSFirebase.onShow(); } catch (eS) {} } }
     else if (isInsta) { if (INSTA && INSTA.onShow) { try { INSTA.onShow(); } catch (e) {} } if (window.PSInstaAnalysis && window.PSInstaAnalysis.onShow) { try { window.PSInstaAnalysis.onShow(); } catch (e1) {} } }
     else if (isStudio && window.PhotoStudio && window.PhotoStudio.onShow) {
       try { window.PhotoStudio.onShow(); } catch (e) {}
@@ -3871,8 +3885,10 @@
   function bindEvents() {
     dom.tabAnalyze.addEventListener('click', function () { switchTab('analyze'); });
     if (dom.tabStudio) dom.tabStudio.addEventListener('click', function () { switchTab('studio'); });
+    if (dom.tabReport) dom.tabReport.addEventListener('click', function () { switchTab('report'); });
     if (dom.tabInsta) dom.tabInsta.addEventListener('click', function () { switchTab('insta'); });
     dom.tabRecords.addEventListener('click', function () { switchTab('records'); });
+    if (dom.settingsBtn) dom.settingsBtn.addEventListener('click', function () { switchTab(state.tab === 'settings' ? 'analyze' : 'settings'); });
 
     function syncBodyLock() {
       var open = !!detail || (dom.addBackdrop && !dom.addBackdrop.hidden) || (dom.filterBackdrop && !dom.filterBackdrop.hidden) ||
@@ -4350,7 +4366,7 @@
   /* ---------------------------------------------------------------- */
 
   function cacheDom() {
-    ['headSummary', 'tabAnalyze', 'tabStudio', 'tabInsta', 'tabRecords', 'recCount', 'selTabCount', 'viewAnalyze', 'viewStudio', 'viewInsta', 'viewRecords',
+    ['headSummary', 'tabAnalyze', 'tabStudio', 'tabReport', 'tabInsta', 'tabRecords', 'recCount', 'selTabCount', 'viewAnalyze', 'viewStudio', 'viewInsta', 'viewReport', 'viewSettings', 'settingsBtn', 'viewRecords',
       'emptyState', 'dropzone', 'folderBtn', 'zipBtn',
       'importInfo', 'importInfoLine', 'importSkipDetails', 'importSkipList',
       'workspace', 'progressWrap', 'progressLabel', 'progressCount', 'progressSpeed', 'progressBar', 'progressPause', 'progressCurrent', 'progressCancel',
@@ -4467,6 +4483,51 @@
           };
         });
       },
+      /* v10: 리포트 엔진용 상세 레코드 (점수 6지표 · 장르 · EXIF · 인간 시각 요약 · 약점 항목) */
+      getReportRecords: function () {
+        function lowItems(sc) {
+          var out = [];
+          if (!sc || !sc.subs) return out;
+          ['sharp', 'exposure', 'composition', 'color', 'wb', 'mood'].forEach(function (gg) {
+            var its = (sc.subs[gg] && sc.subs[gg].items) || [];
+            for (var i = 0; i < its.length; i++) {
+              if (its[i].score < 62) out.push({ g: gg, k: its[i].key, s: its[i].score, l: its[i].label });
+            }
+          });
+          return out.sort(function (a, b) { return a.s - b.s; }).slice(0, 4);
+        }
+        return state.photos.map(function (p) {
+          var sc = p.scores || {};
+          var ex = (p.exif && p.exif.found) ? p.exif : ((p.raw && p.raw.exif && p.raw.exif.found) ? p.raw.exif : null);
+          var vi = (p.raw && p.raw.vision) || null;
+          var hum = (vi && vi.human) || null;
+          var genre = sc.genre || (p.raw && p.raw.sceneAuto && p.raw.sceneAuto.genre) || 'street';
+          return {
+            id: p.id, name: p.name, folder: p.folder || '', w: p.w, h: p.h,
+            total: sc.total != null ? sc.total : 0, grade: sc.grade || '',
+            genre: genre, genreName: genreLabel(genre),
+            taken: p.taken || isoDayOf(p.takenMs || p.savedAt || Date.now()), takenMs: p.takenMs || p.savedAt || 0, takenSrc: p.takenSrc || 'imported',
+            sharp: sc.sharp != null ? sc.sharp : 0, exposure: sc.exposure != null ? sc.exposure : 0,
+            composition: sc.composition != null ? sc.composition : 0, color: sc.color != null ? sc.color : 0,
+            wb: sc.wb != null ? sc.wb : 0, mood: sc.mood != null ? sc.mood : 0,
+            tiltDeg: (vi && vi.tilt && vi.tilt.axis !== 'none') ? vi.tilt.deg : ((p.raw && p.raw.composition) ? (p.raw.composition.tiltDeg || 0) : 0),
+            low: lowItems(sc),
+            human: hum ? {
+              gaze: hum.gazeScore, space: hum.spaceScore, percep: hum.percepScore, wbHarmony: hum.wbHarmony, skin: hum.skinMemory,
+              hdr: hum.percep ? hum.percep.hdrArtif : 0, edgeClip: hum.space ? hum.space.edgeClip : 0, negSpace: hum.space ? hum.space.negSpace : 0,
+              leading: hum.space ? hum.space.leadingShare : 0, timeBand: hum.colorMood ? hum.colorMood.timeBand : 'unknown', timeSrc: hum.colorMood ? hum.colorMood.timeSrc : 'none'
+            } : null,
+            exif: ex ? {
+              make: ex.make || '', model: ex.model || '', lens: ex.lens || '', f: ex.fNumber || 0, t: ex.exposureTime || 0,
+              iso: ex.iso || 0, foc: ex.focalLength35 || ex.focalLength || 0, ev: ex.hasExposureBias ? ex.exposureBias : null,
+              dateTime: ex.dateTimeOriginal || ex.dateTime || '', gps: ex.gps ? { lat: ex.gps.lat, lon: ex.gps.lon } : null
+            } : null,
+            env: (ex && ex.envTags) ? ex.envTags.slice(0, 4) : [],
+            albums: (p.albums || []).map(function (id) { var a = albumById(id); return a ? a.name : ''; }).filter(Boolean),
+            note: (p.note && p.note.text) || '', override: p.override || null, selected: isSelected(p), ms: p.ms || 0
+          };
+        });
+      },
       getAlbums: function () { return state.albums.map(function (a) { return { id: a.id, name: a.name, count: albumPhotos(a.id).length }; }); },
       createAlbum: createAlbum,
       renameAlbum: renameAlbum,
@@ -4480,6 +4541,8 @@
       getLastZipExport: function () { return state.lastZipExport || null; }
     };
     if (INSTA && INSTA.init) { try { INSTA.init({ toast: toast }); } catch (e) {} }
+    if (window.PSReport && window.PSReport.init) { try { window.PSReport.init({ toast: toast }); } catch (eR0) {} }
+    if (window.PSFirebase && window.PSFirebase.init) { try { window.PSFirebase.init({ toast: toast }); } catch (eF0) {} }
     loadFromStore().then(function () {
       updateRecCount();
       if (SYNC.cloud) { state.cloudRecords = cloudReadAll(); renderCloudRecords(); }

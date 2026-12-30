@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#0F1012</color>
-    <color name="amber">#4EA1FF</color>
-    <color name="emerald">#3ECF8E</color>
-    <color name="ic_launcher_background">#0A101C</color>
+    <color name="bg">#141414</color>
+    <color name="amber">#378EF0</color>
+    <color name="emerald">#2D9D78</color>
+    <color name="ic_launcher_background">#001E36</color>
 </resources>

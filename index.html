@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0F1012">
+<meta name="theme-color" content="#141414">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="color-scheme" content="dark">
 <title>포토 셀렉터</title>
-<meta name="description" content="갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·캐논 피킹·커스텀 앨범·스튜디오까지. @latioght 인스타 723장과 내 사진을 병합한 주간/월간/연간 성장 그래프, 서버 DB 동기화, 2단 캐시 미리보기, 온디바이스 비전 엔진 v7을 내장했어요.">
+<meta name="description" content="갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·캐논 피킹·커스텀 앨범·스튜디오까지. @latioght 인스타 723장과 내 사진을 병합한 성장 그래프, 개선 리포트와 점수 향상 로드맵, 인간 시각 평가 엔진 v8, Firebase 클라우드 동기화, 서버 DB 동기화, 2단 캐시 미리보기를 내장했습니다.">
 <meta name="application-name" content="포토 셀렉터">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -19,27 +20,33 @@
 <body>
 <div id="app">
 
-  <header class="topbar v4-top">
+  <header class="topbar v4-top lr-top">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 32 32"><defs><linearGradient id="psMarkBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#131B2C"/><stop offset="1" stop-color="#090D16"/></linearGradient></defs><rect x="0.75" y="0.75" width="30.5" height="30.5" rx="7.4" fill="url(#psMarkBg)"/><rect x="2.4" y="2.4" width="27.2" height="27.2" rx="5.8" fill="none" stroke="#4EA1FF" stroke-width="1.1" stroke-opacity="0.88"/><text x="15.3" y="21.4" text-anchor="middle" font-family="'Inter', 'Noto Sans KR', 'Pretendard', system-ui, sans-serif" font-size="14.2" font-weight="800" letter-spacing="-0.6" fill="#F4F7FB">Ps</text><rect x="10.6" y="24.3" width="10.8" height="1.15" rx="0.55" fill="#4EA1FF"/></svg>
+        <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="4" fill="#001E36"/><rect x="2.2" y="2.2" width="27.6" height="27.6" rx="2.4" fill="none" stroke="#31A8FF" stroke-width="1.8"/><text x="16" y="21.6" text-anchor="middle" font-family="'Inter', 'Noto Sans KR', system-ui, sans-serif" font-size="14.5" font-weight="700" letter-spacing="-0.4" fill="#FFFFFF">Ps</text></svg>
       </span>
       <div class="brand-text">
         <div class="brand-row">
-          <h1>포토 셀렉터 <span class="ver">v9</span></h1>
+          <h1>포토 셀렉터 <span class="ver">v10</span></h1>
           <span id="syncChip" class="sync-chip mono" role="status" aria-live="polite"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg><span class="sync-txt">서버 저장됨</span></span>
         </div>
-        <p class="sub" id="headSummary">실시간 스트리밍 분석 · 최대 10,000장 · 커스텀 앨범 · EXIF/GPS · 주간 그래프 · 엔진 v7</p>
+        <p class="sub" id="headSummary">인간 시각 평가 엔진 v8 · 최대 10,000장 · EXIF/GPS · 커스텀 앨범 · 리포트 · 클라우드 동기화</p>
       </div>
     </div>
-    <button id="addBtn" class="btn btn-primary btn-add" type="button">
-      <svg class="glyph" aria-hidden="true"><use href="#glyph-plus"></use></svg><span>사진 추가</span>
-    </button>
+    <div class="top-actions">
+      <button id="settingsBtn" class="btn btn-sm icon-btn" type="button" aria-label="설정" title="설정">
+        <svg class="glyph" aria-hidden="true"><use href="#glyph-gear"></use></svg>
+      </button>
+      <button id="addBtn" class="btn btn-primary btn-add" type="button">
+        <svg class="glyph" aria-hidden="true"><use href="#glyph-plus"></use></svg><span>사진 추가</span>
+      </button>
+    </div>
   </header>
 
   <nav class="tabbar" role="tablist" aria-label="화면">
     <button id="tabAnalyze" class="tab is-on" type="button" role="tab" aria-selected="true"><svg class="glyph tab-ic" aria-hidden="true"><use href="#glyph-grid"></use></svg><span>셀렉</span> <span id="selTabCount" class="tab-count">0</span></button>
     <button id="tabStudio" class="tab" type="button" role="tab" aria-selected="false"><svg class="glyph tab-ic" aria-hidden="true"><use href="#glyph-aperture"></use></svg><span>스튜디오</span></button>
+    <button id="tabReport" class="tab" type="button" role="tab" aria-selected="false"><svg class="glyph tab-ic" aria-hidden="true"><use href="#glyph-report"></use></svg><span>리포트</span></button>
     <button id="tabInsta" class="tab" type="button" role="tab" aria-selected="false"><svg class="glyph tab-ic" aria-hidden="true"><use href="#glyph-chart"></use></svg><span>인스타</span> <span id="instaTabCount" class="tab-count">0</span></button>
     <button id="tabRecords" class="tab" type="button" role="tab" aria-selected="false"><svg class="glyph tab-ic" aria-hidden="true"><use href="#glyph-list"></use></svg><span>기록</span> <span id="recCount" class="tab-count">0</span></button>
   </nav>
@@ -47,8 +54,7 @@
   <!-- ===== 데스크톱(≥900px) 3단 레이아웃: 좌측 앨범·필터 패널 ===== -->
   <aside id="leftPanel" class="side-panel left-panel" aria-label="앨범과 필터">
     <div class="lp-brand">
-      <p class="lp-kicker mono">LIBRARY</p>
-      <p class="lp-title">앨범 · 필터</p>
+      <p class="lp-title">라이브러리</p>
     </div>
     <section class="lp-sec">
       <div class="lp-sec-head"><h2 class="lp-h">앨범</h2><span id="lpAlbumCount" class="mono lp-cnt"></span></div>
@@ -117,8 +123,10 @@
         <li><b>2단 캐시 저장</b> — 카드용 360px 초경량 썸네일 + 화면별 미리보기(세로 1080×2340 · 가로 2340×1080, WebP q0.84)로 IndexedDB에 보관하고 점수·메모·설정은 서버 DB에 동기화돼요</li>
         <li><b>EXIF 풀 판독 + 촬영 환경</b> — 바디·렌즈·f값·셔터·ISO·노출보정에 <b>촬영 일시·GPS 좌표(지도 링크)·촬영 환경 태그</b>(저조도·야간, 역광 보정, 대낮·강광, 망원 압축, 삼각대 장노출…)까지 읽어 채점에 반영</li>
         <li><b>커스텀 앨범</b> — 새 앨범을 만들고 이름 붙이기·사진 담기/이동/해제, 갤러리 앨범(Pictures/포토셀렉터/앨범명)이나 ZIP으로 내보내기</li>
-        <li><b>온디바이스 비전 v7</b> — Saliency 주의집중·보케 품질·하이라이트/섀도우 롤오프·60-30-10 배색·Hough-lite 기울기·EXIF 인식 채점 + 전문가 코멘트</li>
+        <li><b>인간 시각 평가 엔진 v8</b> — 주 피사체 인지·시선 유도(Leading Lines) · 여백과 프레임 잘림 · OKLab 지각 대비 · 시간대 색온도 조화 · 피부톤 기억색 · 보케/롤오프/60-30-10 배색 + 전문가 코멘트</li>
         <li><b>구도 30지표</b> — 3분할·황금비·황금나선·리딩라인·여백·헤드룸까지 픽셀로 측정 + 디테일 크롭 제안</li>
+        <li><b>개선 리포트</b> — 종합 진단·강점/약점·장면별 성적표·<b>점수 향상 로드맵(+XX점)</b>·출사 미션 체크리스트·Markdown/TXT 내보내기</li>
+        <li><b>클라우드 동기화</b> — 설정에서 Firebase를 연결해 점수·EXIF·앨범·리포트 요약을 Firestore에 저장(기본 메타데이터만, 무료 플랜 절약)</li>
         <li><b>백그라운드 분석</b> — 화면을 내려도 분석이 이어지고, 진행률이 페이지 타이틀·Android 알림바에 표시돼요</li>
         <li><b>캐논 라이브뷰</b> — 초점 피킹(R/Y/B)·지브라 패턴·RGB+휘도 히스토그램</li>
         <li><b>스튜디오</b> — 장노출 스택 · 파노라마 · 2.5D 3D 릴리프 · EXIF 프레임 · 급별 ZIP 앨범</li>
@@ -589,6 +597,96 @@
       <div id="cloudRecList" class="rec-list"></div>
     </div>
   </main>
+
+  <!-- ============ v10: 개선 리포트 화면 ============ -->
+  <main id="viewReport" hidden>
+    <div class="lr-head lr-head-row">
+      <div>
+        <h2>개선 리포트</h2>
+        <p class="lr-sub" id="rpSub">@latioght 인스타 723장 + 내 사진 — 종합 진단 · 장면별 성적표 · 점수 향상 로드맵</p>
+      </div>
+      <div class="lr-row rp-export" role="group" aria-label="리포트 내보내기">
+        <button id="rpCopyMd" class="btn btn-sm" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-copy"></use></svg><span>Markdown 복사</span></button>
+        <button id="rpDownMd" class="btn btn-sm" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-download"></use></svg><span>MD</span></button>
+        <button id="rpDownTxt" class="btn btn-sm" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-download"></use></svg><span>TXT</span></button>
+      </div>
+    </div>
+    <details id="rpRawBox" class="lr-details rp-raw">
+      <summary>리포트 텍스트 보기 (Markdown · 길게 눌러 복사)</summary>
+      <pre id="rpTextOut" class="lr-pre rp-textout"></pre>
+    </details>
+    <section id="rpKpi" class="rp-kpi" aria-label="종합 실력 진단"></section>
+    <div class="rp-cols">
+      <section class="lr-card" id="rpStrengthWeak" aria-label="강점과 약점"></section>
+      <section class="lr-card" id="rpGenre" aria-label="장면별 성적표"></section>
+    </div>
+    <section class="lr-card" id="rpRoadmap" aria-label="점수 향상 로드맵"></section>
+    <section class="lr-card" id="rpMissions" aria-label="다음 출사 실전 미션"></section>
+    <section class="lr-card" id="rpGrowth" aria-label="월간·주간 성장 코멘트"></section>
+    <p class="lr-foot" id="rpFoot"></p>
+  </main>
+
+  <!-- ============ v10: 설정 화면 (Firebase 클라우드 동기화) ============ -->
+  <main id="viewSettings" hidden>
+    <div class="lr-head">
+      <h2>설정</h2>
+      <p class="lr-sub">클라우드 동기화(Firebase)와 앱 정보를 관리합니다.</p>
+    </div>
+    <section class="lr-card" id="fbCard" aria-label="클라우드 동기화 (Firebase)">
+      <div class="lr-card-head">
+        <h3>클라우드 동기화 (Firebase)</h3>
+        <span id="fbStatus" class="lr-tag">미연결</span>
+      </div>
+      <p class="lr-help">Firebase 콘솔의 웹 앱 설정(firebaseConfig)을 붙여 넣으면 됩니다. SDK는 <b>연결 테스트·동기화를 누를 때만</b> 동적으로 불러오고, 평소에는 오프라인으로 동작합니다(초기 로드 외부 요청 0건).</p>
+      <label class="lr-field">
+        <span>firebaseConfig (JSON 또는 개별 항목)</span>
+        <textarea id="fbConfigJson" class="note-text lr-code" rows="8" spellcheck="false" autocomplete="off" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "storageBucket": "...", "appId": "..." }'></textarea>
+      </label>
+      <details class="lr-details">
+        <summary>개별 항목으로 입력</summary>
+        <div class="lr-grid2">
+          <label class="lr-field"><span>apiKey</span><input id="fbApiKey" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="lr-field"><span>authDomain</span><input id="fbAuthDomain" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="lr-field"><span>projectId</span><input id="fbProjectId" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="lr-field"><span>storageBucket</span><input id="fbStorageBucket" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="lr-field"><span>appId</span><input id="fbAppId" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="lr-field"><span>messagingSenderId (선택)</span><input id="fbSenderId" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+        </div>
+      </details>
+      <div class="lr-row lr-actions">
+        <button id="fbSaveBtn" class="btn btn-sm btn-primary" type="button">저장</button>
+        <button id="fbTestBtn" class="btn btn-sm" type="button">연결 테스트</button>
+        <button id="fbUploadBtn" class="btn btn-sm" type="button">업로드 동기화</button>
+        <button id="fbDownloadBtn" class="btn btn-sm" type="button">다운로드 동기화</button>
+        <button id="fbResetBtn" class="btn btn-sm btn-quiet" type="button">초기화</button>
+      </div>
+      <section class="lr-subsec" aria-label="동기화 옵션">
+        <h4>동기화 옵션</h4>
+        <label class="lr-check"><input id="fbMetaOnly" type="checkbox" checked><span><b>메타데이터만</b> (점수·EXIF·앨범·보완점·리포트 요약) <em>— 기본값 · Firestore만 사용</em></span></label>
+        <label class="lr-check"><input id="fbIncludePreview" type="checkbox"><span><b>미리보기 포함 (Storage)</b> — WebP 미리보기를 Firebase Storage <code>photoSelector_previews/{id}.webp</code>에 올림</span></label>
+        <label class="lr-check"><input id="fbAutoSync" type="checkbox"><span><b>자동 동기화</b> — 새 사진을 분석·수정할 때마다 백그라운드 업로드</span></label>
+        <p class="lr-note">무료 플랜(Spark) 기준: 메타데이터만 저장 시 장당 ~1~2KB → 무료 1GB에 수십만 장 여유 / Storage는 별도 과금·카드 등록 안내가 뜰 수 있습니다.</p>
+      </section>
+      <p id="fbLog" class="lr-log mono" role="status" aria-live="polite">저장된 설정 없음 — 기본 프리셋(photoselector-e64b0)이 입력되어 있습니다.</p>
+      <details class="lr-details" id="fbRulesBox">
+        <summary>보안 규칙 예시 (Firestore · Storage)</summary>
+        <p class="lr-help">Firebase 콘솔 → Firestore Database / Storage → 규칙 탭에 붙여 넣으세요. 아래는 개인용 프로젝트(photoselector-e64b0)를 위한 최소 예시입니다.</p>
+        <div class="lr-rule-head"><h5>Firestore Rules</h5><button class="btn btn-sm btn-quiet" type="button" data-copy="fbRulesFirestore">복사</button></div>
+        <pre id="fbRulesFirestore" class="lr-pre"></pre>
+        <div class="lr-rule-head"><h5>Storage Rules</h5><button class="btn btn-sm btn-quiet" type="button" data-copy="fbRulesStorage">복사</button></div>
+        <pre id="fbRulesStorage" class="lr-pre"></pre>
+      </details>
+    </section>
+    <section class="lr-card" aria-label="앱 정보">
+      <h3>앱 정보</h3>
+      <dl class="lr-kv">
+        <dt>버전</dt><dd>v10 · 인간 시각 평가 엔진 v8 · EXIF v6</dd>
+        <dt>분석 한도</dt><dd>1회 최대 10,000장</dd>
+        <dt>저장 위치</dt><dd>기기(IndexedDB) + 서버 DB(ps:rec:*) · Firebase는 설정한 경우만</dd>
+        <dt>오프라인</dt><dd>기본 상태에서 외부 요청 0건 (Firebase SDK는 연결 테스트·동기화 때만 로드)</dd>
+      </dl>
+    </section>
+  </main>
 </div>
 
 <!-- ============ v8: 슬림 플로팅 분석 진행 바 (작업 방해 0) ============ -->
@@ -966,77 +1064,35 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<!-- SVG symbols -->
+<!-- SVG symbols — v10 Adobe-style geometric line icons (1.5px, 정사각 그리드) -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <!-- 프로 아이콘: 모두 1.5px 선폭 모노크롬 라인 SVG -->
-    <symbol id="glyph-chevron-down" viewBox="0 0 24 24">
-      <path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="glyph-chevron-right" viewBox="0 0 24 24">
-      <path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="glyph-chevron-left" viewBox="0 0 24 24">
-      <path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="glyph-x" viewBox="0 0 24 24">
-      <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-    </symbol>
-    <symbol id="glyph-star" viewBox="0 0 24 24">
-      <path d="M12 4.4l2.4 4.8 5.3.8-3.8 3.7.9 5.3-4.8-2.5-4.8 2.5.9-5.3L4.3 10l5.3-.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="glyph-gallery" viewBox="0 0 24 24">
-      <rect x="3.5" y="5" width="17" height="14" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <circle cx="8.6" cy="9.7" r="1.5" fill="currentColor"/>
-      <path d="M4.6 16.4l4.5-3.9 3.2 2.7 2.5-2.1 4.4 3.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="glyph-folder" viewBox="0 0 24 24">
-      <path d="M3.5 7.2c0-1 .8-1.8 1.8-1.8h4.1l2 2.2h7.3c1 0 1.8.8 1.8 1.8v7.4c0 1-.8 1.8-1.8 1.8H5.3c-1 0-1.8-.8-1.8-1.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="glyph-zip" viewBox="0 0 24 24">
-      <path d="M6 3.8h8.2l4.3 4.3v11.1c0 .9-.7 1.6-1.6 1.6H6c-.9 0-1.6-.7-1.6-1.6V5.4c0-.9.7-1.6 1.6-1.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M14 3.8v4.5h4.5M9.6 7h1.4M9.6 9.3h1.4M9.6 11.6h1.4M10.4 14.1v2.5h2.1v-2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="glyph-plus" viewBox="0 0 24 24">
-      <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-    </symbol>
-    <symbol id="glyph-sliders" viewBox="0 0 24 24">
-      <path d="M4 7h9M18 7h2M4 12h4M11 12h9M4 17h11M20 17h.01" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-      <circle cx="15.5" cy="7" r="1.9" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <circle cx="9.5" cy="12" r="1.9" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <circle cx="17.5" cy="17" r="1.9" fill="none" stroke="currentColor" stroke-width="1.5"/>
-    </symbol>
-    <symbol id="glyph-arrow-up-right" viewBox="0 0 24 24">
-      <path d="M7.5 16.5l9-9M9.8 7.5h6.7v6.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="glyph-grid" viewBox="0 0 24 24">
-      <rect x="4" y="4" width="6.6" height="6.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <rect x="13.4" y="4" width="6.6" height="6.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <rect x="4" y="13.4" width="6.6" height="6.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <rect x="13.4" y="13.4" width="6.6" height="6.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
-    </symbol>
-    <symbol id="glyph-aperture" viewBox="0 0 24 24">
-      <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <path d="M12 3.5v5.4M20.4 7.8l-4.7 2.7M20.4 16.2l-4.7-2.7M12 20.5v-5.4M3.6 16.2l4.7-2.7M3.6 7.8l4.7 2.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-    </symbol>
-    <symbol id="glyph-chart" viewBox="0 0 24 24">
-      <path d="M4 19.5V4.5M4 19.5h16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-      <path d="M6.5 15.5l3.6-4.1 3 2.4 4.6-6.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="17.7" cy="7.6" r="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
-    </symbol>
-    <symbol id="glyph-list" viewBox="0 0 24 24">
-      <path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-      <circle cx="4.8" cy="6.5" r="1.1" fill="currentColor"/>
-      <circle cx="4.8" cy="12" r="1.1" fill="currentColor"/>
-      <circle cx="4.8" cy="17.5" r="1.1" fill="currentColor"/>
-    </symbol>
-    <symbol id="glyph-cloud" viewBox="0 0 24 24">
-      <path d="M7.2 18.5h9.6a3.9 3.9 0 0 0 .6-7.75 5.6 5.6 0 0 0-10.8-1.6A4.8 4.8 0 0 0 7.2 18.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="glyph-album" viewBox="0 0 24 24">
-      <rect x="4" y="7" width="16" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <path d="M7 4.5h10M9.2 11.2h5.6M9.2 14.6h3.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-    </symbol>
+    <symbol id="glyph-chevron-down" viewBox="0 0 24 24"><path d="M5.5 9L12 15.5 18.5 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></symbol>
+    <symbol id="glyph-chevron-right" viewBox="0 0 24 24"><path d="M9 5.5L15.5 12 9 18.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></symbol>
+    <symbol id="glyph-chevron-left" viewBox="0 0 24 24"><path d="M15 5.5L8.5 12 15 18.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></symbol>
+    <symbol id="glyph-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></symbol>
+    <symbol id="glyph-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square"/></symbol>
+    <symbol id="glyph-star" viewBox="0 0 24 24"><path d="M12 3.8l2.6 5.2 5.7.8-4.1 4 1 5.7L12 16.8l-5.2 2.7 1-5.7-4.1-4 5.7-.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="miter"/></symbol>
+    <symbol id="glyph-flag" viewBox="0 0 24 24"><path d="M6 21V3.5M6 4.5h12l-3 4.25L18 13H6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="miter"/></symbol>
+    <symbol id="glyph-gallery" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 16.5l4.8-4.2 3.5 3 2.7-2.3 4.8 4" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8.4" cy="9" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="glyph-folder" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2.2h9v9.8h-17z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="miter"/></symbol>
+    <symbol id="glyph-zip" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.5 3.5v3.2h2V9.8h-2v3.1h2v3.2h-2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="10.4" y="13.5" width="3.2" height="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="glyph-plus" viewBox="0 0 24 24"><path d="M12 4.5v15M4.5 12h15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></symbol>
+    <symbol id="glyph-sliders" viewBox="0 0 24 24"><path d="M3.5 7h17M3.5 17h17" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7" y="4.5" width="3.2" height="5" fill="currentColor"/><rect x="14.5" y="14.5" width="3.2" height="5" fill="currentColor"/><path d="M3.5 12h17" fill="none" stroke="currentColor" stroke-width="1.2" stroke-opacity=".55"/><rect x="11" y="9.8" width="3.2" height="4.4" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="glyph-arrow-up-right" viewBox="0 0 24 24"><path d="M7.5 16.5l9-9M9.8 7.5h6.7v6.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></symbol>
+    <symbol id="glyph-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7.2" height="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="13.3" y="3.5" width="7.2" height="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.5" y="13.3" width="7.2" height="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="13.3" y="13.3" width="7.2" height="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="glyph-aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 3.5v5.6M20.2 8l-4.9 2.8M20.2 16l-4.9-2.8M12 20.5v-5.6M3.8 16l4.9-2.8M3.8 8l4.9 2.8" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="glyph-chart" viewBox="0 0 24 24"><path d="M4 4v16h16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/><path d="M6.5 15.5l3.8-4.4 3.1 2.5 4.8-6.4" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="16.6" y="6" width="2.4" height="2.4" fill="currentColor"/></symbol>
+    <symbol id="glyph-report" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 16.5v-4M12 16.5V8M16 16.5v-6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M7.5 6.5h9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-opacity=".55"/></symbol>
+    <symbol id="glyph-list" viewBox="0 0 24 24"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="4" y="5.3" width="2.4" height="2.4" fill="currentColor"/><rect x="4" y="10.8" width="2.4" height="2.4" fill="currentColor"/><rect x="4" y="16.3" width="2.4" height="2.4" fill="currentColor"/></symbol>
+    <symbol id="glyph-cloud" viewBox="0 0 24 24"><path d="M7.2 18.5h9.6a3.9 3.9 0 0 0 .6-7.75 5.6 5.6 0 0 0-10.8-1.6A4.8 4.8 0 0 0 7.2 18.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="miter"/></symbol>
+    <symbol id="glyph-cloud-upload" viewBox="0 0 24 24"><path d="M7.2 17.5h9.6a3.7 3.7 0 0 0 .6-7.35 5.4 5.4 0 0 0-10.4-1.5A4.5 4.5 0 0 0 7.2 17.5z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 17V9.5M9.2 12.2L12 9.4l2.8 2.8" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="glyph-cloud-download" viewBox="0 0 24 24"><path d="M7.2 17.5h9.6a3.7 3.7 0 0 0 .6-7.35 5.4 5.4 0 0 0-10.4-1.5A4.5 4.5 0 0 0 7.2 17.5z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 9.5V17M9.2 14.2L12 17l2.8-2.8" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="glyph-album" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="13" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 3.5h11" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 10.5h7M8.5 14h4.5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="glyph-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 3.2v2.6M12 18.2v2.6M3.2 12h2.6M18.2 12h2.6M5.8 5.8l1.8 1.8M16.4 16.4l1.8 1.8M18.2 5.8l-1.8 1.8M7.6 16.4l-1.8 1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="6.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-opacity=".55"/></symbol>
+    <symbol id="glyph-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="12" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M15.5 8.5V4h-11v11.5h4" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="glyph-download" viewBox="0 0 24 24"><path d="M12 4v11M8 11.5l4 4 4-4M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="glyph-refresh" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M17.2 3.8V7.6h-3.8" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
   </defs>
 </svg>
 
@@ -1050,6 +1106,8 @@
 <script src="instagram.js"></script>
 <script src="insta-analysis.js"></script>
 <script src="app.js"></script>
+<script src="report.js"></script>
+<script src="firebase-cloud.js"></script>
 <script>
 /* PWA: 웹(GitHub Pages)에서만 서비스 워커 등록 — APK(WebView)는 에셋이 이미 내장이라 제외 */
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.AndroidDownload) {

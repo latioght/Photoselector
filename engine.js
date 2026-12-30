@@ -1,4 +1,13 @@
-/* PhotoEngine v7 — pure-pixel local vision for the Photo Selector mini-app.
+/* PhotoEngine v8 — pure-pixel local vision for the Photo Selector mini-app.
+ * v8 (v10 app): human visual perception model + maximum-speed pipeline.
+ *   - Human perception (analyzeVision → vision.human): gaze weighting & leading-line
+ *     alignment toward the subject, negative space & edge-clipping penalty, OKLab/L*
+ *     perceptual contrast with shadow/highlight detail, artificial HDR & over-saturation
+ *     penalty, time-of-day white-balance harmony (golden/blue hour · day · night) and
+ *     skin memory colour accuracy.
+ *   - Speed: reusable typed-array arena + small optimisable passes (passMain / passGrad /
+ *     passFlatNoise / passPoints) shared by analyzePixels → analyzeVision → analyzeComp30
+ *     → focusMap (v9's single giant analyzePixels exceeded V8's TurboFan size limit).
  * v7 (v9 app) on-device expert pass (analyzeVision): 24×24 saliency map + subject /
  * background separation & bokeh quality, highlight/shadow rolloff & dynamic-range
  * stops, 60-30-10 colour harmony + complementary/analogous type + skin chroma
@@ -27,7 +36,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var VERSION = 7;
+  var VERSION = 8;
   var METRICS = ['sharp', 'exposure', 'composition', 'color', 'wb', 'mood'];
   var LABELS = {
     sharp: '초점·선명도',
@@ -88,7 +97,7 @@
   /* v5 honest grading: 전문가 100 · 하이 아마추어 80 · 잘 찍는다 50 */
   var GRADE_CUTS = { S: 90, A: 75, B: 50, C: 30 };
   var GRADE_INFO = {
-    S: { id: 'S', range: '90–100', title: '전문가·작가·공모전 대상급', desc: '기술·감성·구도가 거의 완벽 — 프로 작가·공모전 수상 후보' },
+    S: { id: 'S', range: '90–100', title: '전문가·작가·공모전 대상급', desc: '기술·감성·구도가 모두 최상급 — 프로 작가·공모전 수상 후보' },
     A: { id: 'A', range: '75–89', title: '하이 아마추어 (80점 기준)', desc: '포트폴리오·상업 납품 가능 — 프로가 다듬으면 바로 쓸 수준' },
     B: { id: 'B', range: '50–74', title: '잘 찍는다 (50점 기준)', desc: 'SNS·일상 베스트, 감각 있음 — 조금만 다듬으면 훌륭해요' },
     C: { id: 'C', range: '30–49', title: '보통 스냅', desc: '구도·노출·보정 개선 필요' },
@@ -327,8 +336,12 @@
     if (w >= h) { gw = Math.max(8, targetCells); gh = Math.max(6, Math.round(gw * h / w)); }
     else { gh = Math.max(8, targetCells); gw = Math.max(6, Math.round(gh * w / h)); }
     gw = Math.min(gw, w); gh = Math.min(gh, h);
-    var gray = new Float32Array(n);
-    for (var i = 0, p = 0; i < n; i++, p += 4) gray[i] = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2];
+    var gray;
+    if (_arena && _pass.data === data && _pass.w === w && _pass.h === h) gray = _arena.gray;
+    else {
+      gray = new Float32Array(n);
+      for (var i = 0, p = 0; i < n; i++, p += 4) gray[i] = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2];
+    }
     var sum = new Float64Array(gw * gh), cnt = new Int32Array(gw * gh);
     var bx = new Int32Array(gw + 1), by = new Int32Array(gh + 1);
     for (var x = 0; x <= gw; x++) bx[x] = Math.floor(x * w / gw);
@@ -446,28 +459,23 @@
     var w = width | 0, h = height | 0, n = w * h;
     if (n <= 0 || !data || data.length < n * 4) return null;
     var minD = Math.min(w, h);
-    var gray = new Float32Array(n);
-    var sumY = 0;
-    for (var i = 0, p = 0; i < n; i++, p += 4) {
-      var yv = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2];
-      gray[i] = yv; sumY += yv;
-    }
-    var meanY = sumY / n;
-    var mag = new Float32Array(n), gxA = new Float32Array(n), gyA = new Float32Array(n);
-    var mSum = 0, mCnt = 0;
-    for (var yy = 1; yy < h - 1; yy++) {
-      var row = yy * w;
-      for (var xx = 1; xx < w - 1; xx++) {
-        var ii = row + xx;
-        var tl = gray[ii - w - 1], tc = gray[ii - w], tr = gray[ii - w + 1], ml = gray[ii - 1], mr = gray[ii + 1];
-        var bl = gray[ii + w - 1], bc = gray[ii + w], br = gray[ii + w + 1];
-        var gx = (tr + 2 * mr + br) - (tl + 2 * ml + bl);
-        var gy = (bl + 2 * bc + br) - (tl + 2 * tc + tr);
-        var m = Math.sqrt(gx * gx + gy * gy);
-        mag[ii] = m; gxA[ii] = gx; gyA[ii] = gy; mSum += m; mCnt++;
+    var gray, mag, gxA, gyA, G, meanY;
+    if (_arena && _pass.data === data && _pass.w === w && _pass.h === h) {
+      /* v8: reuse luminance + Sobel gradients computed by analyzePixels */
+      var A0 = _arena;
+      gray = A0.gray; mag = A0.mag; gxA = A0.gx; gyA = A0.gy;
+      G = _pass.edgeMean || 1; meanY = _pass.mean;
+    } else {
+      var A1 = getArena(n, w, h);
+      gray = A1.gray; mag = A1.mag; gxA = A1.gx; gyA = A1.gy;
+      var sumY = 0;
+      for (var i = 0, p = 0; i < n; i++, p += 4) {
+        var yv = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2];
+        gray[i] = yv; sumY += yv;
       }
+      meanY = sumY / n;
+      G = sobelOnly(gray, w, h, A1);
     }
-    var G = mCnt ? mSum / mCnt : 1;
     if (G < 0.6) G = 0.6;
 
     function clampI(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -1017,186 +1025,33 @@
   var FAMILY_NAMES = ['빨강', '주황', '노랑', '초록', '청록', '파랑', '보라', '마젠타', '중성(무채색)'];
   var FAMILY_CENTERS = [0, 27, 54, 110, 178, 225, 272, 318, 0];
 
-  function analyzeVision(data, width, height, raw) {
-    var w = width | 0, h = height | 0, n = w * h;
-    if (n <= 0 || !data || data.length < n * 4) return null;
-    var buf = visionBuffers(n);
-    var gray = buf.gray, mag = buf.mag;
-    var hist = new Uint32Array(256);
-    var sumY = 0;
-    var i, p, yy, xx;
-    for (i = 0, p = 0; i < n; i++, p += 4) {
-      var yv = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2];
-      gray[i] = yv; sumY += yv;
-      var yi = yv < 0 ? 0 : (yv > 255 ? 255 : yv | 0);
-      hist[yi]++;
-    }
-    var mean = sumY / n;
-    function pctAt(q) { var t = n * q, a = 0; for (var k = 0; k < 256; k++) { a += hist[k]; if (a >= t) return k; } return 255; }
-    var p01 = pctAt(0.01), p05 = pctAt(0.05), p99 = pctAt(0.99), p995 = pctAt(0.995);
+  /* ------------------------------------------------------------------ */
+  /* v8 human visual perception helpers                                  */
+  /* ------------------------------------------------------------------ */
 
-    /* ---- highlight / shadow rolloff & clipping area ---- */
-    var hiClipN = 0, loClipN = 0;
-    for (var hb = 253; hb < 256; hb++) hiClipN += hist[hb];
-    for (var lb = 0; lb <= 2; lb++) loClipN += hist[lb];
-    var clipHiArea = hiClipN / n, clipLoArea = loClipN / n;
-    var hiSoftN = 0, loSoftN = 0;
-    for (var h2 = 232; h2 <= 252; h2++) hiSoftN += hist[h2];
-    for (var l2 = 3; l2 <= 22; l2++) loSoftN += hist[l2];
-    var hiShoulder = (hiSoftN + hiClipN) > n * 0.002 ? hiSoftN / (hiSoftN + hiClipN * 1.2 + 1) : 0.82;
-    var loShoulder = (loSoftN + loClipN) > n * 0.002 ? loSoftN / (loSoftN + loClipN * 0.9 + 1) : 0.82;
-    var nearWhite = 0; for (var w2 = 250; w2 <= 254; w2++) nearWhite += hist[w2];
-    var harshHi = hist[255] / (hist[255] + nearWhite * 0.7 + 1);
-    var nearBlack = 0; for (var b2 = 1; b2 <= 5; b2++) nearBlack += hist[b2];
-    var harshLo = hist[0] / (hist[0] + nearBlack * 0.7 + 1);
-    var rollHi = clamp(hiShoulder * (1 - 0.40 * harshHi), 0, 1);
-    var rollLo = clamp(loShoulder * (1 - 0.40 * harshLo), 0, 1);
-    var drStops = Math.log2((p995 + 8) / (p01 + 8));
-
-    /* ---- Sobel pass + 24×24 saliency grid + Hough-lite angle histogram ---- */
-    var SG = 24;
-    var sal = new Float32Array(SG * SG);
-    var cellX = new Int32Array(w), cellY = new Int32Array(h);
-    for (var cx0 = 0; cx0 < w; cx0++) cellX[cx0] = Math.min(SG - 1, Math.floor(cx0 / w * SG));
-    for (var cy0 = 0; cy0 < h; cy0++) cellY[cy0] = Math.min(SG - 1, Math.floor(cy0 / h * SG));
-    var RAD2DEG = 180 / Math.PI;
-    var HB = 49; /* -12° .. +12° in 0.5° bins */
-    var hAng = new Float64Array(HB), vAng = new Float64Array(HB);
-    var hTot = 0, vTot = 0;
-    var sumMag = 0, magN = 0;
-    for (yy = 1; yy < h - 1; yy++) {
-      var row = yy * w, srow = cellY[yy] * SG;
-      for (xx = 1; xx < w - 1; xx++) {
-        var idx = row + xx;
-        var c = gray[idx];
-        var gx = (gray[idx - w + 1] + 2 * gray[idx + 1] + gray[idx + w + 1]) - (gray[idx - w - 1] + 2 * gray[idx - 1] + gray[idx + w - 1]);
-        var gy = (gray[idx + w - 1] + 2 * gray[idx + w] + gray[idx + w + 1]) - (gray[idx - w - 1] + 2 * gray[idx - w] + gray[idx - w + 1]);
-        var m = Math.sqrt(gx * gx + gy * gy);
-        mag[idx] = m;
-        sumMag += m; magN++;
-        sal[srow + cellX[xx]] += m + 0.30 * Math.abs(c - mean);
-        if (m > 16) {
-          /* near-axis edge check without trig: |gx/gy| ≤ tan(12°) = 0.2126 */
-          var agx = gx < 0 ? -gx : gx, agy = gy < 0 ? -gy : gy;
-          if (agy >= agx * 1.25 && agx <= agy * 0.2126) {
-            /* 수평 에지: 시계 방향 편차 φ = atan2(-gx, gy) — 정규화(gy>0) 후 atan 테일러 5차 */
-            var th = gy < 0 ? gx / (-gy) : -gx / gy;
-            var th2 = th * th;
-            var dh = (th - th * th2 / 3 + th * th2 * th2 / 5) * RAD2DEG; /* 시계 방향 = + */
-            var bi = Math.round((dh + 12) * 2); if (bi < 0) bi = 0; if (bi >= HB) bi = HB - 1;
-            hAng[bi] += m; hTot += m;
-          } else if (agx >= agy * 1.25 && agy <= agx * 0.2126) {
-            /* 수직 에지: φ = atan2(gy, gx) (gx 부호 정규화 시에도 비율 동일) */
-            var tv = gy / gx;
-            var tv2 = tv * tv;
-            var dv = (tv - tv * tv2 / 3 + tv * tv2 * tv2 / 5) * RAD2DEG;
-            var bj = Math.round((dv + 12) * 2); if (bj < 0) bj = 0; if (bj >= HB) bj = HB - 1;
-            vAng[bj] += m; vTot += m;
-          }
-        }
+  var LIN_LUT = null;
+  function linLut() {
+    if (!LIN_LUT) {
+      LIN_LUT = new Float32Array(256);
+      for (var i = 0; i < 256; i++) {
+        var c = i / 255;
+        LIN_LUT[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
       }
     }
-    var edgeMean = magN ? sumMag / magN : 0;
+    return LIN_LUT;
+  }
 
-    function tiltPeak(arr, tot) {
-      var best = -1, bi = 0;
-      for (var k = 1; k < HB - 1; k++) {
-        var v3 = arr[k - 1] + arr[k] + arr[k + 1];
-        if (v3 > best) { best = v3; bi = k; }
-      }
-      if (best <= 0 || tot <= 0) return { deg: 0, share: 0, conf: 0, energy: 0 };
-      var wsum = 0, wv = 0;
-      for (var j = Math.max(0, bi - 2); j <= Math.min(HB - 1, bi + 2); j++) { wsum += arr[j]; wv += arr[j] * (-12 + j * 0.5); }
-      var deg = wsum > 0 ? wv / wsum : 0;
-      var inPeak = 0;
-      for (var j2 = Math.max(0, bi - 3); j2 <= Math.min(HB - 1, bi + 3); j2++) inPeak += arr[j2];
-      var share = tot > 0 ? inPeak / tot : 0;
-      var energy = tot / Math.max(1, magN);
-      var conf = clamp(share * 1.55, 0, 1) * clamp(energy / 6, 0.1, 1);
-      return { deg: Math.round(deg * 10) / 10, share: Math.round(share * 1000) / 1000, conf: Math.round(conf * 100) / 100, energy: Math.round(energy * 10) / 10 };
-    }
-    var hp = tiltPeak(hAng, hTot), vp = tiltPeak(vAng, vTot);
-    var tiltAxis = 'none', tiltSigned2 = 0, tiltConf = 0, tiltShare = 0;
-    if (hp.conf >= 0.12 && hp.conf >= vp.conf) { tiltAxis = 'h'; tiltSigned2 = hp.deg; tiltConf = hp.conf; tiltShare = hp.share; }
-    else if (vp.conf >= 0.12) { tiltAxis = 'v'; tiltSigned2 = vp.deg; tiltConf = vp.conf; tiltShare = vp.share; }
-    if (Math.abs(tiltSigned2) < 0.25) tiltSigned2 = 0;
-
-    /* ---- saliency → subject mask, background separation & bokeh quality ---- */
-    var salMean = 0, salPeak = 0, peakIdx = 0, salTot = 0;
-    for (var sk = 0; sk < SG * SG; sk++) { salMean += sal[sk]; salTot += sal[sk]; if (sal[sk] > salPeak) { salPeak = sal[sk]; peakIdx = sk; } }
-    salMean /= (SG * SG);
-    var salSq = 0;
-    for (var sk2 = 0; sk2 < SG * SG; sk2++) { var dQ = sal[sk2] - salMean; salSq += dQ * dQ; }
-    var salStd = Math.sqrt(salSq / (SG * SG));
-    var salSorted = Array.prototype.slice.call(sal).sort(function (a, b) { return b - a; });
-    var topN = Math.max(1, Math.round(SG * SG * 0.10));
-    var topSum = 0; for (var tk = 0; tk < topN; tk++) topSum += salSorted[tk];
-    var salConc = salTot > 1e-6 ? topSum / salTot : 0.10;
-    var salStrength = salMean > 1e-6 ? salPeak / salMean : 1;
-    var mask = new Uint8Array(SG * SG);
-    var thrS = salMean + 0.55 * salStd;
-    var subjCells = 0, sCxW = 0, sCyW = 0, sW = 0;
-    for (var mk = 0; mk < SG * SG; mk++) {
-      if (sal[mk] >= thrS && sal[mk] > salMean * 1.05) {
-        mask[mk] = 1; subjCells++; sW += sal[mk];
-        sCxW += ((mk % SG) + 0.5) * sal[mk]; sCyW += (Math.floor(mk / SG) + 0.5) * sal[mk];
-      }
-    }
-    var sCx = sW > 0 ? (sCxW / sW) / SG : ((peakIdx % SG) + 0.5) / SG;
-    var sCy = sW > 0 ? (sCyW / sW) / SG : (Math.floor(peakIdx / SG) + 0.5) / SG;
-    /* dilate: background cells touching a subject cell are transition, not background */
-    var bgMask = new Uint8Array(SG * SG);
-    for (var by0 = 0; by0 < SG; by0++) {
-      for (var bx0 = 0; bx0 < SG; bx0++) {
-        var cid = by0 * SG + bx0;
-        if (mask[cid]) continue;
-        var touch = false;
-        for (var ny0 = -1; ny0 <= 1 && !touch; ny0++) for (var nx0 = -1; nx0 <= 1; nx0++) {
-          var qy = by0 + ny0, qx = bx0 + nx0;
-          if (qy < 0 || qy >= SG || qx < 0 || qx >= SG) continue;
-          if (mask[qy * SG + qx]) { touch = true; break; }
-        }
-        if (!touch) bgMask[cid] = 1;
-      }
-    }
-    var subjMagS = 0, subjMagN = 0, bgMagS = 0, bgMagN = 0, bgMagSq = 0;
-    for (yy = 1; yy < h - 1; yy += 2) {
-      var rw = yy * w, sry = cellY[yy] * SG;
-      for (xx = 1; xx < w - 1; xx += 2) {
-        var ci = sry + cellX[xx];
-        var mq = mag[rw + xx];
-        if (mask[ci]) { subjMagS += mq; subjMagN++; }
-        else if (bgMask[ci]) { bgMagS += mq; bgMagN++; bgMagSq += mq * mq; }
-      }
-    }
-    var subjMag = subjMagN ? subjMagS / subjMagN : 0;
-    var bgMag = bgMagN ? bgMagS / bgMagN : 0;
-    var bgClutter = bgMagN ? Math.sqrt(Math.max(0, bgMagSq / bgMagN - bgMag * bgMag)) : 0;
-    var sepRatio = (subjMag + 0.5) / (bgMag + 0.5);
-    var subjectSharpN = ramp(subjMag, 9, 44);
-    var bgSmoothN = 1 - ramp(bgMag, 5, 26);
-    var bokehQ = clamp(0.32 * subjectSharpN + 0.38 * bgSmoothN + 0.30 * ramp(sepRatio, 1.15, 3.2), 0, 1);
-    /* subject anchor fit: 3분할 교점 4곳 · 중앙 */
-    var anchors = [[1 / 3, 1 / 3], [2 / 3, 1 / 3], [1 / 3, 2 / 3], [2 / 3, 2 / 3], [0.5, 0.5]];
-    var bestDist = 9, anchorWhere = 'center';
-    var diag = Math.sqrt(w * w + h * h);
-    for (var ai = 0; ai < anchors.length; ai++) {
-      var adx = (sCx - anchors[ai][0]) * w, ady = (sCy - anchors[ai][1]) * h;
-      var dist = Math.sqrt(adx * adx + ady * ady) / diag;
-      if (dist < bestDist) { bestDist = dist; anchorWhere = ai < 4 ? 'thirds' : 'center'; }
-    }
-    var anchorFit = clamp(1 - bestDist / 0.24, 0, 1);
-    var subjShare = subjCells / (SG * SG);
-    var salScore = clamp(100 * (0.42 * ramp(salConc, 0.10, 0.36) + 0.28 * anchorFit + 0.18 * ramp(salStrength, 1.5, 4.5) + 0.12 * ramp(subjShare, 0.04, 0.30)), 0, 100);
-
-    /* ---- colour families (60-30-10), skin chroma vector, cast ---- */
-    var fam = new Float64Array(9);
+  /* Colour families (60-30-10), skin chroma vector (Cb/Cr), neutral cast —
+   * one stride-2 sweep, shared by the v7 colour metrics. */
+  function passFamilies(data, w, h, A) {
+    var fam = A.fam;
+    for (var f0 = 0; f0 < 9; f0++) fam[f0] = 0;
     var skinC = 0, skinCbS = 0, skinCrS = 0, sampleN = 0;
     var nR = 0, nG = 0, nB = 0, nC = 0;
-    for (yy = 0; yy < h; yy += 2) {
+    for (var yy = 0; yy < h; yy += 2) {
       var crow = yy * w;
-      for (xx = 0; xx < w; xx += 2) {
-        p = (crow + xx) * 4;
+      for (var xx = 0; xx < w; xx += 2) {
+        var p = (crow + xx) * 4;
         var r = data[p], g = data[p + 1], b = data[p + 2];
         var mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
         var mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
@@ -1226,6 +1081,399 @@
         if (s <= 0.16 && v >= 0.22 && v <= 0.97) { nR += r; nG += g; nB += b; nC++; }
       }
     }
+    return { skinC: skinC, skinCbS: skinCbS, skinCrS: skinCrS, sampleN: sampleN, nR: nR, nG: nG, nB: nB, nC: nC };
+  }
+
+  var TILT_HB = 49; /* -12° .. +12° in 0.5° bins */
+  function tiltPeak(arr, tot, magN) {
+    var best = -1, bi = 0;
+    for (var k = 1; k < TILT_HB - 1; k++) {
+      var v3 = arr[k - 1] + arr[k] + arr[k + 1];
+      if (v3 > best) { best = v3; bi = k; }
+    }
+    if (best <= 0 || tot <= 0) return { deg: 0, share: 0, conf: 0, energy: 0 };
+    var wsum = 0, wv = 0;
+    for (var j = Math.max(0, bi - 2); j <= Math.min(TILT_HB - 1, bi + 2); j++) { wsum += arr[j]; wv += arr[j] * (-12 + j * 0.5); }
+    var deg = wsum > 0 ? wv / wsum : 0;
+    var inPeak = 0;
+    for (var j2 = Math.max(0, bi - 3); j2 <= Math.min(TILT_HB - 1, bi + 3); j2++) inPeak += arr[j2];
+    var share = tot > 0 ? inPeak / tot : 0;
+    var energy = tot / Math.max(1, magN);
+    var conf = clamp(share * 1.55, 0, 1) * clamp(energy / 6, 0.1, 1);
+    return { deg: Math.round(deg * 10) / 10, share: Math.round(share * 1000) / 1000, conf: Math.round(conf * 100) / 100, energy: Math.round(energy * 10) / 10 };
+  }
+
+  /* 24×24 saliency grid + Hough-lite near-axis edge-angle histogram,
+   * reading the cached Sobel gradients (no second Sobel pass). */
+  function visionGridPass(gray, mag, gxA, gyA, w, h, mean, cellX, cellY, sal) {
+    var SG = 24;
+    sal.fill(0);
+    var RAD2DEG = 180 / Math.PI;
+    var hAng = new Float64Array(TILT_HB), vAng = new Float64Array(TILT_HB);
+    var hTot = 0, vTot = 0, magN = 0;
+    for (var yy = 1; yy < h - 1; yy++) {
+      var row = yy * w, srow = cellY[yy] * SG;
+      for (var xx = 1; xx < w - 1; xx++) {
+        var idx = row + xx;
+        var c = gray[idx];
+        var gx = gxA[idx], gy = gyA[idx];
+        var m = mag[idx];
+        magN++;
+        sal[srow + cellX[xx]] += m + 0.30 * Math.abs(c - mean);
+        if (m > 16) {
+          var agx = gx < 0 ? -gx : gx, agy = gy < 0 ? -gy : gy;
+          if (agy >= agx * 1.25 && agx <= agy * 0.2126) {
+            var th = gy < 0 ? gx / (-gy) : -gx / gy;
+            var th2 = th * th;
+            var dh = (th - th * th2 / 3 + th * th2 * th2 / 5) * RAD2DEG;
+            var bi = Math.round((dh + 12) * 2); if (bi < 0) bi = 0; if (bi >= TILT_HB) bi = TILT_HB - 1;
+            hAng[bi] += m; hTot += m;
+          } else if (agx >= agy * 1.25 && agy <= agx * 0.2126) {
+            var tv = gy / gx;
+            var tv2 = tv * tv;
+            var dv = (tv - tv * tv2 / 3 + tv * tv2 * tv2 / 5) * RAD2DEG;
+            var bj = Math.round((dv + 12) * 2); if (bj < 0) bj = 0; if (bj >= TILT_HB) bj = TILT_HB - 1;
+            vAng[bj] += m; vTot += m;
+          }
+        }
+      }
+    }
+    var hp = tiltPeak(hAng, hTot, magN), vp = tiltPeak(vAng, vTot, magN);
+    var tiltAxis = 'none', tiltSigned2 = 0, tiltConf = 0, tiltShare = 0;
+    if (hp.conf >= 0.12 && hp.conf >= vp.conf) { tiltAxis = 'h'; tiltSigned2 = hp.deg; tiltConf = hp.conf; tiltShare = hp.share; }
+    else if (vp.conf >= 0.12) { tiltAxis = 'v'; tiltSigned2 = vp.deg; tiltConf = vp.conf; tiltShare = vp.share; }
+    if (Math.abs(tiltSigned2) < 0.25) tiltSigned2 = 0;
+    return { hp: hp, vp: vp, tiltAxis: tiltAxis, tiltSigned2: tiltSigned2, tiltConf: tiltConf, tiltShare: tiltShare };
+  }
+
+  /* Subject vs background luminance/detail + leading-line alignment toward the subject. */
+  function visionSubjectStats(gray, mag, gxA, gyA, w, h, mask, bgMask, cellX, cellY, sCx, sCy) {
+    var SG = 24;
+    var diag = Math.sqrt(w * w + h * h);
+    var Sx = sCx * w, Sy = sCy * h;
+    var leadRad = 0.24 * diag;
+    var subjMagS = 0, subjMagN = 0, bgMagS = 0, bgMagN = 0, bgMagSq = 0;
+    var subjLumS = 0, subjLumN = 0, bgLumS = 0, bgLumN = 0;
+    var leadW = 0, leadTot = 0;
+    for (var yy = 1; yy < h - 1; yy += 2) {
+      var rw = yy * w, sry = cellY[yy] * SG;
+      var dyS = Sy - yy;
+      for (var xx = 1; xx < w - 1; xx += 2) {
+        var ci = sry + cellX[xx];
+        var idx = rw + xx;
+        var mq = mag[idx];
+        if (mask[ci]) { subjMagS += mq; subjMagN++; subjLumS += gray[idx]; subjLumN++; }
+        else if (bgMask[ci]) { bgMagS += mq; bgMagN++; bgMagSq += mq * mq; bgLumS += gray[idx]; bgLumN++; }
+        if (mq > 22) {
+          var gx = gxA[idx], gy = gyA[idx];
+          var dist = Math.abs((Sx - xx) * gx + dyS * gy) / mq;
+          leadTot += mq;
+          if (dist < leadRad) { var cl = 1 - dist / leadRad; leadW += mq * cl * cl; }
+        }
+      }
+    }
+    var subjMag = subjMagN ? subjMagS / subjMagN : 0;
+    var bgMag = bgMagN ? bgMagS / bgMagN : 0;
+    var bgClutter = bgMagN ? Math.sqrt(Math.max(0, bgMagSq / bgMagN - bgMag * bgMag)) : 0;
+    return {
+      subjMag: subjMag, bgMag: bgMag, bgClutter: bgClutter,
+      subjLum: subjLumN ? subjLumS / subjLumN : 0, bgLum: bgLumN ? bgLumS / bgLumN : 0,
+      leadShare: leadTot > 0 ? leadW / leadTot : 0
+    };
+  }
+
+  /* Negative space / edge-clipping + gaze weighting (human perception v8). */
+  var SPACE_IDEAL = {
+    portrait: [0.42, 0.68], landscape: [0.46, 0.78], night: [0.55, 0.82], astro: [0.45, 0.80],
+    arch: [0.42, 0.72], food: [0.45, 0.75], macro: [0.42, 0.75], street: [0.42, 0.75]
+  };
+  function computeSpaceGaze(mask, bgMask, sal, SG, sCx, sCy, genre, subjLum, bgLum, sepRatio, bgClutter, anchorFit, leadShare, style) {
+    var salMean = 0;
+    for (var k = 0; k < SG * SG; k++) salMean += sal[k];
+    salMean /= (SG * SG);
+    var subjCells = 0, borderSubj = 0, headCut = 0, sideCut = 0, botCut = 0, quietCells = 0;
+    for (var gy = 0; gy < SG; gy++) {
+      for (var gx = 0; gx < SG; gx++) {
+        var cid = gy * SG + gx;
+        if (mask[cid]) {
+          subjCells++;
+          if (gx === 0 || gx === SG - 1 || gy === 0 || gy === SG - 1) {
+            borderSubj++;
+            if (gy === 0) headCut = 1;
+            if (gx === 0 || gx === SG - 1) sideCut = 1;
+            if (gy === SG - 1) botCut = 1;
+          }
+        } else if (sal[cid] < salMean * 0.62) quietCells++;
+      }
+    }
+    var edgeClip = subjCells ? borderSubj / subjCells : 0;
+    var negSpace = quietCells / (SG * SG);
+    var ideal = (style && (style.minimal || 0) >= 0.5) ? [0.66, 0.86] : (SPACE_IDEAL[genre] || SPACE_IDEAL.street);
+    var spaceFit = 100;
+    if (negSpace < ideal[0]) spaceFit = 100 - (ideal[0] - negSpace) * 130;
+    else if (negSpace > ideal[1]) spaceFit = 100 - (negSpace - ideal[1]) * 110;
+    spaceFit = clamp(spaceFit, 35, 100);
+    var edgePen = Math.max(0, edgeClip - 0.05) * 220;
+    if (sideCut) edgePen += 4;
+    if (headCut && genre !== 'astro' && genre !== 'landscape') edgePen += 8; else if (headCut) edgePen += 2;
+    if (botCut && genre !== 'landscape' && genre !== 'night') edgePen += 4;
+    if (sCx < 0.04 || sCx > 0.96 || sCy < 0.04 || sCy > 0.96) edgePen += 6;
+    var spaceScore = clamp(spaceFit - edgePen, 0, 100);
+
+    var lumDiff = Math.abs(subjLum - bgLum);
+    var contrastN = ramp(lumDiff, 8, 55);
+    var sepN = ramp(sepRatio, 1.15, 3.0);
+    var leadN = ramp(leadShare, 0.05, 0.38);
+    var clutterN = 1 - ramp(bgClutter, 4, 14);
+    var gazeScore = clamp(100 * (0.30 * contrastN + 0.25 * sepN + 0.20 * leadN + 0.15 * anchorFit + 0.10 * clutterN), 0, 100);
+    return {
+      negSpace: Math.round(negSpace * 1000) / 1000, edgeClip: Math.round(edgeClip * 1000) / 1000,
+      subjCells: subjCells, borderSubj: borderSubj, headCut: headCut, sideCut: sideCut, botCut: botCut,
+      spaceFit: Math.round(spaceFit), spaceScore: Math.round(spaceScore),
+      subjectContrast: Math.round(lumDiff * 10) / 10, sepRatio: Math.round(sepRatio * 100) / 100,
+      bgClutter: Math.round(bgClutter * 10) / 10, leadingShare: Math.round(leadShare * 1000) / 1000,
+      anchorFit: Math.round(anchorFit * 100) / 100, gazeScore: Math.round(gazeScore)
+    };
+  }
+
+  /* v8: OKLab perceptual contrast · shadow/highlight detail · artificial HDR &
+   * over-saturation · time-of-day white-balance harmony · skin memory colour. */
+  function analyzeHuman(data, w, h, raw) {
+    var lin = linLut();
+    var histL = new Uint32Array(101);
+    var cnt = 0, sumL = 0, sumC = 0, sumC2 = 0, highC = 0, veryHighC = 0;
+    var skinN = 0, skinDc = 0, skinDh = 0;
+    var dESum = 0, dEN = 0;
+    var prevL = -1, prevA = 0, prevB = 0;
+    var step = 3;
+    for (var y = 0; y < h; y += step) {
+      var row = y * w * 4;
+      prevL = -1;
+      for (var x = 0; x < w; x += step) {
+        var p = row + x * 4;
+        var r = lin[data[p]], g = lin[data[p + 1]], b = lin[data[p + 2]];
+        var ll = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
+        var mm = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
+        var ss = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
+        var l_ = Math.cbrt(ll), m_ = Math.cbrt(mm), s_ = Math.cbrt(ss);
+        var L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+        var aa = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+        var bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+        var C = Math.sqrt(aa * aa + bb * bb);
+        var Li = L * 100;
+        var idx = Li < 0 ? 0 : (Li > 100 ? 100 : Li | 0);
+        histL[idx]++; cnt++; sumL += Li; sumC += C; sumC2 += C * C;
+        if (C > 0.13) highC++;
+        if (C > 0.18) veryHighC++;
+        if (prevL >= 0) {
+          var dL = (Li - prevL) * 0.01, da = aa - prevA, db = bb - prevB;
+          dESum += Math.sqrt(dL * dL + da * da + db * db); dEN++;
+        }
+        if (C > 0.020 && C < 0.18 && aa > -0.03 && bb > 0.005 && Li > 25 && Li < 90) {
+          var hue = Math.atan2(bb, aa) * 57.29577951308232;
+          if (hue >= 15 && hue <= 130) { skinN++; skinDc += Math.abs(C - 0.085); skinDh += Math.abs(hue - 52); }
+        }
+        prevL = Li; prevA = aa; prevB = bb;
+      }
+    }
+    function pHist(q) {
+      var target = cnt * q, acc = 0;
+      for (var k = 0; k < 101; k++) { acc += histL[k]; if (acc >= target) return k; }
+      return 100;
+    }
+    var p05 = pHist(0.05), p95 = pHist(0.95);
+    var spreadL = p95 - p05;
+    var meanL = cnt ? sumL / cnt : 0;
+    var meanC = cnt ? sumC / cnt : 0;
+    var overSatFrac = cnt ? highC / cnt : 0;
+    var veryHighFrac = cnt ? veryHighC / cnt : 0;
+    var okContrast = dEN ? dESum / dEN : 0;
+    var shN = 0, hiN = 0;
+    for (var k0 = 0; k0 < 5; k0++) shN += histL[k0];
+    for (var k1 = 98; k1 <= 100; k1++) hiN += histL[k1];
+    var shadowCrush = cnt ? shN / cnt : 0;
+    var hiClipPr = cnt ? hiN / cnt : 0;
+
+    var genre = (raw.sceneAuto && raw.sceneAuto.genre) || 'street';
+    var st = raw.style || {};
+    var lowKey = genre === 'night' || genre === 'astro' || (st.lowKey || 0) >= 0.45 || (st.silhouette || 0) >= 0.45;
+    var highKey = (st.highKey || 0) >= 0.45 || (st.silhouette || 0) >= 0.45 || (st.highContrast || 0) >= 0.6;
+    var shadowCrushN = lowKey ? clamp(Math.max(0, shadowCrush - 0.30) / 0.5, 0, 1) : clamp(shadowCrush / 0.20, 0, 1);
+    var hiClipN = highKey ? clamp(Math.max(0, hiClipPr - 0.20) / 0.5, 0, 1) : clamp(hiClipPr / 0.12, 0, 1);
+    var spreadN = lowKey ? ramp(spreadL, 16, 60) : (highKey ? ramp(spreadL, 22, 68) : ramp(spreadL, 28, 76));
+    var satRich = (raw.color && raw.color.satRich) || 0;
+    var micro = (raw.sharp && raw.sharp.microContrast) || 0;
+    var exMean = (raw.exposure && raw.exposure.mean) || 0;
+    var meanC0 = cnt ? sumC / cnt : 0;
+    var hdrRaw = clamp(0.46 * Math.min(1, Math.max(0, overSatFrac - 0.04) * 5) + 0.18 * ramp(meanC0, 0.085, 0.14) + 0.16 * ramp(satRich, 0.60, 0.90) + 0.14 * ramp(micro, 2.6, 5.5) * ramp(exMean, 70, 125) + 0.06 * Math.min(1, veryHighFrac * 10), 0, 1);
+    var hdrArtif = hdrRaw;
+    var percepScore = clamp(100 * (0.34 * spreadN + 0.16 * (1 - shadowCrushN) + 0.14 * (1 - hiClipN) + 0.36 * (1 - hdrArtif)), 0, 100);
+
+    /* --- time-of-day band + white-balance harmony --- */
+    var timeBand = 'unknown', timeSrc = 'none', hour = -1;
+    var exif = (raw.exif && raw.exif.found) ? raw.exif : null;
+    if (exif && exif.dateTimeOriginal) {
+      var mdt = /(\d{4})[:\-](\d{2})[:\-](\d{2})[ T](\d{2}):/.exec(exif.dateTimeOriginal);
+      if (mdt) { hour = parseInt(mdt[4], 10); timeSrc = 'exif'; }
+    }
+    if (hour >= 0) {
+      if (hour >= 21 || hour < 5) timeBand = 'night';
+      else if (hour >= 5 && hour < 7) timeBand = 'blue';
+      else if (hour >= 7 && hour < 9) timeBand = 'golden';
+      else if (hour >= 9 && hour < 16) timeBand = 'day';
+      else if (hour >= 16 && hour < 19) timeBand = 'golden';
+      else timeBand = 'blue';
+    } else {
+      var scn = raw.scene || {};
+      if (genre === 'night' || genre === 'astro') { timeBand = 'night'; timeSrc = 'scene'; }
+      else if ((scn.warmMidRatio || 0) > 0.26 && exMean >= 55 && exMean <= 175) { timeBand = 'golden'; timeSrc = 'scene'; }
+    }
+    var rbDev = (raw.wb && raw.wb.rbDev) || 0;
+    var wbHarmony = 80, expWarm = 0;
+    if (timeBand === 'golden') { expWarm = 0.07; wbHarmony = clamp(100 * (1 - clamp((Math.abs(rbDev - 0.07) - 0.03) / 0.13, 0, 1)), 0, 100); }
+    else if (timeBand === 'blue') { expWarm = -0.055; wbHarmony = clamp(100 * (1 - clamp((Math.abs(rbDev + 0.055) - 0.03) / 0.12, 0, 1)), 0, 100); }
+    else if (timeBand === 'day') { expWarm = 0; wbHarmony = clamp(100 * (1 - clamp((Math.abs(rbDev) - 0.025) / 0.09, 0, 1)), 0, 100); }
+    else if (timeBand === 'night') { expWarm = 0.02; wbHarmony = clamp(100 * (1 - clamp((Math.abs(rbDev - 0.02) - 0.04) / 0.14, 0, 1)), 0, 100); }
+    if (timeSrc === 'scene' && timeBand !== 'unknown') wbHarmony = clamp(65 + 0.35 * wbHarmony, 0, 100);
+
+    var skinMemory = 0, skinHueOK = 52, skinChromaOK = 0.085;
+    if (skinN >= 40) {
+      skinHueOK = 52; skinChromaOK = 0.085;
+      var dH = skinDh / skinN, dC = skinDc / skinN;
+      skinMemory = clamp(100 - dH * 1.4 - dC * 500, 0, 100);
+    }
+    var moodScore = skinN >= 40 ? clamp(0.55 * wbHarmony + 0.45 * skinMemory, 0, 100) : wbHarmony;
+    return {
+      v: 1,
+      percep: {
+        meanL: Math.round(meanL * 10) / 10, spreadL: spreadL, p05: p05, p95: p95,
+        okContrast: Math.round(okContrast * 1000) / 1000, meanChroma: Math.round(meanC * 1000) / 1000,
+        overSat: Math.round(overSatFrac * 1000) / 1000, veryHighChroma: Math.round(veryHighFrac * 1000) / 1000,
+        shadowCrush: Math.round(shadowCrush * 1000) / 1000, hiClip: Math.round(hiClipPr * 1000) / 1000,
+        hdrArtif: Math.round(hdrArtif * 100) / 100, hdrRaw: Math.round(hdrRaw * 100) / 100,
+        overSatEff: Math.round(overSatFrac * 1000) / 1000, prot: 0, percepScore: Math.round(percepScore)
+      },
+      colorMood: {
+        timeBand: timeBand, timeSrc: timeSrc, hour: hour, expectWarm: expWarm,
+        wbHarmony: Math.round(wbHarmony), skinMemory: Math.round(skinMemory), skinSamples: skinN,
+        skinHueOK: skinHueOK, skinChromaOK: skinChromaOK, moodScore: Math.round(moodScore)
+      }
+    };
+  }
+
+  function analyzeVision(data, width, height, raw) {
+    var w = width | 0, h = height | 0, n = w * h;
+    if (n <= 0 || !data || data.length < n * 4) return null;
+    var A = getArena(n, w, h);
+    var reuse = (_pass.data === data && _pass.w === w && _pass.h === h);
+    var gray = A.gray, mag = A.mag, gxA = A.gx, gyA = A.gy, hist = A.hist;
+    var mean;
+    if (reuse) {
+      mean = _pass.mean;
+    } else {
+      var sumY = 0;
+      hist.fill(0);
+      for (var i0 = 0, p0 = 0; i0 < n; i0++, p0 += 4) {
+        var yv0 = 0.2126 * data[p0] + 0.7152 * data[p0 + 1] + 0.0722 * data[p0 + 2];
+        gray[i0] = yv0; sumY += yv0;
+        var yi0 = yv0 < 0 ? 0 : (yv0 > 255 ? 255 : yv0 | 0);
+        hist[yi0]++;
+      }
+      mean = sumY / n;
+      _sobelEdgeMean = sobelOnly(gray, w, h, A);
+    }
+    function pctAt(q) { return histPct(hist, n, q); }
+    var p01 = pctAt(0.01), p05 = pctAt(0.05), p99 = pctAt(0.99), p995 = pctAt(0.995);
+
+    /* ---- highlight / shadow rolloff & clipping area ---- */
+    var hiClipN = 0, loClipN = 0;
+    for (var hb = 253; hb < 256; hb++) hiClipN += hist[hb];
+    for (var lb = 0; lb <= 2; lb++) loClipN += hist[lb];
+    var clipHiArea = hiClipN / n, clipLoArea = loClipN / n;
+    var hiSoftN = 0, loSoftN = 0;
+    for (var h2 = 232; h2 <= 252; h2++) hiSoftN += hist[h2];
+    for (var l2 = 3; l2 <= 22; l2++) loSoftN += hist[l2];
+    var hiShoulder = (hiSoftN + hiClipN) > n * 0.002 ? hiSoftN / (hiSoftN + hiClipN * 1.2 + 1) : 0.82;
+    var loShoulder = (loSoftN + loClipN) > n * 0.002 ? loSoftN / (loSoftN + loClipN * 0.9 + 1) : 0.82;
+    var nearWhite = 0; for (var w2 = 250; w2 <= 254; w2++) nearWhite += hist[w2];
+    var harshHi = hist[255] / (hist[255] + nearWhite * 0.7 + 1);
+    var nearBlack = 0; for (var b2 = 1; b2 <= 5; b2++) nearBlack += hist[b2];
+    var harshLo = hist[0] / (hist[0] + nearBlack * 0.7 + 1);
+    var rollHi = clamp(hiShoulder * (1 - 0.40 * harshHi), 0, 1);
+    var rollLo = clamp(loShoulder * (1 - 0.40 * harshLo), 0, 1);
+    var drStops = Math.log2((p995 + 8) / (p01 + 8));
+
+    /* ---- 24×24 saliency grid + Hough-lite angle histogram (cached gradients) ---- */
+    var SG = 24;
+    var sal = A.sal24;
+    var cellX = new Int32Array(w), cellY = new Int32Array(h);
+    for (var cx0 = 0; cx0 < w; cx0++) cellX[cx0] = Math.min(SG - 1, Math.floor(cx0 / w * SG));
+    for (var cy0 = 0; cy0 < h; cy0++) cellY[cy0] = Math.min(SG - 1, Math.floor(cy0 / h * SG));
+    var GPR = visionGridPass(gray, mag, gxA, gyA, w, h, mean, cellX, cellY, sal);
+    var hp = GPR.hp, vp = GPR.vp;
+    var tiltAxis = GPR.tiltAxis, tiltSigned2 = GPR.tiltSigned2, tiltConf = GPR.tiltConf, tiltShare = GPR.tiltShare;
+    var edgeMean = reuse ? _pass.edgeMean : (_sobelEdgeMean || 0);
+
+    /* ---- saliency → subject mask, background separation & bokeh quality ---- */
+    var salMean = 0, salPeak = 0, peakIdx = 0, salTot = 0;
+    for (var sk = 0; sk < SG * SG; sk++) { salMean += sal[sk]; salTot += sal[sk]; if (sal[sk] > salPeak) { salPeak = sal[sk]; peakIdx = sk; } }
+    salMean /= (SG * SG);
+    var salSq = 0;
+    for (var sk2 = 0; sk2 < SG * SG; sk2++) { var dQ = sal[sk2] - salMean; salSq += dQ * dQ; }
+    var salStd = Math.sqrt(salSq / (SG * SG));
+    var salSorted = Array.prototype.slice.call(sal).sort(function (a, b) { return b - a; });
+    var topN = Math.max(1, Math.round(SG * SG * 0.10));
+    var topSum = 0; for (var tk = 0; tk < topN; tk++) topSum += salSorted[tk];
+    var salConc = salTot > 1e-6 ? topSum / salTot : 0.10;
+    var salStrength = salMean > 1e-6 ? salPeak / salMean : 1;
+    var mask = new Uint8Array(SG * SG);
+    var thrS = salMean + 0.55 * salStd;
+    var subjCells = 0, sCxW = 0, sCyW = 0, sW = 0;
+    for (var mk = 0; mk < SG * SG; mk++) {
+      if (sal[mk] >= thrS && sal[mk] > salMean * 1.05) {
+        mask[mk] = 1; subjCells++; sW += sal[mk];
+        sCxW += ((mk % SG) + 0.5) * sal[mk]; sCyW += (Math.floor(mk / SG) + 0.5) * sal[mk];
+      }
+    }
+    var sCx = sW > 0 ? (sCxW / sW) / SG : ((peakIdx % SG) + 0.5) / SG;
+    var sCy = sW > 0 ? (sCyW / sW) / SG : (Math.floor(peakIdx / SG) + 0.5) / SG;
+    var bgMask = new Uint8Array(SG * SG);
+    for (var by0 = 0; by0 < SG; by0++) {
+      for (var bx0 = 0; bx0 < SG; bx0++) {
+        var cid = by0 * SG + bx0;
+        if (mask[cid]) continue;
+        var touch = false;
+        for (var ny0 = -1; ny0 <= 1 && !touch; ny0++) for (var nx0 = -1; nx0 <= 1; nx0++) {
+          var qy = by0 + ny0, qx = bx0 + nx0;
+          if (qy < 0 || qy >= SG || qx < 0 || qx >= SG) continue;
+          if (mask[qy * SG + qx]) { touch = true; break; }
+        }
+        if (!touch) bgMask[cid] = 1;
+      }
+    }
+    var SB = visionSubjectStats(gray, mag, gxA, gyA, w, h, mask, bgMask, cellX, cellY, sCx, sCy);
+    var subjMag = SB.subjMag, bgMag = SB.bgMag, bgClutter = SB.bgClutter;
+    var sepRatio = (subjMag + 0.5) / (bgMag + 0.5);
+    var subjectSharpN = ramp(subjMag, 9, 44);
+    var bgSmoothN = 1 - ramp(bgMag, 5, 26);
+    var bokehQ = clamp(0.32 * subjectSharpN + 0.38 * bgSmoothN + 0.30 * ramp(sepRatio, 1.15, 3.2), 0, 1);
+    var anchors = [[1 / 3, 1 / 3], [2 / 3, 1 / 3], [1 / 3, 2 / 3], [2 / 3, 2 / 3], [0.5, 0.5]];
+    var bestDist = 9, anchorWhere = 'center';
+    var diag = Math.sqrt(w * w + h * h);
+    for (var ai = 0; ai < anchors.length; ai++) {
+      var adx = (sCx - anchors[ai][0]) * w, ady = (sCy - anchors[ai][1]) * h;
+      var dist = Math.sqrt(adx * adx + ady * ady) / diag;
+      if (dist < bestDist) { bestDist = dist; anchorWhere = ai < 4 ? 'thirds' : 'center'; }
+    }
+    var anchorFit = clamp(1 - bestDist / 0.24, 0, 1);
+    var subjShare = subjCells / (SG * SG);
+    var salScore = clamp(100 * (0.42 * ramp(salConc, 0.10, 0.36) + 0.28 * anchorFit + 0.18 * ramp(salStrength, 1.5, 4.5) + 0.12 * ramp(subjShare, 0.04, 0.30)), 0, 100);
+
+    /* ---- colour families (60-30-10), skin chroma vector, cast ---- */
+    var FAM = passFamilies(data, w, h, A);
+    var fam = A.fam;
+    var skinC = FAM.skinC, skinCbS = FAM.skinCbS, skinCrS = FAM.skinCrS, sampleN = FAM.sampleN;
+    var nR = FAM.nR, nG = FAM.nG, nB = FAM.nB, nC = FAM.nC;
     var famTot = 0; for (var fk = 0; fk < 9; fk++) famTot += fam[fk];
     var shares = [];
     for (var fk2 = 0; fk2 < 9; fk2++) shares.push({ i: fk2, s: famTot > 0 ? fam[fk2] / famTot : 0 });
@@ -1262,8 +1510,20 @@
       castScore = clamp(100 - (Math.max(0, Math.abs(castRb2) - 0.055) * 480 + Math.max(0, Math.abs(castTint2) - 0.030) * 560), 0, 100);
     }
 
+    /* ---- v8 human perception: negative space / edge-clip / gaze + OKLab ---- */
+    var genre0 = (raw && raw.sceneAuto && raw.sceneAuto.genre) || 'street';
+    var sg = computeSpaceGaze(mask, bgMask, sal, SG, sCx, sCy, genre0, SB.subjLum, SB.bgLum, sepRatio, bgClutter, anchorFit, SB.leadShare, raw && raw.style);
+    var hum = analyzeHuman(data, w, h, raw || {});
+    var human = {
+      v: 1,
+      space: sg, gaze: sg, percep: hum.percep, colorMood: hum.colorMood,
+      spaceScore: sg.spaceScore, gazeScore: sg.gazeScore,
+      percepScore: hum.percep.percepScore, wbHarmony: hum.colorMood.wbHarmony,
+      skinMemory: hum.colorMood.skinMemory, moodScore: hum.colorMood.moodScore
+    };
+
     return {
-      v: 7,
+      v: 8,
       tonal: {
         clipHiArea: Math.round(clipHiArea * 1e4) / 1e4, clipLoArea: Math.round(clipLoArea * 1e4) / 1e4,
         hiShoulder: Math.round(hiShoulder * 1000) / 1000, loShoulder: Math.round(loShoulder * 1000) / 1000,
@@ -1277,7 +1537,8 @@
         subjectShare: Math.round(subjShare * 1000) / 1000, anchorFit: Math.round(anchorFit * 100) / 100,
         anchorWhere: anchorWhere, subjectSharp: Math.round(subjMag * 10) / 10, bgMag: Math.round(bgMag * 10) / 10,
         bgClutter: Math.round(bgClutter * 10) / 10, sepRatio: Math.round(sepRatio * 100) / 100,
-        bokehQ: Math.round(bokehQ * 100) / 100, salScore: Math.round(salScore)
+        bokehQ: Math.round(bokehQ * 100) / 100, salScore: Math.round(salScore),
+        subjLum: Math.round(SB.subjLum * 10) / 10, bgLum: Math.round(SB.bgLum * 10) / 10
       },
       color: {
         rule6030: Math.round(rule6030), harmonyType: harmonyType, harmonyScore: Math.round(harmony2), harmonyTypeScore: typeScore,
@@ -1291,6 +1552,7 @@
         axis: tiltAxis, deg: Math.abs(tiltSigned2), signed: tiltSigned2, conf: tiltConf, share: tiltShare,
         hDeg: hp.deg, hShare: hp.share, hConf: hp.conf, vDeg: vp.deg, vShare: vp.share, vConf: vp.conf
       },
+      human: human,
       edgeMean: Math.round(edgeMean * 10) / 10
     };
   }
@@ -1422,37 +1684,80 @@
   }
 
 
-  function analyzePixels(data, width, height) {
-    var w = width | 0, h = height | 0;
-    var n = w * h;
-    if (n <= 0 || !data || data.length < n * 4) return null;
+  /* ------------------------------------------------------------------ */
+  /* v8 performance: arena buffers + small hot-loop passes               */
+  /* v9 kept one giant analyzePixels() above V8/TurboFan's bytecode size */
+  /* limit, so the per-pixel sweeps ran unoptimised (~82 ms / 480×360).  */
+  /* v8 splits every pixel sweep into a small optimisable pass and reuses */
+  /* one typed-array arena across analyzePixels → analyzeVision → comp30. */
+  /* ------------------------------------------------------------------ */
 
-    var gray = new Float32Array(n);
-    var hist = new Uint32Array(256);
-    var hueHist = new Float32Array(12);
+  var _arena = null;
+  var _pass = { data: null, w: 0, h: 0, mean: 0, edgeMean: 0 };
+  var _sobelEdgeMean = 0;
+
+  function makeArena(n, w, h) {
+    return {
+      n: n, w: w, h: h,
+      gray: new Float32Array(n), lap: new Float32Array(n), mag: new Float32Array(n),
+      gx: new Float32Array(n), gy: new Float32Array(n),
+      hist: new Uint32Array(256), hueHist: new Float32Array(12),
+      orientHist: new Float64Array(90), centerOrient: new Float64Array(90),
+      zoneFrac: new Float32Array(11), skinGrid: new Float32Array(196),
+      zR: new Float64Array(3), zG: new Float64Array(3), zB: new Float64Array(3), zN: new Float64Array(3),
+      nzR: new Float64Array(3), nzG: new Float64Array(3), nzB: new Float64Array(3), nzN: new Float64Array(3),
+      integ: new Float64Array((w + 1) * (h + 1)), shBuf: new Float64Array(Math.max(w, h) + 4),
+      fam: new Float64Array(9), sal24: new Float32Array(576), seenCell: new Uint8Array(1)
+    };
+  }
+  function getArena(n, w, h) {
+    var a = _arena;
+    if (!a || a.n !== n) { _arena = a = makeArena(n, w, h); }
+    else if (a.w !== w || a.h !== h) {
+      a.w = w; a.h = h;
+      a.integ = new Float64Array((w + 1) * (h + 1));
+      a.shBuf = new Float64Array(Math.max(w, h) + 4);
+    }
+    return a;
+  }
+
+  function histPct(hist, n, q) {
+    var target = n * q, acc = 0;
+    for (var k = 0; k < 256; k++) { acc += hist[k]; if (acc >= target) return k; }
+    return 255;
+  }
+
+  /* ---- pass 1: one sweep over pixels — luminance, WB zones, hue histogram, skin grid ---- */
+  function passMain(data, w, h, A) {
+    var gray = A.gray, hist = A.hist, hueHist = A.hueHist, skinGrid = A.skinGrid;
+    var zR = A.zR, zG = A.zG, zB = A.zB, zN = A.zN, nzR = A.nzR, nzG = A.nzG, nzB = A.nzB, nzN = A.nzN;
+    hist.fill(0); hueHist.fill(0); skinGrid.fill(0);
+    for (var z0 = 0; z0 < 3; z0++) { zR[z0] = 0; zG[z0] = 0; zB[z0] = 0; zN[z0] = 0; nzR[z0] = 0; nzG[z0] = 0; nzB[z0] = 0; nzN[z0] = 0; }
     var sumY = 0, sumY2 = 0;
     var satSum = 0, satCount = 0, richCount = 0, oversatCount = 0, hueW = 0;
     var wbR = 0, wbG = 0, wbB = 0, wbCnt = 0;
-    var nR = 0, nG = 0, nB = 0, nCnt = 0; // near-neutral pixels (whites/grays) for WB
-    var nzR = [0, 0, 0], nzG = [0, 0, 0], nzB = [0, 0, 0], nzN = [0, 0, 0];
-    var zR = [0, 0, 0], zG = [0, 0, 0], zB = [0, 0, 0], zN = [0, 0, 0];
+    var nR = 0, nG = 0, nB = 0, nCnt = 0;
     var greenCnt = 0, blueCnt = 0, warmCnt = 0, warmMidCnt = 0, neonCnt = 0, darkCnt = 0, brightCnt = 0;
     var skyCnt = 0, topCnt = 0;
     var topLumS = 0, topLumN = 0, botLumS = 0, botLumN = 0;
     var rgSum = 0, rg2 = 0, ybSum = 0, yb2 = 0;
     var dRG = 0, dRG2 = 0, dN = 0;
     var skinCnt = 0, skinX = 0, skinY = 0, skinHueSum = 0, skinSatSum = 0, skinVSum = 0, skinLumSum = 0;
-    var skinClusterCnt = 0;
     var outerBright = 0;
     var G = 14;
-    var skinGrid = new Float32Array(G * G);
     var cxW = w / 2, cyH = h / 2;
     var minDim0 = Math.min(w, h);
-    var cRx = 0.24 * minDim0, cRy = 0.24 * minDim0;
+    var invRx = 1 / (0.24 * minDim0), invRy = 1 / (0.24 * minDim0);
     var centerCnt = 0, centerSat = 0, centerY = 0, centerWarmSat = 0;
     var outerCnt = 0, outerSat = 0, outerY = 0;
+    var topRowLim = h * 0.40, botRowLim = h * 0.60, skyRowLim = h * 0.45;
+    var gxScale = G / w, gyScale = G / h;
 
     for (var yy0 = 0, i = 0, p = 0; yy0 < h; yy0++) {
+      var dy0 = (yy0 - cyH) * invRy;
+      var rowTop = yy0 < topRowLim, rowBot = yy0 >= botRowLim, rowSky = yy0 < skyRowLim;
+      var gyCell = (yy0 * gyScale) | 0; if (gyCell > G - 1) gyCell = G - 1;
+      var gyRow = gyCell * G;
       for (var xx0 = 0; xx0 < w; xx0++, i++, p += 4) {
         var r = data[p], g = data[p + 1], b = data[p + 2];
         var y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -1463,7 +1768,7 @@
 
         var mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
         var mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
-        var v = mx / 255;
+        var v = mx * 0.00392156862745098;
         var s = mx > 0 ? (mx - mn) / mx : 0;
 
         if (v >= 0.08) { wbR += r; wbG += g; wbB += b; wbCnt++; }
@@ -1474,13 +1779,14 @@
           nzR[zi] += r; nzG[zi] += g; nzB[zi] += b; nzN[zi]++;
         }
 
+        var hue = -1;
         if (v >= 0.20) {
           satSum += s; satCount++;
           if (s >= 0.18 && v >= 0.18 && v <= 0.96) richCount++;
           if (s >= 0.35 && v >= 0.55) neonCnt++;
           if (s > 0.10) {
-            var hue = hueOf(r, g, b, mx, mn);
-            var bin = Math.floor(hue / 30) % 12;
+            hue = hueOf(r, g, b, mx, mn);
+            var bin = (hue * 0.03333333333333333) | 0; if (bin > 11) bin = 11;
             var wgt = s * v;
             hueHist[bin] += wgt;
             hueW += wgt;
@@ -1499,68 +1805,362 @@
         var rgv = r - g, ybv = 0.5 * (r + g) - b;
         rgSum += rgv; rg2 += rgv * rgv; ybSum += ybv; yb2 += ybv * ybv;
 
-        // sky-ish pixels in top 45% of the frame
-        if (yy0 < h * 0.40) { topLumS += y; topLumN++; }
-        if (yy0 >= h * 0.60) { botLumS += y; botLumN++; }
-        if (yy0 < h * 0.45) {
+        if (rowTop) { topLumS += y; topLumN++; }
+        if (rowBot) { botLumS += y; botLumN++; }
+        if (rowSky) {
           topCnt++;
           if ((b > r + 10 && b >= g - 8 && v > 0.32 && s < 0.6) || (y > 175 && s < 0.16)) skyCnt++;
         }
 
-        // centre / outer ellipses for subject-zone statistics
-        var ndx = (xx0 - cxW) / cRx, ndy = (yy0 - cyH) / cRy;
+        var ndx = (xx0 - cxW) * invRx, ndy = dy0;
         var rr2 = ndx * ndx + ndy * ndy;
         if (rr2 <= 1) {
           centerCnt++; centerSat += s; centerY += y;
-          if (s > 0.32 && v > 0.2) {
-            var hc = hueOf(r, g, b, mx, mn);
-            if (hc <= 70 || hc >= 350) centerWarmSat++;
-          }
+          if (s > 0.32 && v > 0.2 && hue >= 0 && (hue <= 70 || hue >= 350)) centerWarmSat++;
         } else if (rr2 > 2.1) {
           outerCnt++; outerSat += s; outerY += y;
           if (y > 185) outerBright++;
         }
 
-        // skin tone (YCbCr + RGB guard), excluding near-neutral/bright walls
         if (y > 52 && s >= 0.12 && s <= 0.62 && v >= 0.2 && r > g && r > b) {
           var cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
           var cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
           if (cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173) {
-            var sh = hueOf(r, g, b, mx, mn);
-            if (sh >= 5 && sh <= 40 && v >= 0.25 && v <= 0.95 && s >= 0.15 && s <= 0.60) {
+            if (hue >= 5 && hue <= 40 && v >= 0.25 && v <= 0.95 && s >= 0.15 && s <= 0.60) {
               skinCnt++; skinX += xx0; skinY += yy0;
-              skinHueSum += sh; skinSatSum += s; skinVSum += v; skinLumSum += y;
-              var gx0 = Math.min(G - 1, Math.floor(xx0 / w * G));
-              var gy0 = Math.min(G - 1, Math.floor(yy0 / h * G));
-              skinGrid[gy0 * G + gx0]++;
+              skinHueSum += hue; skinSatSum += s; skinVSum += v; skinLumSum += y;
+              var gxCell = (xx0 * gxScale) | 0; if (gxCell > G - 1) gxCell = G - 1;
+              skinGrid[gyRow + gxCell]++;
             }
           }
         }
       }
     }
+    return { sumY: sumY, sumY2: sumY2, satSum: satSum, satCount: satCount, richCount: richCount, oversatCount: oversatCount,
+      hueW: hueW, wbR: wbR, wbG: wbG, wbB: wbB, wbCnt: wbCnt, nR: nR, nG: nG, nB: nB, nCnt: nCnt,
+      greenCnt: greenCnt, blueCnt: blueCnt, warmCnt: warmCnt, warmMidCnt: warmMidCnt, neonCnt: neonCnt,
+      darkCnt: darkCnt, brightCnt: brightCnt, skyCnt: skyCnt, topCnt: topCnt, topLumS: topLumS, topLumN: topLumN,
+      botLumS: botLumS, botLumN: botLumN, rgSum: rgSum, rg2: rg2, ybSum: ybSum, yb2: yb2, dRG: dRG, dRG2: dRG2, dN: dN,
+      skinCnt: skinCnt, skinX: skinX, skinY: skinY, skinHueSum: skinHueSum, skinSatSum: skinSatSum, skinVSum: skinVSum, skinLumSum: skinLumSum,
+      outerBright: outerBright, centerCnt: centerCnt, centerSat: centerSat, centerY: centerY, centerWarmSat: centerWarmSat,
+      outerCnt: outerCnt, outerSat: outerSat, outerY: outerY };
+  }
+
+  /* ---- pass 2: Laplacian + Sobel + orientation histogram + visual weight ---- */
+  function passGrad(gray, w, h, mean, cxW, cyH, minDim0, A) {
+    var lap = A.lap, mag = A.mag, gxArr = A.gx, gyArr = A.gy;
+    var orientHist = A.orientHist, centerOrient = A.centerOrient;
+    orientHist.fill(0); centerOrient.fill(0);
+    var lapSum = 0, lapSq = 0, lapCnt = 0;
+    var sumMag = 0, magCnt = 0, sumG2 = 0;
+    var gxE = 0, gyE = 0, jxy = 0;
+    var RAD2DEG = 180 / Math.PI;
+    var cRad = 0.15 * minDim0, oRad = 0.34 * minDim0;
+    var cRad2 = cRad * cRad, oRad2 = oRad * oRad;
+    var centerGxE = 0, centerGyE = 0, centerOrientTot = 0;
+    var centerLapS = 0, centerLapS2 = 0, centerLapN = 0, centerAbsLap = 0;
+    var outerLapS = 0, outerLapS2 = 0, outerLapN = 0, outerAbsLap = 0;
+    var innerMagS = 0, innerMagN = 0, outerMagS = 0, outerMagN = 0;
+    var borderMagS = 0, borderMagN = 0, intMagS = 0, intMagN = 0;
+    var leftW = 0, rightW = 0, topW = 0, botW = 0;
+    var bXL = w * 0.055, bXR = w * 0.945, bYT = h * 0.055, bYB = h * 0.945;
+    var iXL = w * 0.12, iXR = w * 0.88, iYT = h * 0.12, iYB = h * 0.88;
+    var halfW = w * 0.5, halfH = h * 0.5;
+
+    for (var yy = 1; yy < h - 1; yy++) {
+      var row = yy * w;
+      var dy = yy - cyH, dy2 = dy * dy;
+      var borderY = yy < bYT || yy > bYB;
+      var intY = yy > iYT && yy < iYB;
+      var topHalf = yy < halfH;
+      var evenY = (yy & 1) === 0;
+      for (var xx = 1; xx < w - 1; xx++) {
+        var ii = row + xx;
+        var c = gray[ii], l = gray[ii - 1], rr = gray[ii + 1], u = gray[ii - w], d = gray[ii + w];
+        var lp = 4 * c - l - rr - u - d;
+        lap[ii] = lp;
+        lapSum += lp; lapSq += lp * lp; lapCnt++;
+
+        var tl = gray[ii - w - 1], tr = gray[ii - w + 1], bl = gray[ii + w - 1], br = gray[ii + w + 1];
+        var gx = (tr + 2 * rr + br) - (tl + 2 * l + bl);
+        var gy = (bl + 2 * d + br) - (tl + 2 * u + tr);
+        var e2 = gx * gx + gy * gy;
+        var m = Math.sqrt(e2);
+        mag[ii] = m;
+        sumMag += m; magCnt++;
+        sumG2 += e2;
+        gxE += gx * gx; gyE += gy * gy; jxy += gx * gy;
+        gxArr[ii] = gx; gyArr[ii] = gy;
+        var ev = evenY && (xx & 1) === 0 && e2 > 16;
+        if (ev) {
+          var ang = Math.atan2(gy, gx) * RAD2DEG + 90;
+          ang = ang % 90; if (ang < 0) ang += 90;
+          orientHist[ang | 0] += e2 * 4;
+        }
+        var dx = xx - cxW;
+        var dr2 = dx * dx + dy2;
+        if (dr2 <= cRad2) {
+          centerLapS += lp; centerLapS2 += lp * lp; centerLapN++;
+          centerAbsLap += lp < 0 ? -lp : lp;
+          innerMagS += m; innerMagN++;
+          centerGxE += gx * gx; centerGyE += gy * gy;
+          if (ev) {
+            var angC = Math.atan2(gy, gx) * RAD2DEG + 90;
+            angC = angC % 90; if (angC < 0) angC += 90;
+            centerOrient[angC | 0] += e2 * 4; centerOrientTot += e2 * 4;
+          }
+        } else if (dr2 >= oRad2) {
+          outerLapS += lp; outerLapS2 += lp * lp; outerLapN++;
+          outerAbsLap += lp < 0 ? -lp : lp;
+          outerMagS += m; outerMagN++;
+        }
+        if (borderY || xx < bXL || xx > bXR) { borderMagS += m; borderMagN++; }
+        else if (intY && xx > iXL && xx < iXR) { intMagS += m; intMagN++; }
+        var wt = m + Math.abs(c - mean) * 0.75;
+        if (xx < halfW) leftW += wt; else rightW += wt;
+        if (topHalf) topW += wt; else botW += wt;
+      }
+    }
+    return { lapSum: lapSum, lapSq: lapSq, lapCnt: lapCnt, sumMag: sumMag, magCnt: magCnt, sumG2: sumG2,
+      gxE: gxE, gyE: gyE, jxy: jxy, centerGxE: centerGxE, centerGyE: centerGyE, centerLapS: centerLapS,
+      centerLapS2: centerLapS2, centerLapN: centerLapN, centerAbsLap: centerAbsLap, outerLapS: outerLapS,
+      outerLapS2: outerLapS2, outerLapN: outerLapN, outerAbsLap: outerAbsLap, innerMagS: innerMagS, innerMagN: innerMagN,
+      outerMagS: outerMagS, outerMagN: outerMagN, borderMagS: borderMagS, borderMagN: borderMagN, intMagS: intMagS,
+      intMagN: intMagN, leftW: leftW, rightW: rightW, topW: topW, botW: botW, centerOrientTot: centerOrientTot };
+  }
+
+  /* ---- pass 3: flat-region noise cross-check (luminance + chroma) ---- */
+  function passFlatNoise(data, gray, mag, w, h) {
+    var flatDiffSq = 0, flatDiffN = 0, flatChromaSq = 0;
+    for (var ny = 1; ny < h - 1; ny += 2) {
+      var nrow = ny * w;
+      for (var nx = 1; nx < w - 1; nx += 2) {
+        var ni = nrow + nx;
+        if (mag[ni] < 18) {
+          var dd = gray[ni] - gray[ni + 1];
+          flatDiffSq += dd * dd; flatDiffN++;
+          var p4 = ni * 4;
+          var rg1 = data[p4] - data[p4 + 1];
+          var rg2b = data[p4 + 4] - data[p4 + 5];
+          var dc = rg1 - rg2b;
+          flatChromaSq += dc * dc;
+        }
+      }
+    }
+    return { flatDiffSq: flatDiffSq, flatDiffN: flatDiffN, flatChromaSq: flatChromaSq };
+  }
+
+  /* ---- pass 4: integral image + point-source (star / lamp) detector ---- */
+  function passPoints(gray, w, h, minDim0, A) {
+    var integ = A.integ;
+    var stride = w + 1;
+    for (var iy = 0; iy < h; iy++) {
+      var rowSum = 0;
+      var ry = iy * w, iz = (iy + 1) * stride, pz = iy * stride;
+      for (var ix = 0; ix < w; ix++) {
+        rowSum += gray[ry + ix];
+        integ[iz + ix + 1] = integ[pz + ix + 1] + rowSum;
+      }
+    }
+    var rad = Math.max(2, Math.round(minDim0 * 0.012));
+    var cellSize = Math.max(4, Math.round(minDim0 / 56));
+    var gw = Math.ceil(w / cellSize), gh = Math.ceil(h / cellSize);
+    var seenCell = A.seenCell;
+    if (seenCell.length < gw * gh) { seenCell = A.seenCell = new Uint8Array(gw * gh); }
+    else seenCell.fill(0, 0, gw * gh);
+    var pointCount = 0, pointPeaks = 0, pointTop = 0, pointBot = 0;
+    var boxN = (2 * rad + 1) * (2 * rad + 1);
+    var topLim = h * 0.65;
+    for (var py = rad + 1; py < h - rad - 1; py++) {
+      var prow = py * w;
+      for (var px = rad + 1; px < w - rad - 1; px++) {
+        var pi2 = prow + px;
+        var gv = gray[pi2];
+        if (gv < 135) continue;
+        if (gv < gray[pi2 - 1] || gv < gray[pi2 + 1] || gv < gray[pi2 - w] || gv < gray[pi2 + w]) continue;
+        var x0i = px - rad, x1i = px + rad + 1, y0i = py - rad, y1i = py + rad + 1;
+        var sumBox = integ[y1i * stride + x1i] - integ[y0i * stride + x1i] - integ[y1i * stride + x0i] + integ[y0i * stride + x0i];
+        var lmean = sumBox / boxN;
+        if (gv > lmean * 2.0 + 20) {
+          pointPeaks++;
+          var cxi = (px / cellSize) | 0, cyi = (py / cellSize) | 0;
+          var ci = cyi * gw + cxi;
+          if (!seenCell[ci]) {
+            seenCell[ci] = 1; pointCount++;
+            if (py < topLim) pointTop++; else pointBot++;
+          }
+        }
+      }
+    }
+    return { pointCount: pointCount, pointPeaks: pointPeaks, pointTop: pointTop, pointBot: pointBot };
+  }
+
+  function regionLapVar(lap, w, h, cx0, cy0, rad) {
+    var x0 = Math.max(1, Math.floor(cx0 - rad)), x1 = Math.min(w - 2, Math.ceil(cx0 + rad));
+    var y0 = Math.max(1, Math.floor(cy0 - rad)), y1 = Math.min(h - 2, Math.ceil(cy0 + rad));
+    if (x1 < x0 || y1 < y0) return 0;
+    var cnt = 0, s = 0, s2 = 0;
+    for (var ry = y0; ry <= y1; ry++) {
+      var rw = ry * w;
+      for (var rx = x0; rx <= x1; rx++) { var vv = lap[rw + rx]; s += vv; s2 += vv * vv; cnt++; }
+    }
+    if (!cnt) return 0;
+    var mu = s / cnt;
+    return Math.max(0, s2 / cnt - mu * mu);
+  }
+
+  function boxMeanMag(mag, w, h, cx0, cy0, rad) {
+    var x0 = Math.max(1, Math.floor(cx0 - rad)), x1 = Math.min(w - 2, Math.ceil(cx0 + rad));
+    var y0 = Math.max(1, Math.floor(cy0 - rad)), y1 = Math.min(h - 2, Math.ceil(cy0 + rad));
+    var cnt = 0, s = 0;
+    for (var ry = y0; ry <= y1; ry++) {
+      var rw = ry * w;
+      for (var rx = x0; rx <= x1; rx++) { s += mag[rw + rx]; cnt++; }
+    }
+    return cnt ? s / cnt : 0;
+  }
+
+  /* axis alignment by shear (Radon-like) over dominant-direction edge pixels. */
+  function shearAxis(gxArr, gyArr, w, h, shBuf) {
+    var cx = (w - 1) / 2, cy = (h - 1) / 2;
+    var pts = [], total = 0;
+    for (var y = 1; y < h - 1; y++) {
+      var row = y * w;
+      for (var x = 1; x < w - 1; x++) {
+        var g = gyArr[row + x];
+        var ag = g < 0 ? -g : g;
+        if (ag < 22) continue;
+        var o = gxArr[row + x];
+        var ao = o < 0 ? -o : o;
+        if (ag < ao * 0.8) continue;
+        pts.push(x, y, g * g);
+        total += g * g;
+      }
+    }
+    var N = h;
+    var base = total / Math.max(1, N);
+    if (pts.length < 90 || base <= 0) return { deg: 0, strength: 0, span: 0, contig: 0, idx: 0 };
+    function evalDeg(deg) {
+      var slope = Math.tan(deg * Math.PI / 180);
+      shBuf.fill(0, 0, N);
+      for (var i = 0; i < pts.length; i += 3) {
+        var px = pts[i], py = pts[i + 1], wt = pts[i + 2];
+        var idx = Math.round(py + slope * (cx - px));
+        if (idx >= 0 && idx < N) shBuf[idx] += wt;
+      }
+      var bestI = 0, bestV = -1;
+      for (var i2 = 0; i2 < N; i2++) if (shBuf[i2] > bestV) { bestV = shBuf[i2]; bestI = i2; }
+      return { strength: bestV / base, idx: bestI, deg: deg };
+    }
+    function measure(deg, idx) {
+      var slope = Math.tan(deg * Math.PI / 180);
+      var hit = 0, tot2 = 0, hits = [];
+      for (var xs = 2; xs < w - 2; xs++) {
+        tot2++;
+        var yc = (idx + slope * (xs - cx) + 0.5) | 0;
+        var ok = false;
+        for (var dyy = -1; dyy <= 1 && !ok; dyy++) {
+          var yq = yc + dyy;
+          if (yq >= 1 && yq < h - 1) {
+            var gq = gyArr[yq * w + xs];
+            var aq = gq < 0 ? -gq : gq;
+            var hx = gxArr[yq * w + xs];
+            var ahx = hx < 0 ? -hx : hx;
+            if (aq > 40 && aq >= ahx * 0.8) ok = true;
+          }
+        }
+        var h1 = ok ? 1 : 0;
+        hits.push(h1); hit += h1;
+      }
+      var bestRun = 0, run = 0;
+      for (var hi = 0; hi < hits.length; hi++) {
+        var bridged = hits[hi] || (hi > 0 && hits[hi - 1]) || (hi + 1 < hits.length && hits[hi + 1]);
+        if (bridged) { run++; if (run > bestRun) bestRun = run; } else run = 0;
+      }
+      return { span: tot2 ? hit / tot2 : 0, contig: tot2 ? bestRun / tot2 : 0 };
+    }
+    var cands = [];
+    for (var d = -8; d <= 8.001; d += 1.0) cands.push(evalDeg(d));
+    cands.sort(function (a, b) { return b.strength - a.strength; });
+    var picked = [];
+    for (var ci = 0; ci < cands.length && picked.length < 2; ci++) {
+      var cdeg = cands[ci].deg, far = true;
+      for (var pj = 0; pj < picked.length; pj++) if (Math.abs(picked[pj].deg - cdeg) < 0.9) { far = false; break; }
+      if (far) picked.push(cands[ci]);
+    }
+    var best = { deg: 0, strength: 0, span: 0, contig: 0, idx: 0, score: -1 };
+    for (var pk = 0; pk < picked.length; pk++) {
+      var base0 = picked[pk], rb = base0;
+      for (var dd = -0.4; dd <= 0.401; dd += 0.2) {
+        var r1 = evalDeg(base0.deg + dd);
+        if (r1.strength > rb.strength) rb = r1;
+      }
+      var ms = measure(rb.deg, rb.idx);
+      var sc = rb.strength * (0.2 + ms.contig) * (0.2 + ms.span);
+      if (sc > best.score) best = { deg: rb.deg, strength: rb.strength, span: ms.span, contig: ms.contig, idx: rb.idx, score: sc };
+    }
+    return best;
+  }
+
+  /* Sobel magnitude / gradients only — used when analyzeVision or analyzeComp30 runs
+   * without a preceding analyzePixels on the same buffer (e.g. standalone engine tests). */
+  function sobelOnly(gray, w, h, A) {
+    var mag = A.mag, gxA = A.gx, gyA = A.gy;
+    var sumMag = 0, magCnt = 0;
+    for (var yy = 1; yy < h - 1; yy++) {
+      var row = yy * w;
+      for (var xx = 1; xx < w - 1; xx++) {
+        var ii = row + xx;
+        var tl = gray[ii - w - 1], tc = gray[ii - w], tr = gray[ii - w + 1];
+        var ml = gray[ii - 1], mr = gray[ii + 1];
+        var bl = gray[ii + w - 1], bc = gray[ii + w], br = gray[ii + w + 1];
+        var gx = (tr + 2 * mr + br) - (tl + 2 * ml + bl);
+        var gy = (bl + 2 * bc + br) - (tl + 2 * tc + tr);
+        var m = Math.sqrt(gx * gx + gy * gy);
+        mag[ii] = m; gxA[ii] = gx; gyA[ii] = gy;
+        sumMag += m; magCnt++;
+      }
+    }
+    return magCnt ? sumMag / magCnt : 0;
+  }
+
+  function analyzePixels(data, width, height) {
+    var w = width | 0, h = height | 0;
+    var n = w * h;
+    if (n <= 0 || !data || data.length < n * 4) return null;
+
+    var A = getArena(n, w, h);
+    var M = passMain(data, w, h, A);
+    var gray = A.gray, hist = A.hist, hueHist = A.hueHist, skinGrid = A.skinGrid;
+    var G = 14;
+    var sumY = M.sumY, sumY2 = M.sumY2;
+    var satSum = M.satSum, satCount = M.satCount, richCount = M.richCount, oversatCount = M.oversatCount, hueW = M.hueW;
+    var wbR = M.wbR, wbG = M.wbG, wbB = M.wbB, wbCnt = M.wbCnt;
+    var nR = M.nR, nG = M.nG, nB = M.nB, nCnt = M.nCnt;
+    var greenCnt = M.greenCnt, blueCnt = M.blueCnt, warmCnt = M.warmCnt, warmMidCnt = M.warmMidCnt, neonCnt = M.neonCnt, darkCnt = M.darkCnt, brightCnt = M.brightCnt;
+    var skyCnt = M.skyCnt, topCnt = M.topCnt;
+    var topLumS = M.topLumS, topLumN = M.topLumN, botLumS = M.botLumS, botLumN = M.botLumN;
+    var rgSum = M.rgSum, rg2 = M.rg2, ybSum = M.ybSum, yb2 = M.yb2;
+    var dRG = M.dRG, dRG2 = M.dRG2, dN = M.dN;
+    var skinCnt = M.skinCnt, skinX = M.skinX, skinY = M.skinY, skinHueSum = M.skinHueSum, skinSatSum = M.skinSatSum, skinVSum = M.skinVSum, skinLumSum = M.skinLumSum;
+    var outerBright = M.outerBright;
+    var centerCnt = M.centerCnt, centerSat = M.centerSat, centerY = M.centerY, centerWarmSat = M.centerWarmSat;
+    var outerCnt = M.outerCnt, outerSat = M.outerSat, outerY = M.outerY;
 
     var mean = sumY / n;
     var std = Math.sqrt(Math.max(0, sumY2 / n - mean * mean));
-
-    // percentiles from luminance histogram
-    function pctAt(q) {
-      var target = n * q, acc = 0;
-      for (var k = 0; k < 256; k++) { acc += hist[k]; if (acc >= target) return k; }
-      return 255;
-    }
-    var p02 = pctAt(0.02), p05 = pctAt(0.05), p50 = pctAt(0.50), p95 = pctAt(0.95), p98 = pctAt(0.98), p995 = pctAt(0.995);
+    var p02 = histPct(hist, n, 0.02), p05 = histPct(hist, n, 0.05), p50 = histPct(hist, n, 0.50), p95 = histPct(hist, n, 0.95), p98 = histPct(hist, n, 0.98), p995 = histPct(hist, n, 0.995);
 
     var clipHi = 0, clipLo = 0;
     for (var hb = 250; hb < 256; hb++) clipHi += hist[hb];
     for (var lb = 0; lb <= 4; lb++) clipLo += hist[lb];
     clipHi /= n; clipLo /= n;
 
-    // v6: Otsu bimodality (between-class variance / total variance, 0..1)
     var otsuRes = computeOtsu(hist, n, sumY2, mean);
     var otsuT = otsuRes.t, otsuEta = otsuRes.eta, darkClusterFrac = otsuRes.darkClusterFrac;
 
-    // zone system (11 zones of ~25.5 levels)
-    var zoneFrac = new Float32Array(11);
+    var zoneFrac = A.zoneFrac;
+    zoneFrac.fill(0);
     for (var zb = 0; zb < 256; zb++) {
       if (!hist[zb]) continue;
       var zid = Math.min(10, Math.floor(zb / 25.6));
@@ -1570,7 +2170,6 @@
     for (var zk = 0; zk < 11; zk++) { if (zoneFrac[zk] > 0) zoneEntropy -= zoneFrac[zk] * Math.log(zoneFrac[zk]); }
     zoneEntropy /= Math.log(11);
 
-    // colour statistics
     var satMean = satCount ? satSum / satCount : 0;
     var satRich = satCount ? richCount / satCount : 0;
     var oversatPct = oversatCount / n;
@@ -1589,8 +2188,6 @@
     var ybStd = Math.sqrt(Math.max(0, yb2 / n - ybMean * ybMean));
     var colorfulness = Math.sqrt(rgStd * rgStd + ybStd * ybStd) + 0.3 * Math.sqrt(rgMean * rgMean + ybMean * ybMean);
 
-    // white balance: prefer near-neutral whites/grays (robust against vivid scenes),
-    // falling back to gray-world when the frame has few neutral pixels (astro/night).
     var useNeutral = nCnt > Math.max(60, n * 0.012);
     var rM, gM, bM, wbSrc;
     if (useNeutral) { rM = nR / nCnt; gM = nG / nCnt; bM = nB / nCnt; wbSrc = 'neutral'; }
@@ -1601,12 +2198,11 @@
     var estK = clamp(Math.round(6500 * Math.exp(-rbDev * 1.35) / 50) * 50, 1800, 14000);
     var tone = rbDev > 0.05 ? 'warm' : (rbDev < -0.05 ? 'cool' : 'neutral');
 
-    // zone-based white-balance consistency (neutral pixels in shadows / mids / highlights)
     var zoneRb = [], zoneLbl = [];
     for (var zj = 0; zj < 3; zj++) {
-      if (nzN[zj] > Math.max(30, n * 0.008)) {
-        var zr = nzR[zj] / nzN[zj], zb = nzB[zj] / nzN[zj];
-        zoneRb.push((zr - zb) / (zr + zb + 1e-6));
+      if (A.nzN[zj] > Math.max(30, n * 0.008)) {
+        var zr = A.nzR[zj] / A.nzN[zj], zbb = A.nzB[zj] / A.nzN[zj];
+        zoneRb.push((zr - zbb) / (zr + zbb + 1e-6));
         zoneLbl.push(zj);
       }
     }
@@ -1618,7 +2214,6 @@
       zoneRbMean /= zoneRb.length;
     }
 
-    // skin stats & largest connected skin cluster on the grid
     var skinRatio = skinCnt / n;
     var skinCx = skinCnt ? (skinX / skinCnt) / w : 0.5;
     var skinCy = skinCnt ? (skinY / skinCnt) / h : 0.5;
@@ -1660,74 +2255,21 @@
     var skinBBoxFill = bbox && skinBBoxW * skinBBoxH > 0 ? (largestCluster * cellArea) / (skinBBoxW * w * skinBBoxH * h + 1) : 0;
     var skinAspect = skinBBoxH > 0 ? skinBBoxW / skinBBoxH : 0;
 
-    // gradients: Sobel + Laplacian
-    var lap = new Float32Array(n);
-    var mag = new Float32Array(n);
-    var lapSum = 0, lapSq = 0, lapCnt = 0;
-    var sumMag = 0, magCnt = 0, sumG2 = 0;
-    var gxE = 0, gyE = 0, jxy = 0;
-    var orientHist = new Float64Array(90);
-    var gxArr = new Float32Array(n), gyArr = new Float32Array(n);
-    var RAD2DEG = 180 / Math.PI;
-    var cRad = 0.15 * minDim0, oRad = 0.34 * minDim0;
-    var centerGxE = 0, centerGyE = 0, centerOrient = new Float64Array(90), centerOrientTot = 0;
-    var centerLapS = 0, centerLapS2 = 0, centerLapN = 0, centerAbsLap = 0;
-    var outerLapS = 0, outerLapS2 = 0, outerLapN = 0, outerAbsLap = 0;
-    var innerMagS = 0, innerMagN = 0, outerMagS = 0, outerMagN = 0;
-    var borderMagS = 0, borderMagN = 0, intMagS = 0, intMagN = 0;
-    var leftW = 0, rightW = 0, topW = 0, botW = 0;
+    /* ---- pass 2: gradients ---- */
+    var minDim0 = Math.min(w, h);
+    var cxW = w / 2, cyH = h / 2;
+    var GR = passGrad(gray, w, h, mean, cxW, cyH, minDim0, A);
+    var lap = A.lap, mag = A.mag, gxArr = A.gx, gyArr = A.gy;
+    var orientHist = A.orientHist, centerOrient = A.centerOrient;
+    var lapSum = GR.lapSum, lapSq = GR.lapSq, lapCnt = GR.lapCnt, sumMag = GR.sumMag, magCnt = GR.magCnt, sumG2 = GR.sumG2;
+    var gxE = GR.gxE, gyE = GR.gyE, jxy = GR.jxy, centerGxE = GR.centerGxE, centerGyE = GR.centerGyE;
+    var centerLapS = GR.centerLapS, centerLapS2 = GR.centerLapS2, centerLapN = GR.centerLapN, centerAbsLap = GR.centerAbsLap;
+    var outerLapS = GR.outerLapS, outerLapS2 = GR.outerLapS2, outerLapN = GR.outerLapN, outerAbsLap = GR.outerAbsLap;
+    var innerMagS = GR.innerMagS, innerMagN = GR.innerMagN, outerMagS = GR.outerMagS, outerMagN = GR.outerMagN;
+    var borderMagS = GR.borderMagS, borderMagN = GR.borderMagN, intMagS = GR.intMagS, intMagN = GR.intMagN;
+    var leftW = GR.leftW, rightW = GR.rightW, topW = GR.topW, botW = GR.botW;
+    var centerOrientTot = GR.centerOrientTot;
 
-    for (var yy = 1; yy < h - 1; yy++) {
-      var row = yy * w;
-      for (var xx = 1; xx < w - 1; xx++) {
-        var ii = row + xx;
-        var c = gray[ii], l = gray[ii - 1], rr = gray[ii + 1], u = gray[ii - w], d = gray[ii + w];
-        var lp = 4 * c - l - rr - u - d;
-        lap[ii] = lp;
-        lapSum += lp; lapSq += lp * lp; lapCnt++;
-
-        var tl = gray[ii - w - 1], tr = gray[ii - w + 1], bl = gray[ii + w - 1], br = gray[ii + w + 1];
-        var gx = (tr + 2 * rr + br) - (tl + 2 * l + bl);
-        var gy = (bl + 2 * d + br) - (tl + 2 * u + tr);
-        var e2 = gx * gx + gy * gy;
-        var m = Math.sqrt(e2);
-        mag[ii] = m;
-        sumMag += m; magCnt++;
-        sumG2 += e2;
-        gxE += gx * gx; gyE += gy * gy; jxy += gx * gy;
-        gxArr[ii] = gx; gyArr[ii] = gy;
-        if (e2 > 16 && ((xx & 1) === 0) && ((yy & 1) === 0)) {
-          var ang = Math.atan2(gy, gx) * RAD2DEG + 90;
-          ang = ((ang % 90) + 90) % 90;
-          orientHist[ang | 0] += e2 * 4; // quarter-sample, rescaled to full-frame energy
-        }
-
-        var dx = xx - cxW, dy = yy - cyH;
-        var dr2 = dx * dx + dy * dy;
-        if (dr2 <= cRad * cRad) {
-          centerLapS += lp; centerLapS2 += lp * lp; centerLapN++;
-          centerAbsLap += Math.abs(lp);
-          innerMagS += m; innerMagN++;
-          centerGxE += gx * gx; centerGyE += gy * gy;
-          if (e2 > 16 && ((xx & 1) === 0) && ((yy & 1) === 0)) {
-            var angC = Math.atan2(gy, gx) * RAD2DEG + 90;
-            angC = ((angC % 90) + 90) % 90;
-            centerOrient[angC | 0] += e2 * 4; centerOrientTot += e2 * 4;
-          }
-        } else if (dr2 >= oRad * oRad) {
-          outerLapS += lp; outerLapS2 += lp * lp; outerLapN++;
-          outerAbsLap += Math.abs(lp);
-          outerMagS += m; outerMagN++;
-        }
-        var isBorder = xx < w * 0.055 || xx > w * 0.945 || yy < h * 0.055 || yy > h * 0.945;
-        if (isBorder) { borderMagS += m; borderMagN++; }
-        else if (xx > w * 0.12 && xx < w * 0.88 && yy > h * 0.12 && yy < h * 0.88) { intMagS += m; intMagN++; }
-
-        var wt = m + Math.abs(c - mean) * 0.75;
-        if (xx < w / 2) leftW += wt; else rightW += wt;
-        if (yy < h / 2) topW += wt; else botW += wt;
-      }
-    }
     var lapGlobal = lapCnt ? Math.max(0, lapSq / lapCnt - (lapSum / lapCnt) * (lapSum / lapCnt)) : 0;
     var edgeMean = magCnt ? sumMag / magCnt : 0;
     var tenengrad = magCnt ? sumG2 / magCnt : 0;
@@ -1735,46 +2277,18 @@
     var centerVarRaw = centerLapN > 10 ? Math.max(0, centerLapS2 / centerLapN - (centerLapS / centerLapN) * (centerLapS / centerLapN)) : 0;
     var outerVarRaw = outerLapN > 10 ? Math.max(0, outerLapS2 / outerLapN - (outerLapS / outerLapN) * (outerLapS / outerLapN)) : 0;
 
-    // thirds focus regions (top two)
-    function regionLapVar(cx0, cy0, rad) {
-      var x0 = Math.max(1, Math.floor(cx0 - rad)), x1 = Math.min(w - 2, Math.ceil(cx0 + rad));
-      var y0 = Math.max(1, Math.floor(cy0 - rad)), y1 = Math.min(h - 2, Math.ceil(cy0 + rad));
-      if (x1 < x0 || y1 < y0) return 0;
-      var cnt = 0, s = 0, s2 = 0;
-      for (var ry = y0; ry <= y1; ry++) {
-        var rw = ry * w;
-        for (var rx = x0; rx <= x1; rx++) { var vv = lap[rw + rx]; s += vv; s2 += vv * vv; cnt++; }
-      }
-      if (!cnt) return 0;
-      var mu = s / cnt;
-      return Math.max(0, s2 / cnt - mu * mu);
-    }
     var thirdR = Math.max(7, 0.085 * minDim0);
     var thirdVars = [
-      regionLapVar(w / 3, h / 3, thirdR),
-      regionLapVar(2 * w / 3, h / 3, thirdR),
-      regionLapVar(w / 3, 2 * h / 3, thirdR),
-      regionLapVar(2 * w / 3, 2 * h / 3, thirdR)
+      regionLapVar(lap, w, h, w / 3, h / 3, thirdR),
+      regionLapVar(lap, w, h, 2 * w / 3, h / 3, thirdR),
+      regionLapVar(lap, w, h, w / 3, 2 * h / 3, thirdR),
+      regionLapVar(lap, w, h, 2 * w / 3, 2 * h / 3, thirdR)
     ].sort(function (a, b) { return b - a; });
     var thirdVarRaw = (thirdVars[0] + thirdVars[1]) / 2;
 
-    // noise estimate from flat regions (so grain doesn't inflate sharpness)
-    var flatDiffSq = 0, flatDiffN = 0, flatChromaSq = 0;
-    for (var ny = 1; ny < h - 1; ny += 2) {
-      var nrow = ny * w;
-      for (var nx = 1; nx < w - 1; nx += 2) {
-        var ni = nrow + nx;
-        if (mag[ni] < 18) {
-          var dd = gray[ni] - gray[ni + 1];
-          flatDiffSq += dd * dd; flatDiffN++;
-          var rg1 = data[ni * 4] - data[ni * 4 + 1];
-          var rg2 = data[ni * 4 + 4] - data[ni * 4 + 5];
-          var dc = rg1 - rg2;
-          flatChromaSq += dc * dc;
-        }
-      }
-    }
-    // v6: robust noise estimate (median-Laplacian p10 + flat-region cross-check)
+    /* ---- pass 3: flat-region noise cross-check ---- */
+    var FN = passFlatNoise(data, gray, mag, w, h);
+    var flatDiffSq = FN.flatDiffSq, flatDiffN = FN.flatDiffN, flatChromaSq = FN.flatChromaSq;
     var nzRes = finalizeNoise(lap, w, h, n, flatDiffSq, flatDiffN);
     var noiseSigma = nzRes.sigma, noiseSigmaLap = nzRes.lapSigma, noiseSigmaDiff = nzRes.diffSigma;
     var noiseVarLap = 20 * noiseSigma * noiseSigma;
@@ -1783,7 +2297,6 @@
     var darkNoiseEst = Math.max(noiseSigma, chromaNoiseFlat / 1.414);
     var edgeStrength = Math.sqrt(Math.max(0, tenengrad - 24 * noiseSigma * noiseSigma));
 
-    // noise-adjusted Laplacian variances (grain removed)
     var centerVar = Math.max(0, centerVarRaw - noiseVarLap);
     var outerVar = Math.max(0, outerVarRaw - noiseVarLap);
     var thirdVar = Math.max(0, thirdVarRaw - noiseVarLap);
@@ -1795,101 +2308,8 @@
     var bokeh = Math.min(8, (centerVar + 2) / (outerVar + 2));
     var axisBalance = Math.min(gxE, gyE) / (Math.max(gxE, gyE) + 1e-6);
 
-    // axis alignment by shear (Radon-like) over dominant-direction edge pixels.
-    // A genuinely tilted line concentrates its gradient energy on one sheared
-    // row/column; stair-stepped rasterisation biases a naive orientation histogram.
-    function shearAxis(vertical) {
-      var gArr = vertical ? gxArr : gyArr;
-      var oArr = vertical ? gyArr : gxArr;
-      var cx = (w - 1) / 2, cy = (h - 1) / 2;
-      var pts = [], total = 0;
-      for (var y = 1; y < h - 1; y++) {
-        var row = y * w;
-        for (var x = 1; x < w - 1; x++) {
-          var g = gArr[row + x];
-          var ag = g < 0 ? -g : g;
-          if (ag < 22) continue;
-          var o = oArr[row + x];
-          var ao = o < 0 ? -o : o;
-          if (ag < ao * 0.8) continue; // keep edges dominated by this axis
-          pts.push(x, y, g * g);
-          total += g * g;
-        }
-      }
-      var N = vertical ? w : h;
-      var base = total / Math.max(1, N);
-      if (pts.length < 90 || base <= 0) return { deg: 0, strength: 0, span: 0, contig: 0, idx: 0 };
-      function evalDeg(deg) {
-        var slope = Math.tan(deg * Math.PI / 180);
-        var sumBuf = new Float64Array(N);
-        for (var i = 0; i < pts.length; i += 3) {
-          var px = pts[i], py = pts[i + 1], wt = pts[i + 2];
-          var idx = vertical ? Math.round(px - slope * (py - cy)) : Math.round(py + slope * (cx - px));
-          if (idx >= 0 && idx < N) sumBuf[idx] += wt;
-        }
-        var bestI = 0, bestV = -1;
-        for (var i2 = 0; i2 < N; i2++) if (sumBuf[i2] > bestV) { bestV = sumBuf[i2]; bestI = i2; }
-        return { strength: bestV / base, idx: bestI, deg: deg };
-      }
-      function measure(deg, idx) {
-        var slope = Math.tan(deg * Math.PI / 180);
-        var hit = 0, tot2 = 0, hits = [];
-        for (var xs = 2; xs < w - 2; xs++) {
-          tot2++;
-          var yc = (idx + slope * (xs - cx) + 0.5) | 0;
-          var ok = false;
-          for (var dyy = -1; dyy <= 1 && !ok; dyy++) {
-            var yq = yc + dyy;
-            if (yq >= 1 && yq < h - 1) {
-              var gq = gyArr[yq * w + xs];
-              var aq = gq < 0 ? -gq : gq;
-              var hx = gxArr[yq * w + xs];
-              var ahx = hx < 0 ? -hx : hx;
-              if (aq > 40 && aq >= ahx * 0.8) ok = true;
-            }
-          }
-          var h1 = ok ? 1 : 0;
-          hits.push(h1); hit += h1;
-        }
-        var bestRun = 0, run = 0;
-        for (var hi = 0; hi < hits.length; hi++) {
-          var bridged = hits[hi] || (hi > 0 && hits[hi - 1]) || (hi + 1 < hits.length && hits[hi + 1]);
-          if (bridged) { run++; if (run > bestRun) bestRun = run; } else run = 0;
-        }
-        return { span: tot2 ? hit / tot2 : 0, contig: tot2 ? bestRun / tot2 : 0 };
-      }
-
-      // coarse sweep 0.5°; keep a few distinct candidates, then refine each and
-      // score by strength × straight-line contiguity (so a long straight line
-      // beats a stronger but wiggly boundary)
-      var cands = [];
-      for (var d = -8; d <= 8.001; d += 1.0) {
-        var r0 = evalDeg(d);
-        cands.push(r0);
-      }
-      cands.sort(function (a, b) { return b.strength - a.strength; });
-      var picked = [];
-      for (var ci = 0; ci < cands.length && picked.length < 2; ci++) {
-        var cdeg = cands[ci].deg, far = true;
-        for (var pj = 0; pj < picked.length; pj++) if (Math.abs(picked[pj].deg - cdeg) < 0.9) { far = false; break; }
-        if (far) picked.push(cands[ci]);
-      }
-      var best = { deg: 0, strength: 0, span: 0, contig: 0, idx: 0, score: -1 };
-      for (var pk = 0; pk < picked.length; pk++) {
-        var base0 = picked[pk], rb = base0;
-        for (var dd = -0.4; dd <= 0.401; dd += 0.2) {
-          var r1 = evalDeg(base0.deg + dd);
-          if (r1.strength > rb.strength) rb = r1;
-        }
-        var ms = measure(rb.deg, rb.idx);
-        var sc = rb.strength * (0.2 + ms.contig) * (0.2 + ms.span);
-        if (sc > best.score) {
-          best = { deg: rb.deg, strength: rb.strength, span: ms.span, contig: ms.contig, idx: rb.idx, score: sc };
-        }
-      }
-      return best;
-    }
-    var axisH = shearAxis(false);
+    /* ---- pass 4: axis alignment (shear) + orientation histogram ---- */
+    var axisH = shearAxis(gxArr, gyArr, w, h, A.shBuf);
     var axisV = { strength: 0, span: 0, contig: 0, deg: 0, idx: 0 };
     var horizonStrength = axisH.strength;
     var horizonSpan = axisH.span * axisH.contig;
@@ -1902,7 +2322,6 @@
     tiltSigned = Math.round(tiltSigned * 10) / 10;
     var tiltDeg = Math.abs(tiltSigned);
 
-    // orientation histogram (architecture / regularity cues)
     var totalE2 = gxE + gyE + 1e-6;
     var orthoE = 0;
     for (var ob = 0; ob < 90; ob++) if (ob <= 8 || ob >= 82) orthoE += orientHist[ob];
@@ -1914,70 +2333,26 @@
     }
     var peakShare = (orientHist[bestP] + orientHist[(bestP + 89) % 90] + orientHist[(bestP + 1) % 90]) / totalE2;
 
-    // visual weight balance
     var lrDiff = Math.abs(leftW - rightW) / (leftW + rightW + 1e-6);
     var tbDiff = Math.abs(topW - botW) / (topW + botW + 1e-6);
     var leftShare = leftW / (leftW + rightW + 1e-6);
 
-    // composition anchor: edge density at thirds / centre vs whole frame
-    function boxMeanMag(cx0, cy0, rad) {
-      var x0 = Math.max(1, Math.floor(cx0 - rad)), x1 = Math.min(w - 2, Math.ceil(cx0 + rad));
-      var y0 = Math.max(1, Math.floor(cy0 - rad)), y1 = Math.min(h - 2, Math.ceil(cy0 + rad));
-      var cnt = 0, s = 0;
-      for (var ry = y0; ry <= y1; ry++) {
-        var rw = ry * w;
-        for (var rx = x0; rx <= x1; rx++) { s += mag[rw + rx]; cnt++; }
-      }
-      return cnt ? s / cnt : 0;
-    }
     var compR = Math.max(8, 0.10 * minDim0);
     var thirdsMags = [
-      boxMeanMag(w / 3, h / 3, compR), boxMeanMag(2 * w / 3, h / 3, compR),
-      boxMeanMag(w / 3, 2 * h / 3, compR), boxMeanMag(2 * w / 3, 2 * h / 3, compR)
+      boxMeanMag(mag, w, h, w / 3, h / 3, compR), boxMeanMag(mag, w, h, 2 * w / 3, h / 3, compR),
+      boxMeanMag(mag, w, h, w / 3, 2 * h / 3, compR), boxMeanMag(mag, w, h, 2 * w / 3, 2 * h / 3, compR)
     ].sort(function (a, b) { return b - a; });
     var thirdRatio = ((thirdsMags[0] + thirdsMags[1]) / 2) / (edgeMean + 1e-6);
-    var centerMag = boxMeanMag(w / 2, h / 2, Math.max(9, 0.16 * minDim0));
+    var centerMag = boxMeanMag(mag, w, h, w / 2, h / 2, Math.max(9, 0.16 * minDim0));
     var centerRatio = centerMag / (edgeMean + 1e-6);
     var anchorRatio = Math.max(thirdRatio, centerRatio);
     var anchorWhere = thirdRatio >= centerRatio ? 'thirds' : 'center';
 
-    // point-like bright sources (stars / small lamps) via local-mean threshold
-    var rad = Math.max(2, Math.round(minDim0 * 0.012));
-    var stride = w + 1;
-    var integ = new Float64Array((w + 1) * (h + 1));
-    for (var iy = 0; iy < h; iy++) {
-      var rowSum = 0;
-      for (var ix = 0; ix < w; ix++) {
-        rowSum += gray[iy * w + ix];
-        integ[(iy + 1) * stride + (ix + 1)] = integ[iy * stride + (ix + 1)] + rowSum;
-      }
-    }
-    var cellSize = Math.max(4, Math.round(minDim0 / 56));
-    var gw = Math.ceil(w / cellSize), gh = Math.ceil(h / cellSize);
-    var seenCell = new Uint8Array(gw * gh);
-    var pointCount = 0, pointPeaks = 0, pointTop = 0, pointBot = 0;
-    for (var py = rad + 1; py < h - rad - 1; py++) {
-      for (var px = rad + 1; px < w - rad - 1; px++) {
-        var pi2 = py * w + px;
-        var gv = gray[pi2];
-        if (gv < 135) continue;
-        if (gv < gray[pi2 - 1] || gv < gray[pi2 + 1] || gv < gray[pi2 - w] || gv < gray[pi2 + w]) continue;
-        var x0i = px - rad, x1i = px + rad + 1, y0i = py - rad, y1i = py + rad + 1;
-        var sumBox = integ[y1i * stride + x1i] - integ[y0i * stride + x1i] - integ[y1i * stride + x0i] + integ[y0i * stride + x0i];
-        var lmean = sumBox / ((2 * rad + 1) * (2 * rad + 1));
-        if (gv > lmean * 2.0 + 20) {
-          pointPeaks++;
-          var cxi = Math.floor(px / cellSize), cyi = Math.floor(py / cellSize);
-          var ci = cyi * gw + cxi;
-          if (!seenCell[ci]) {
-            seenCell[ci] = 1; pointCount++;
-            if (py < h * 0.65) pointTop++; else pointBot++;
-          }
-        }
-      }
-    }
+    /* ---- pass 5: point-like bright sources (stars / small lamps) ---- */
+    var PP = passPoints(gray, w, h, minDim0, A);
+    var pointCount = PP.pointCount, pointPeaks = PP.pointPeaks, pointTop = PP.pointTop, pointBot = PP.pointBot;
 
-    // v6: saliency map (16×16) — edge energy + luminance deviation from frame mean
+    /* ---- saliency (16×16) ---- */
     var salRes = buildSaliency(mag, gray, mean, w, h, n);
     var saliencyX = salRes.x, saliencyY = salRes.y, saliencyStrength = salRes.strength, saliencyConc = salRes.conc;
 
@@ -1994,16 +2369,14 @@
     var marginRatio = (borderMagN && intMagN) ? (borderMagS / borderMagN) / (intMagS / intMagN + 1e-6) : 1;
     var shake = Math.abs(gxE - gyE) / (gxE + gyE + 1e-6);
 
-    // v3 fingerprints & tonal balance
     var dhash = computeDHash(gray, w, h);
     var hist64 = computeHist64(data, n);
     var palette = computePalette(data, n, 5);
     var symmetry = computeSymmetry(gray, w, h);
     var skinLum = skinCnt ? skinLumSum / skinCnt : null;
-    // v6: face confidence — eye/hair band dark-feature contrast inside the largest skin cluster
     var faceRes = computeFaceScore(gray, bbox, skinCnt, skinLum, w, h, n, skinRatio, skinAspect, skinClusterShare, skinHue, skinSat);
     var faceFeature = faceRes.feature, faceScore = faceRes.score, skinFit0 = faceRes.fit;
-    var backlight = outerMean - centerMean; // >0: background brighter than centre subject
+    var backlight = outerMean - centerMean;
     var outerBrightFrac = outerCnt ? outerBright / outerCnt : 0;
 
     var raw = {
@@ -2076,6 +2449,7 @@
 
     raw.sceneAuto = classifyScene(raw.scene, raw);
     raw.subtags = detectSubtags(raw);
+    _pass.data = data; _pass.w = w; _pass.h = h; _pass.mean = mean; _pass.edgeMean = edgeMean;
     return raw;
   }
 
@@ -2708,6 +3082,20 @@
         rollScore >= 60 ? '하이라이트/섀도우 경계가 조금 급해요 → 하이라이트 -15~25, 그림자 +10~20' : '계조가 날카롭게 끊겨요 → 하이라이트 -30 · 그림자 +25 · HDR/RAW 현상',
         '롤오프가 무너졌어요 — 노출 재설정·RAW 현상 권장')));
 
+    /* 5c) v8 human perception: OKLab perceptual contrast, shadow/highlight detail, artificial HDR */
+    var percepScoreE = 78, percepRaw = '인간 시각 지각 대비 데이터 없음 (v8 분석 필요)', percepNote = '지각 대비 판정 건너뜀';
+    var humE = (v7 && v7.human) ? v7.human : null;
+    if (humE && humE.percep) {
+      var pr = humE.percep;
+      percepScoreE = pr.percepScore;
+      percepRaw = 'L* 평균 ' + f1(pr.meanL) + ' · 지각 폭 ' + pr.spreadL + ' (p05–p95 ' + pr.p05 + '–' + pr.p95 + ') · 암부 뭉침 ' + pct(pr.shadowCrush, 1) + ' · 명부 클립 ' + pct(pr.hiClip, 1) + ' · 인위적 HDR ' + Math.round(pr.hdrArtif * 100) + '%';
+      percepNote = bandNote(percepScoreE,
+        '인간 눈에 자연스러운 명암 폭 — 암부·명부 디테일이 살아 있어요',
+        percepScoreE >= 55 ? '지각 대비가 조금 좁거나 인위적 톤 기색이 있어요 → 하이라이트/그림자 균형과 채도를 자연 범위로' : '지각 대비가 부족하거나 과하게 밀어 올렸어요 → 그림자·하이라이트 복구, 채도 완화',
+        '인위적인 HDR·과채도 느낌 — 자연스러운 롤오프로 되돌리세요');
+    }
+    items.push(subItem('percep', '지각 명암·대비 (OKLab, 인간 시각)', percepScoreE, percepRaw, percepNote));
+
     // 6) dark noise estimate (v7: EXIF high-ISO tolerance)
     var noiseEst = ex.darkNoise;
     var isoTolE = 0;
@@ -2749,10 +3137,11 @@
     items.push(subItem('backlight', '역광·피사체 노출 밸런스', blScore, blRaw, blNote));
 
     var wts = tone.lowKey
-      ? { mean: 0.15, zone: 0.10, range: 0.14, hi: 0.13, lo: 0.10, noise: 0.16, backlight: 0.08, roll: 0.14 }
-      : { mean: 0.20, zone: 0.12, range: 0.17, hi: 0.15, lo: 0.08, noise: 0.08, backlight: 0.07, roll: 0.13 };
-    var score = wts.mean * meanScore + wts.zone * zoneScore + wts.range * rangeScore +
+      ? { mean: 0.13, zone: 0.08, range: 0.12, hi: 0.11, lo: 0.09, noise: 0.14, backlight: 0.07, roll: 0.12, percep: 0.14 }
+      : { mean: 0.17, zone: 0.10, range: 0.15, hi: 0.13, lo: 0.07, noise: 0.07, backlight: 0.06, roll: 0.11, percep: 0.14 };
+    var baseEx = wts.mean * meanScore + wts.zone * zoneScore + wts.range * rangeScore +
       wts.hi * hiScore + wts.lo * loScore + wts.noise * noiseScore + wts.backlight * blScore + wts.roll * rollScore;
+    var score = (humE && humE.percep) ? (baseEx + wts.percep * percepScoreE) : (baseEx / 0.86);
     return { score: clamp(score, 0, 100), items: items };
   }
 
@@ -2809,7 +3198,29 @@
         salNote = bandNote(salScoreC, '주피사체에 시선이 자연스럽게 모여요 (Saliency 맵)', salScoreC >= 55 ? '주피사체가 조금 흩어져 보여요 → 크롭으로 교점에 집중' : '시선이 머물 주제가 약해요 → 주피사체를 키우고 배경 정리', '주피사체가 불분명해요 — 피사체 강조 재촬영');
       }
       items.push(subItem('salience', '주피사체 Saliency 집중도', salScoreC, salRaw, salNote));
-      var score = 0.36 * stS + 0.15 * bal + 0.17 * hyg + 0.12 * spc + 0.10 * houghScore + 0.10 * salScoreC;
+      /* v8 human visual perception: gaze weighting + negative space / edge clipping */
+      var humC = (v7c && v7c.human) ? v7c.human : null;
+      var score;
+      if (humC && humC.space) {
+        var sp = humC.space, gz = humC.gaze || sp;
+        var gazeScoreC = gz.gazeScore != null ? gz.gazeScore : 78;
+        var spaceScoreC = sp.spaceScore != null ? sp.spaceScore : 78;
+        items.push(subItem('humangaze', '시선 유도·주체 가중 (인간 시각)', gazeScoreC,
+          '주피사체–배경 밝기차 ' + f1(sp.subjectContrast || 0) + ' · 분리비 ' + f2(sp.sepRatio || 0) + ' · 유도선 정렬 ' + pct(sp.leadingShare || 0, 0) + ' · 배경 정리 ' + f1(sp.bgClutter || 0),
+          bandNote(gazeScoreC,
+            '주피사체에 시선이 먼저 닿아요 (밝기차·유도선·분리)',
+            gazeScoreC >= 55 ? '주피사체가 배경에 조금 묻혀요 → 밝기·선명도 차를 키우고 배경을 정리하세요' : '시선이 갈 곳이 약해요 → 주피사체를 키우고 유도선(도로·빛줄기)을 활용해 보세요',
+            '주피사체와 배경이 분리되지 않아요 — 강조·재촬영')));
+        items.push(subItem('humanspace', '여백·프레임 잘림 (인간 시각)', spaceScoreC,
+          '여백 비율 ' + pct(sp.negSpace || 0, 0) + ' · 가장자리 접촉 ' + pct(sp.edgeClip || 0, 0) + (sp.headCut ? ' · 상단 잘림' : '') + (sp.sideCut ? ' · 좌우 접촉' : '') + ' · 여백 적합 ' + Math.round(sp.spaceFit || 0),
+          bandNote(spaceScoreC,
+            '여백과 프레임 정리가 자연스러워요',
+            spaceScoreC >= 55 ? '피사체가 가장자리에 걸리거나 여백이 치우쳤어요 → 반 발짝 뒤로 / 크롭으로 숨 쉴 공간 확보' : '피사체가 프레임에 걸려 답답해요 → 반 발짝 뒤로 물러나 여백을 확보하세요',
+            '여백이 없고 피사체가 잘렸어요 — 프레이밍 재조정')));
+        score = 0.30 * stS + 0.13 * bal + 0.15 * hyg + 0.10 * spc + 0.08 * houghScore + 0.08 * salScoreC + 0.08 * gazeScoreC + 0.08 * spaceScoreC;
+      } else {
+        score = 0.36 * stS + 0.15 * bal + 0.17 * hyg + 0.12 * spc + 0.10 * houghScore + 0.10 * salScoreC;
+      }
       return { score: clamp(score, 0, 100), items: items };
     }
     // legacy v4 raw without comp30 (saved records): fall back to the v4 formula
@@ -2979,6 +3390,10 @@
         skinScore = clamp(0.58 * skinScore + 0.42 * vc.skinVecScore, 0, 100);
         skinRaw += ' · 피부 크로마 벡터 Cb ' + vc.skinCb + ' / Cr ' + vc.skinCr + ' (이상 108/150) → 벡터 일치 ' + vc.skinVecScore + '%';
       }
+      if (v7 && v7.human && v7.human.colorMood && v7.human.colorMood.skinMemory > 0) {
+        skinScore = clamp(0.72 * skinScore + 0.28 * v7.human.colorMood.skinMemory, 0, 100);
+        skinRaw += ' · 기억색(OKLab 52°) 일치 ' + v7.human.colorMood.skinMemory + '%';
+      }
       skinNote = bandNote(skinScore,
         '피부톤이 자연스러워요',
         skinScore >= 60 ? '피부톤이 약간 치우쳤어요 → 오렌지/마젠타 방향 미세 조정' : '피부톤이 부자연스러워요 → 색조와 채도를 자연 범위로 보정',
@@ -3000,10 +3415,28 @@
         castScore >= 60 ? '색이 한쪽으로 약간 치우쳤어요 → 색온도/틴트 미세 조정' : '컬러 캐스트가 뚜렷해요 → 화이트밸런스 보정',
         '강한 색 치우침 — WB 재설정 필요')));
 
-    var base4 = 0.22 * satScore + 0.18 * overScore + 0.16 * harmonyScore + 0.13 * castScore + 0.11 * ruleScore; // weights sum 0.80
+    /* v8 human perception: OKLab perceptual chroma / over-saturation & artificial HDR tone */
+    var humCol = (v7 && v7.human) ? v7.human : null;
+    var chromaScore = 80, chromaRaw = '지각 채도 데이터 없음 (v8 분석 필요)', chromaNote = '지각 채도 판정 건너뜀';
+    if (humCol && humCol.percep) {
+      var pc = humCol.percep;
+      var ovEff = pc.overSatEff != null ? pc.overSatEff : pc.overSat;
+      chromaScore = clamp(100 - Math.max(0, ovEff - 0.04) * 420 - Math.max(0, pc.meanChroma - 0.13) * 420 - Math.max(0, pc.hdrArtif - 0.35) * 55, 0, 100);
+      chromaRaw = 'OKLab 평균 채도 ' + f2(pc.meanChroma) + ' · 과채도 픽셀 ' + pct(ovEff, 1) + ' · 인위적 HDR 지수 ' + Math.round(pc.hdrArtif * 100) + '%' + (pc.prot ? ' · 의도된 톤(실루엣/고대비/하이·로우키)으로 보호' : '');
+      chromaNote = bandNote(chromaScore,
+        '지각 채도가 자연스러워요 (OKLab 기준)',
+        chromaScore >= 55 ? '채도가 약간 과해요 → 생동감 -5~10, 과채도 영역 HSL 채도 제한' : '인위적으로 과채도·HDR 느낌이에요 → 채도 -15~25, 그림자·하이라이트 과압축 해제',
+        '색이 인위적으로 과해요 — 채도를 크게 낮추고 자연 롤오프로');
+    }
+    items.push(subItem('chroma', '지각 채도·인위성 (OKLab, 인간 시각)', chromaScore, chromaRaw, chromaNote));
+
+    var hasChroma = !!(humCol && humCol.percep);
+    var base4 = hasChroma
+      ? (0.19 * satScore + 0.15 * overScore + 0.14 * harmonyScore + 0.11 * castScore + 0.10 * ruleScore + 0.16 * chromaScore)
+      : (0.22 * satScore + 0.18 * overScore + 0.16 * harmonyScore + 0.13 * castScore + 0.11 * ruleScore);
     var score;
-    if (hasSkin) score = base4 + 0.20 * skinScore;
-    else score = base4 + 0.20 * (base4 / 0.80); // redistribute skin weight when no skin is present
+    if (hasChroma) score = hasSkin ? (base4 + 0.15 * skinScore) : (base4 / 0.85);
+    else score = hasSkin ? (base4 + 0.20 * skinScore) : (base4 / 0.80);
     return { score: clamp(score, 0, 100), items: items };
   }
 
@@ -3044,7 +3477,29 @@
     }
     items.push(subItem('zone', '영역 간 색온도 일관성', zoneScore, zoneRaw, zoneNote));
 
-    var score = 0.50 * kScore + 0.28 * tScore + 0.22 * zoneScore;
+    /* v8 human perception: time-of-day (golden / blue hour · day · night) WB harmony */
+    var humW = (raw.vision && raw.vision.human) ? raw.vision.human : null;
+    var timeScore = 80, timeRaw = '촬영 시각·시간대 정보 없음 (중립 80)', timeNote = '시간대 추정 불가 — 색온도 조화 판정을 건너뜀';
+    var timeLbl = { golden: '골든아워', blue: '블루아워', day: '한낮', night: '야간', unknown: '미상' };
+    if (humW && humW.colorMood) {
+      var cm = humW.colorMood;
+      timeScore = cm.wbHarmony;
+      if (cm.timeBand === 'unknown') {
+        timeRaw = '시간대 미상 — 촬영 시각 정보가 없어 중립 처리';
+        timeNote = 'EXIF 촬영 시각이 없어 시간대별 색온도 조화는 중립으로 둬요';
+      } else {
+        timeRaw = '시간대 ' + timeLbl[cm.timeBand] + (cm.timeSrc === 'exif' ? ' (EXIF ' + cm.hour + '시)' : ' (장면 추정)') + ' · R/B 편차 ' + f2(wb.rbDev) + ' (권장 ' + (cm.expectWarm >= 0 ? '+' : '') + f2(cm.expectWarm) + ')';
+        timeNote = bandNote(timeScore,
+          '시간대 빛의 색온도와 잘 맞아요 (' + timeLbl[cm.timeBand] + ')',
+          timeScore >= 55 ? '시간대 감성과 색온도가 조금 어긋나요 → ' + (cm.expectWarm > 0 ? '따뜻하게(+200~400K)' : cm.expectWarm < 0 ? '차갑게(-200~400K)' : '중립으로 미세 조정') : '시간대 빛과 색온도가 크게 어긋나요 → ' + timeLbl[cm.timeBand] + ' 감성에 맞게 WB 재조정',
+          '색온도가 시간대 조명과 반대 방향이에요 — WB 재설정');
+      }
+    }
+    items.push(subItem('time', '시간대 색온도 조화 (인간 시각)', timeScore, timeRaw, timeNote));
+
+    var score;
+    if (humW && humW.colorMood) score = 0.40 * kScore + 0.22 * tScore + 0.18 * zoneScore + 0.20 * timeScore;
+    else score = 0.50 * kScore + 0.28 * tScore + 0.22 * zoneScore;
     return { score: clamp(score, 0, 100), items: items };
   }
 
@@ -3079,7 +3534,7 @@
    * subtags / backlight balance fields). */
   function normalizeRaw(raw) {
     if (!raw || typeof raw !== 'object') return null;
-    if (raw.v === VERSION && raw.scene && raw.sceneAuto && raw.comp30 && ('vision' in raw)) return raw;
+    if (raw.v === VERSION && raw.scene && raw.sceneAuto && raw.comp30 && ('vision' in raw)) { finalizeHuman(raw); return raw; }
     var r = JSON.parse(JSON.stringify(raw));
     function num(v, d) { return typeof v === 'number' && isFinite(v) ? v : d; }
     var wasV1 = !raw.scene;
@@ -3200,7 +3655,7 @@
     }
 
     r.v = VERSION;
-    r.vision = (raw.vision && raw.vision.v === 7) ? raw.vision : null;
+    r.vision = (raw.vision && (raw.vision.v === 7 || raw.vision.v === 8)) ? raw.vision : null;
     r.dhash = typeof raw.dhash === 'string' ? raw.dhash : '';
     r.hist64 = Array.isArray(raw.hist64) && raw.hist64.length === 64 ? raw.hist64.slice() : [];
     r.palette = Array.isArray(raw.palette) ? raw.palette.slice() : [];
@@ -3209,7 +3664,34 @@
     r.comp30 = raw.comp30 && raw.comp30.byKey ? raw.comp30 : null;
     r.style = raw.style && typeof raw.style === 'object' ? raw.style : { silhouette: 0, highKey: 0, lowKey: 0, highContrast: 0, minimal: 0, monochrome: 0, dramatic: 0, tags: [] };
     if (r.scene && r.scene.topLum == null) { r.scene.topLum = r.scene.meanY; r.scene.bottomLum = r.scene.meanY; }
+    finalizeHuman(r);
     return r;
+  }
+
+  /* v8: style-aware protection for the human-perception block — called after analyzeStyle
+   * (silhouette / high-contrast / high-key / low-key frames are judged on their own terms). */
+  function finalizeHuman(raw) {
+    if (!raw || !raw.vision || !raw.vision.human) return;
+    var h = raw.vision.human, pr = h.percep;
+    if (!pr) return;
+    var st = raw.style || {};
+    var genre = (raw.sceneAuto && raw.sceneAuto.genre) || 'street';
+    var lowKey = genre === 'night' || genre === 'astro' || (st.lowKey || 0) >= 0.45 || (st.silhouette || 0) >= 0.45;
+    var highKey = (st.highKey || 0) >= 0.45 || (st.silhouette || 0) >= 0.45 || (st.highContrast || 0) >= 0.6;
+    var prot = 1;
+    if ((st.silhouette || 0) >= 0.45 || (st.highContrast || 0) >= 0.6 || (st.highKey || 0) >= 0.45 || (st.lowKey || 0) >= 0.45) prot = 0.30;
+    else if ((st.monochrome || 0) >= 0.6) prot = 0.7;
+    var hdrRaw = (pr.hdrRaw != null) ? pr.hdrRaw : pr.hdrArtif;
+    var hdrArtif = clamp(hdrRaw * prot, 0, 1);
+    var overSatEff = (pr.overSat || 0) * (prot < 1 ? 0.25 : 1);
+    var shadowCrushN = lowKey ? clamp(Math.max(0, (pr.shadowCrush || 0) - 0.30) / 0.5, 0, 1) : clamp((pr.shadowCrush || 0) / 0.20, 0, 1);
+    var hiClipN = highKey ? clamp(Math.max(0, (pr.hiClip || 0) - 0.20) / 0.5, 0, 1) : clamp((pr.hiClip || 0) / 0.12, 0, 1);
+    var spreadN = lowKey ? ramp(pr.spreadL || 0, 16, 60) : (highKey ? ramp(pr.spreadL || 0, 22, 68) : ramp(pr.spreadL || 0, 28, 76));
+    pr.hdrArtif = Math.round(hdrArtif * 100) / 100;
+    pr.overSatEff = Math.round(overSatEff * 1000) / 1000;
+    pr.prot = prot < 1 ? 1 : 0;
+    pr.percepScore = Math.round(clamp(100 * (0.34 * spreadN + 0.16 * (1 - shadowCrushN) + 0.14 * (1 - hiClipN) + 0.36 * (1 - hdrArtif)), 0, 100));
+    h.percepScore = pr.percepScore;
   }
 
   /* ------------------------------------------------------------------ */
@@ -3553,6 +4035,30 @@
       if (exifBits.length) infos.push({ m: 'exif', text: 'EXIF 촬영 정보: ' + exifBits.join(' · ') });
     }
 
+    // ---- v8 human visual perception ----
+    var humD = (v7d && v7d.human) ? v7d.human : null;
+    if (humD && humD.space) {
+      var spD = humD.space;
+      if (spD.edgeClip >= 0.08 || spD.spaceScore < 55) {
+        warnings.push({ m: 'composition', text: '여백·프레임: 피사체가 가장자리에 ' + pct(spD.edgeClip, 0) + ' 접촉' + (spD.headCut ? ' · 상단 잘림' : '') + ' · 여백 비율 ' + pct(spD.negSpace, 0) + ' → 반 발짝 뒤로 물러나거나 크롭으로 여백 확보' });
+      }
+      if (spD.gazeScore < 56) {
+        warnings.push({ m: 'composition', text: '시선 유도: 주피사체–배경 밝기차 ' + f1(spD.subjectContrast) + ' · 유도선 정렬 ' + pct(spD.leadingShare, 0) + ' → 주피사체를 밝고 선명하게, 배경 단순화·유도선 활용' });
+      }
+      if (humD.percep && humD.percep.hdrArtif >= 0.5) {
+        warnings.push({ m: 'color', text: '인위적 HDR·과채도 느낌 (지수 ' + Math.round(humD.percep.hdrArtif * 100) + '% · 과채도 픽셀 ' + pct(humD.percep.overSatEff != null ? humD.percep.overSatEff : humD.percep.overSat, 1) + ') → 채도 -10~20, 그림자·하이라이트 과압축 해제' });
+      } else if (humD.percep && humD.percep.percepScore < 52) {
+        warnings.push({ m: 'exposure', text: '지각 명암 폭이 좁거나 뭉쳤어요 (L* 폭 ' + humD.percep.spreadL + ' · 암부 뭉침 ' + pct(humD.percep.shadowCrush, 1) + ' · 명부 클립 ' + pct(humD.percep.hiClip, 1) + ') → 하이라이트/그림자 복구로 계조 확보' });
+      }
+      if (humD.colorMood && humD.colorMood.timeBand !== 'unknown' && humD.colorMood.wbHarmony < 55) {
+        warnings.push({ m: 'wb', text: '시간대 색온도(' + ({ golden: '골든아워', blue: '블루아워', day: '한낮', night: '야간' }[humD.colorMood.timeBand]) + ')와 WB가 어긋나요 (조화 ' + humD.colorMood.wbHarmony + ') → ' + (humD.colorMood.expectWarm > 0 ? '따뜻하게 +200~400K' : humD.colorMood.expectWarm < 0 ? '차갑게 -200~400K' : '중립으로') + ' 조정' });
+      }
+      if (humD.colorMood && humD.colorMood.skinMemory > 0 && humD.colorMood.skinMemory < 55 && scores.genre === 'portrait') {
+        warnings.push({ m: 'color', text: '피부톤 기억색 이탈 (OKLab 일치 ' + humD.colorMood.skinMemory + '%) → 오렌지 색조를 52°·채도 0.085 부근으로 미세 조정' });
+      }
+      infos.push({ m: 'all', text: '인간 시각 평가: 시선 유도 ' + humD.gazeScore + ' · 여백 ' + humD.spaceScore + ' · 지각 대비 ' + humD.percepScore + ' · 시간대 색온도 ' + humD.wbHarmony });
+    }
+
     // ---- applied caps ----
     if (scores.caps && scores.caps.length) {
       scores.caps.forEach(function (c) {
@@ -3574,6 +4080,9 @@
     if (scores.composition >= 82) strengths.push({ m: 'composition', text: '구도가 안정적이에요 (' + (cp.anchorWhere === 'thirds' ? '삼분할 교점' : '중앙') + ' 배치 · 기울기 ' + f1(cp.tiltDeg) + '°)' });
     if (scores.color >= 82) strengths.push({ m: 'color', text: '색감이 풍부하고 조화로워요 (평균 채도 ' + pct(co.satMean) + ' · 색조 ' + (co.hueTones || 1) + '가지)' });
     if (scores.wb >= 84) strengths.push({ m: 'wb', text: '색온도가 중립에 가까워요 (약 ' + fmtK(wb.estK) + ' · 틴트 ' + f2(wb.tint) + ')' });
+    if (humD && humD.gaze && humD.gaze.gazeScore >= 80) strengths.push({ m: 'composition', text: '시선 유도 우수 — 주피사체–배경 밝기차 ' + f1(humD.space.subjectContrast) + ' · 유도선 정렬 ' + pct(humD.space.leadingShare, 0) });
+    if (humD && humD.space && humD.space.spaceScore >= 82) strengths.push({ m: 'composition', text: '여백·프레임 정리 우수 (여백 ' + pct(humD.space.negSpace, 0) + ' · 가장자리 접촉 ' + pct(humD.space.edgeClip, 0) + ')' });
+    if (humD && humD.colorMood && humD.colorMood.skinMemory >= 80 && scores.genre === 'portrait') strengths.push({ m: 'color', text: '피부톤 기억색 우수 (OKLab 52° 일치 ' + humD.colorMood.skinMemory + '%)' });
     if (!warnings.length) {
       infos.push({ m: 'all', text: '자동 진단에서 큰 보완점을 찾지 못했어요 — 표정·디테일은 직접 확인해 보세요' });
     }
@@ -3697,6 +4206,32 @@
     if (v7r && v7r.color && v7r.color.rule6030 < 55) {
       add('배색 60-30-10', '주색 비중을 60%로 넓히고 포인트색을 10% 이하로 정리 · 채도 -' + clamp(r5((60 - v7r.color.rule6030) * 0.4), 5, 20),
         '주색/보조/강조 ' + v7r.color.topShares[0] + '/' + v7r.color.topShares[1] + '/' + v7r.color.topShares[2] + '% — ' + v7r.color.harmonyType, 28 + (60 - v7r.color.rule6030) * 0.55);
+    }
+    /* v8: human visual perception fixes */
+    var humR = (v7r && v7r.human) ? v7r.human : null;
+    if (humR && humR.space) {
+      var spR = humR.space;
+      if (spR.edgeClip >= 0.075 || spR.spaceScore < 58) {
+        add('프레임 여백 확보', '반 발짝 뒤로 물러나거나 크롭으로 여백 확보 · ' + (spR.headCut ? '상단 머리 공간 +' + clamp(r5((0.5 - spR.negSpace) * 20), 5, 15) + '%' : '가장자리 접촉 ' + pct(spR.edgeClip, 0) + ' 해소'),
+          '피사체가 프레임 가장자리에 ' + pct(spR.edgeClip, 0) + ' 접촉 · 여백 비율 ' + pct(spR.negSpace, 0), 36 + (100 - spR.spaceScore) * 0.4);
+      }
+      if (spR.gazeScore < 58) {
+        add('시선 유도·주체 강조', '주피사체 밝기 +' + clamp(r5((50 - spR.subjectContrast) * 0.5), 5, 25) + ' · 배경 단순화 · 도로·난간·빛줄기 같은 유도선을 프레임에 함께',
+          '주피사체–배경 밝기차 ' + f1(spR.subjectContrast) + ' · 유도선 정렬 ' + pct(spR.leadingShare, 0) + ' · 시선 유도 ' + spR.gazeScore + '점', 40 + (60 - spR.gazeScore) * 0.45);
+      }
+      if (humR.percep && humR.percep.hdrArtif >= 0.45) {
+        add('인위적 HDR·과채도 완화', '채도 -' + clamp(r5((humR.percep.hdrArtif - 0.3) * 40), 5, 20) + ' · 그림자 +10~15 완화 · 하이라이트 -10 (자연 롤오프)',
+          '인위적 HDR 지수 ' + Math.round(humR.percep.hdrArtif * 100) + '% · 과채도 픽셀 ' + pct(humR.percep.overSat, 1), 40 + humR.percep.hdrArtif * 25);
+      }
+      if (humR.colorMood && humR.colorMood.timeBand !== 'unknown' && humR.colorMood.wbHarmony < 55) {
+        var _dk = clamp(r5(Math.abs(wb.rbDev - humR.colorMood.expectWarm) * 4000), 150, 800);
+        add('시간대 색온도', (humR.colorMood.expectWarm > 0 ? '색온도 +' + _dk + 'K (따뜻하게)' : humR.colorMood.expectWarm < 0 ? '색온도 -' + _dk + 'K (차갑게)' : '색온도 중립 ±' + _dk + 'K'),
+          '시간대 ' + ({ golden: '골든아워', blue: '블루아워', day: '한낮', night: '야간' }[humR.colorMood.timeBand]) + ' · R/B 편차 ' + f2(wb.rbDev) + ' (권장 ' + (humR.colorMood.expectWarm >= 0 ? '+' : '') + f2(humR.colorMood.expectWarm) + ')', 26 + (55 - humR.colorMood.wbHarmony) * 0.5);
+      }
+      if (humR.colorMood && humR.colorMood.skinMemory > 0 && humR.colorMood.skinMemory < 55 && scores.genre === 'portrait') {
+        add('피부톤 기억색', '오렌지 색조 52°·채도 0.085 부근으로 미세 조정 · 틴트 0 유지',
+          '피부톤 기억색 일치 ' + humR.colorMood.skinMemory + '%', 30 + (55 - humR.colorMood.skinMemory) * 0.5);
+      }
     }
 
     // 9) white balance (astro night skies are naturally cool — skip temperature advice)
@@ -3871,6 +4406,7 @@
     normalizeRaw: normalizeRaw,
     needsWork: needsWork,
     diagnose: diagnose,
+    finalizeHuman: finalizeHuman,
     metricDetail: metricDetail,
     gradeOf: gradeOf,
     gradeInfo: gradeInfo,

@@ -12,8 +12,8 @@ android {
         applicationId 'com.latioght.photoselector'
         minSdk 24
         targetSdk 34
-        versionCode 9
-        versionName '9.0'
+        versionCode 10
+        versionName '10.0'
     }
 
     buildTypes {
@@ -42,7 +42,7 @@ android {
 // 빌드 시 저장소 루트의 포토 셀렉터 웹 앱 파일을 assets 로 복사
 // → APK 안에 앱 전체가 들어가 오프라인에서도 즉시 실행
 tasks.register('copyWebApp', Copy) {
-    doFirst { delete(webAssetsDir) }   // v9: 이전 빌드의 웹 자산 잔여물(삭제된 폰트 등) 제거
+    doFirst { delete(webAssetsDir) }   // v10: 이전 빌드의 웹 자산 잔여물(삭제된 폰트 등) 제거
     from(rootProject.projectDir.parentFile) {
         include 'index.html', 'manifest.json', 'sw.js'
         include '*.js', '*.css'

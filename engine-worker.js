@@ -1,6 +1,7 @@
-/* 포토 셀렉터 v8 — 분석 Worker (미니앱 · APK · PWA = https 출처에서 사용)
- * engine.js 를 불러와 픽셀 분석(analyzePixels / focusMap / comp30 / style / hist)을
- * 메인 UI 스레드 밖에서 실행합니다. 단독 HTML은 engine 소스를 Blob Worker로 주입합니다.
+/* 포토 셀렉터 v10 — 분석 Worker (미니앱 · APK · PWA = https 출처에서 사용)
+ * engine.js v8 을 불러와 픽셀 분석(analyzePixels / analyzeVision(인간 시각 포함) /
+ * focusMap / comp30 / style / hist)을 메인 UI 스레드 밖에서 실행합니다.
+ * 단독 HTML은 engine 소스를 Blob Worker로 주입합니다.
  * 메시지: { __ps:1, id, buf(ArrayBuffer, transferable), w, h }
  * 응답  : { __psr:1, id, raw, focus, hist, ms } | { __psr:1, id, error } */
 importScripts('engine.js');
@@ -14,6 +15,7 @@ self.onmessage = function (ev) {
     var t0 = performance.now();
     var raw = E.analyzePixels(data, d.w, d.h);
     if (!raw) throw new Error('analysis failed');
+    try { raw.vision = E.analyzeVision ? E.analyzeVision(data, d.w, d.h, raw) : null; } catch (e0) { raw.vision = null; }
     var focus = null;
     try { focus = E.focusMap ? E.focusMap(data, d.w, d.h) : null; } catch (e1) { focus = null; }
     try { raw.comp30 = E.analyzeComp30 ? E.analyzeComp30(data, d.w, d.h, raw) : null; } catch (e2) { raw.comp30 = null; }

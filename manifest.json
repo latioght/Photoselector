@@ -1,16 +1,16 @@
 {
   "id": "./",
-  "name": "포토 셀렉터 v8",
+  "name": "포토 셀렉터 v10",
   "short_name": "포토 셀렉터",
-  "description": "갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·캐논 피킹·커스텀 앨범·스튜디오까지. @latioght 인스타 723장과 내 사진을 병합한 주간/월간/연간 성장 그래프, 서버 DB 동기화, 2단 캐시 미리보기, 온디바이스 비전 엔진 v7을 내장했어요.",
+  "description": "갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·캐논 피킹·커스텀 앨범·스튜디오까지. @latioght 인스타 723장과 내 사진을 병합한 성장 그래프, 개선 리포트와 점수 향상 로드맵, 인간 시각 평가 엔진 v8, Firebase 클라우드 동기화, 서버 DB 동기화, 2단 캐시 미리보기를 내장했습니다.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0B101C",
-  "theme_color": "#0F1012",
+  "background_color": "#141414",
+  "theme_color": "#141414",
   "categories": [
     "photo",
     "utilities"
