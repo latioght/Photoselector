@@ -12,8 +12,8 @@ android {
         applicationId 'com.latioght.photoselector'
         minSdk 24
         targetSdk 34
-        versionCode 12
-        versionName '12.0'
+        versionCode 13
+        versionName '13.0'
     }
 
     buildTypes {
@@ -49,6 +49,7 @@ tasks.register('copyWebApp', Copy) {
         include 'icons/**'
         include 'fonts/**'
         include 'logos/**'
+        include 'assets/**'
         exclude 'android/**', '.github/**', 'build/**'
     }
     into webAssetsDir

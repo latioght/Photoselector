@@ -416,6 +416,8 @@
     CITIES: CITIES,
     todayKST: todayKST,
     sunTimes: sunTimes,
+    sunEventMinutes: sunEventMinutes,
+    solarParams: solarParams,
     moonPhase: moonPhase,
     moonEquatorial: moonEquatorial,
     moonAltitude: moonAltitude,

@@ -1,4 +1,7 @@
-/* 포토 셀렉터 — 앱 로직 v12
+/* 포토 셀렉터 — 앱 로직 v13
+ * v13: 온디바이스 YuNet 얼굴 검출(ai-face.js) 연동 — 분석 시 얼굴 수·박스·장면 분류·얼굴 초점·여백 점수를 raw.aiFace 에 저장하고
+ *      scoreFor 에서 채점 보정, 상세/인스펙터에 얼굴 N명 검출 (YuNet) 토글 오버레이 표시.
+ *      삼성 갤러리식 날짜별 묶기(전체/연도/월/일·요일) + 스티키 날짜 헤더. 신규 도구 5종 패널은 각 모듈이 담당.
  * v12: APK 전용 모듈 연결 — 장비 프로필(gear.js) · 노출계(light-meter.js) · 천체 플래너(astro-planner.js) ·
  *      XMP 사이드카(xmp.js) · 필름 롤(film-roll.js) · 비교 루페(loupe.js) · 인스타 3×3(ig-grid.js) ·
  *      공통 보안 유틸(safe.js). 사진 레코드에 필름 롤 메타(filmMeta)를 함께 저장한다.
@@ -120,6 +123,7 @@
     cloudOnly: [],
     legacyLoaded: false,
     inspectId: null,
+    dateGroup: 'all',   // v13: 날짜별 묶기 (all | year | month | day)
     /* v9: 커스텀 앨범 · 선택 모드 */
     albums: [],
     albumFilter: 'all',
@@ -524,7 +528,12 @@
     return { genre: genre, weights: state.preset === 'auto' ? null : state.weights };
   }
   function scoreFor(raw, genre) {
-    return E.scoreRaw(raw, scoreOptsFor(genre));
+    var base = E.scoreRaw(raw, scoreOptsFor(genre));
+    // v13: YuNet 얼굴 검출이 있으면 얼굴 초점·여백 실측값을 점수에 반영한다 (없으면 엔진 v8 점수 그대로)
+    if (base && raw && raw.aiFace && raw.aiFace.ok && window.PSAIFace && window.PSAIFace.applyToScores) {
+      try { return window.PSAIFace.applyToScores(base, raw, genre); } catch (eAF) { return base; }
+    }
+    return base;
   }
   function genreLabel(id) { return GENRES[id] ? GENRES[id].name : '거리·스냅'; }
 
@@ -809,6 +818,7 @@
   function liveUiRefreshNow() {
     if (liveUiTimer) { clearTimeout(liveUiTimer); liveUiTimer = null; }
     computeRanks();
+    if (state.dateGroup !== 'all' && state.tab === 'analyze') { applyView(); return; }
     renderFolderChips();
     renderAlbums();
     updateBurstControls();
@@ -826,7 +836,7 @@
   function liveAddPhoto(p) {
     if (!p) return;
     buildCard(p);
-    if (state.tab === 'analyze' && photoMatchesView(p)) {
+    if (state.tab === 'analyze' && photoMatchesView(p) && state.dateGroup === 'all') {
       var lo = 0, hi = state.viewIds.length;
       while (lo < hi) {
         var mid = (lo + hi) >> 1;
@@ -870,19 +880,89 @@
     folderSig = '';
   }
 
+  /* v13: 삼성 갤러리식 날짜별 묶기 — EXIF DateTimeOriginal(takenMs) 우선, 없으면 파일 수정일, 그것도 없으면 가져온 시각 */
+  function dateMsOf(p) {
+    if (!p) return 0;
+    if (p.takenMs) return p.takenMs;
+    if (p.exif && p.exif.takenMs) return p.exif.takenMs;
+    if (p.raw && p.raw.exif && p.raw.exif.takenMs) return p.raw.exif.takenMs;
+    return p.savedAt || 0;
+  }
+  var DOW_KO = ['일', '월', '화', '수', '목', '금', '토'];
+  function dateGroupKeyOf(ms, mode) {
+    var dt = new Date(ms || 0);
+    var y = dt.getFullYear(), m = dt.getMonth() + 1, d = dt.getDate();
+    if (mode === 'year') return { key: String(y), label: y + '년', sort: y * 10000 };
+    if (mode === 'month') return { key: y + '-' + pad2(m), label: y + '년 ' + m + '월', sort: y * 10000 + m * 100 };
+    return { key: y + '-' + pad2(m) + '-' + pad2(d), label: y + '년 ' + m + '월 ' + d + '일 (' + DOW_KO[dt.getDay()] + ')', sort: y * 10000 + m * 100 + d };
+  }
+  /* 날짜 모드일 때는 최신 촬영일 우선(내림차순)으로 정렬한다 */
+  function sortByDateDesc(list) {
+    return list.slice().sort(function (a, b) {
+      var d = dateMsOf(b) - dateMsOf(a);
+      if (d !== 0) return d;
+      return (b.order || 0) - (a.order || 0);
+    });
+  }
+  function applyDateGroupUI() {
+    if (dom.dateGroupSeg) Array.prototype.forEach.call(dom.dateGroupSeg.querySelectorAll('[data-dategroup]'), function (b) {
+      var on = b.getAttribute('data-dategroup') === state.dateGroup;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (dom.dateGroupBar) dom.dateGroupBar.classList.toggle('is-on', state.dateGroup !== 'all');
+  }
+  function setDateGroup(mode) {
+    if (['all', 'year', 'month', 'day'].indexOf(mode) === -1) mode = 'all';
+    state.dateGroup = mode;
+    try { localStorage.setItem('ps:dateGroup:v1', mode); } catch (e) {}
+    applyDateGroupUI();
+    applyView();
+    return mode;
+  }
+  function dateHeaderEl(label, count, sub) {
+    var el = document.createElement('div');
+    el.className = 'date-header';
+    el.setAttribute('role', 'heading');
+    el.setAttribute('aria-level', '2');
+    el.innerHTML = '<span class="dh-label">' + esc(label) + '</span><span class="dh-count mono">' + count + '장' + (sub ? ' · ' + esc(sub) : '') + '</span>';
+    return el;
+  }
+
   function applyView() {
     var list = filterPhotos();
+    var grouped = state.dateGroup !== 'all';
+    if (grouped) list = sortByDateDesc(list);
     state.viewIds = list.map(function (p) { return p.id; });
     var keep = new Set();
+    var lastKey = null, groupCount = 0, firstLabel = '', curHead = null, curCnt = 0;
     list.forEach(function (p) {
       if (!p.el) return;
       updateCard(p);
       keep.add(p.el);
+      if (grouped) {
+        var g = dateGroupKeyOf(dateMsOf(p), state.dateGroup);
+        if (g.key !== lastKey) {
+          lastKey = g.key; groupCount++; if (groupCount === 1) firstLabel = g.label;
+          curHead = dateHeaderEl(g.label, 0);
+          curHead.dataset.groupKey = g.key;
+          curCnt = 0;
+          keep.add(curHead);
+          dom.grid.appendChild(curHead);
+        }
+        curCnt++;
+        curHead.dataset.count = String(curCnt);
+        curHead.querySelector('.dh-count').textContent = curCnt + '장';
+      }
       dom.grid.appendChild(p.el);
     });
     Array.prototype.slice.call(dom.grid.children).forEach(function (c) {
       if (!keep.has(c)) c.remove();
     });
+    if (dom.dateGroupInfo) {
+      if (grouped) dom.dateGroupInfo.textContent = groupCount + '개 묶음 · 최신 ' + (firstLabel || '—');
+      else dom.dateGroupInfo.textContent = state.photos.length ? (state.photos.length + '장 · 날짜 묶기 꺼짐') : '';
+    }
     renderFolderChips();
     renderAlbums();
     updateBurstControls();
@@ -1407,6 +1487,24 @@
       if (exExpert.fixes && exExpert.fixes.length) h += '<ol class="insp-recipe">' + exExpert.fixes.map(function (fline) { return '<li><span>' + esc(fline) + '</span></li>'; }).join('') + '</ol>';
       h += '</section>';
     }
+    /* v13: YuNet 얼굴 검출 요약 + 오버레이 열기 */
+    var fai = p.raw && p.raw.aiFace;
+    h += '<section class="insp-sec"><h3 class="insp-h">얼굴 검출 (YuNet)</h3>';
+    if (fai && fai.ok) {
+      if (fai.count > 0) {
+        var ftop = fai.faces && fai.faces[0] ? Math.round(fai.faces[0].score * 100) : 0;
+        h += '<p class="insp-face-line">얼굴 <b>' + fai.count + '명</b> 검출 (YuNet) · ' + esc(fai.sceneLabel || '') + ' · ' + ftop + '% · ' + fai.ms + 'ms</p>';
+        h += '<p class="insp-face-sub mono">얼굴 초점 ' + fai.faceSharp + ' · 여백 ' + fai.spaceScore + (fai.clipped ? ' · 잘림 ' + fai.clipped : '') + '</p>';
+      } else {
+        h += '<p class="insp-face-line">얼굴 0명 (YuNet · ' + fai.ms + 'ms)</p>';
+      }
+      h += '<button type="button" class="btn btn-sm" id="inspFaceBtn" data-face-id="' + esc(p.id) + '">상세에서 박스 오버레이 보기</button>';
+    } else if (fai && fai.fallback) {
+      h += '<p class="insp-face-line">YuNet 사용 불가 — 기존 휴리스틱으로 평가</p>';
+    } else {
+      h += '<p class="insp-none mono">얼굴 검출 데이터 없음 (v13 이전 분석)</p>';
+    }
+    h += '</section>';
     box.innerHTML = h;
     var cv = $('rpHist');
     if (cv && p.hist) { try { drawHistogram(cv, p.hist); } catch (e) {} }
@@ -1972,11 +2070,17 @@
       var thumbBlob = await canvasBlob(tc, fmt, THUMB_Q);
       tc.width = 0; tc.height = 0;
 
+      // 2.5) v13: 온디바이스 YuNet 얼굴 검출 — 분석 버퍼가 Worker 로 넘어가(전송)기 전에 실행한다
+      var aiFace = null;
+      if (window.PSAIFace && window.PSAIFace.analyze) {
+        try { aiFace = await window.PSAIFace.analyze(imgData.data, aw, ah); } catch (eAF) { aiFace = null; }
+      }
       // 3) pixel analysis in a worker (or task-yielded main-thread fallback)
       var res = await analyzeImageData(imgData.data.buffer, aw, ah, imgData);
       imgData = null;
       var raw = res.raw, focus = res.focus || null, hist = res.hist || null;
       if (!raw) throw new Error('analysis failed');
+      if (aiFace) raw.aiFace = aiFace;
       if (E.attachExif) E.attachExif(raw, exif); else raw.exif = (exif && exif.found) ? exif : null;
 
       // 4) preview ≤1080×2340 (portrait) / 2340×1080 (landscape), q0.84 → IndexedDB 'views'
@@ -2582,7 +2686,7 @@
     var list = (listIds && listIds.length ? listIds : [id]).filter(function (x) { return !!getData(x); });
     if (list.indexOf(id) === -1) list.unshift(id);
     detail = { id: id, list: list, idx: list.indexOf(id), overlay: 'none', url: null, urlFor: null, hist: null,
-      peakingColor: 'R', zebra: false, cropPreview: false, sample: null, sampleFor: null, imgFull: false };
+      peakingColor: 'R', zebra: false, cropPreview: false, faceOverlay: false, sample: null, sampleFor: null, imgFull: false };
     document.body.classList.add('sheet-open');
     dom.backdrop.hidden = false;
     state.inspectId = id;
@@ -2601,8 +2705,9 @@
     dom.backdrop.hidden = true;
     document.body.classList.remove('sheet-open');
     dom.dImg.removeAttribute('src');
-    dom.dViewer.classList.remove('show-grid', 'show-heat', 'show-zebra', 'show-crop');
+    dom.dViewer.classList.remove('show-grid', 'show-heat', 'show-zebra', 'show-crop', 'show-face');
     try { dom.dHeat.width = 0; dom.dHeat.height = 0; } catch (eH) {}
+    try { if (dom.dFace) { dom.dFace.width = 0; dom.dFace.height = 0; } } catch (eFa) {}
     try { if (dom.dZebra) { dom.dZebra.width = 0; dom.dZebra.height = 0; } } catch (eZ) {}
     if (wasRecordView) renderRecords();
   }
@@ -2671,6 +2776,11 @@
     dom.dViewer.classList.toggle('show-heat', mode === 'heat');
     dom.dViewer.classList.toggle('show-zebra', !!detail.zebra);
     dom.dViewer.classList.toggle('show-crop', !!detail.cropPreview);
+    dom.dViewer.classList.toggle('show-face', !!detail.faceOverlay);
+    if (dom.dOvFace) {
+      dom.dOvFace.classList.toggle('is-on', !!detail.faceOverlay);
+      dom.dOvFace.setAttribute('aria-pressed', detail.faceOverlay ? 'true' : 'false');
+    }
     [[dom.dOvNone, 'none'], [dom.dOvGrid, 'grid'], [dom.dOvHeat, 'heat']].forEach(function (p) {
       if (!p[0]) return;
       var on = mode === p[1];
@@ -2720,6 +2830,101 @@
       var lbl = dom.dCropLabel || dom.dCrop;
       dom.dCrop.dataset.label = c30.crop.none ? '크롭 불필요' : ('크롭 ' + c30.crop.Lp + '/' + c30.crop.Rp + '/' + c30.crop.Tp + '/' + c30.crop.Bp + '%');
     }
+    if (detail.faceOverlay) drawFace(); else { try { if (dom.dFace) { dom.dFace.width = 0; dom.dFace.height = 0; } } catch (eFc) {} }
+  }
+
+  /* ---- v13: YuNet 얼굴 검출 오버레이 · 상세/인스펙터 문구 ---- */
+  function faceSummaryText(photo) {
+    var ai = photo && photo.raw && photo.raw.aiFace;
+    if (!ai) return '얼굴 검출 데이터 없음 (v13 이전 분석)';
+    if (ai.fallback) return 'YuNet 사용 불가 — 기존 피부톤·얼굴 신뢰도 휴리스틱으로 평가했어요';
+    if (!ai.count) return '얼굴 0명 검출 (YuNet · ' + ai.ms + 'ms)';
+    var top = ai.faces && ai.faces[0] ? Math.round(ai.faces[0].score * 100) : 0;
+    return '얼굴 ' + ai.count + '명 검출 (YuNet) · ' + (ai.sceneLabel || '') + ' · 최고 점수 ' + top + '% · ' + ai.ms + 'ms';
+  }
+  function drawFace() {
+    if (!detail || !detail.faceOverlay) return;
+    var d = getData(detail.id);
+    var photo = d && d.photo;
+    var cv = dom.dFace;
+    if (!photo || !cv) return;
+    var fw = dom.dFrame.clientWidth, fh = dom.dFrame.clientHeight;
+    if (!fw || !fh) return;
+    var ai = photo.raw && photo.raw.aiFace;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(fw * dpr); cv.height = Math.round(fh * dpr);
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, fw, fh);
+    if (!ai || !ai.ok || !ai.faces) return;
+    var lw = Math.max(2, Math.round(fw / 220));
+    ai.faces.forEach(function (f, i) {
+      var x = f.x * fw, y = f.y * fh, w = f.w * fw, h = f.h * fh;
+      var col = i === 0 ? '#378EF0' : '#F5A623';
+      // 박스 + 모서리 강조
+      ctx.lineWidth = lw; ctx.strokeStyle = col;
+      ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(0,0,0,.55)';
+      var label = '#' + (i + 1) + ' ' + Math.round(f.score * 100) + '%';
+      ctx.font = '600 ' + Math.max(10, Math.round(fw / 38)) + 'px Inter, sans-serif';
+      var tw = ctx.measureText(label).width + 8;
+      var th = Math.max(14, Math.round(fw / 30));
+      var ly = y - th - 2 < 0 ? y + 2 : y - th - 2;
+      ctx.fillRect(x, ly, tw, th);
+      ctx.fillStyle = '#FFFFFF'; ctx.textBaseline = 'middle';
+      ctx.fillText(label, x + 4, ly + th / 2 + 0.5);
+      // 5점 키포인트 (눈 2·코·입꼬리 2)
+      if (f.kps && f.kps.length) {
+        ctx.fillStyle = col;
+        f.kps.forEach(function (pt) {
+          ctx.beginPath(); ctx.arc(pt[0] * fw, pt[1] * fh, Math.max(2, lw * 0.9), 0, Math.PI * 2); ctx.fill();
+        });
+      }
+    });
+    if (dom.dFaceInfo) {
+      dom.dFaceInfo.hidden = false;
+      dom.dFaceInfo.textContent = faceSummaryText(photo) + (ai.count ? ' · 얼굴 초점 ' + ai.faceSharp + '점 · 여백 ' + ai.spaceScore + '점' + (ai.clipped ? ' · 가장자리 잘림 ' + ai.clipped + '명' : '') : '');
+    }
+  }
+  function setFaceOverlay(on) {
+    if (!detail) return;
+    detail.faceOverlay = !!on;
+    syncOverlay();
+    if (detail.faceOverlay) drawFace();
+  }
+  function openDetailFace(id) {
+    openDetail(id, state.viewIds);
+    if (detail) { detail.faceOverlay = true; syncOverlay(); drawFace(); }
+  }
+  /* v13: 상세 시트의 YuNet 얼굴 검출 카드 내용 갱신 */
+  function renderFaceBox(photo, raw) {
+    var box = dom.dFaceBox, body = dom.dFaceBoxBody;
+    if (!box || !body) return;
+    var ai = raw && raw.aiFace;
+    if (!ai) { box.hidden = true; body.innerHTML = ''; return; }
+    box.hidden = false;
+    if (ai.fallback) {
+      body.innerHTML = '<p class="face-line">YuNet 얼굴 검출을 쓸 수 없어 <b>기존 피부톤·얼굴 신뢰도 휴리스틱</b>으로 평가했습니다.<br><span class="mono face-dim">' + esc(ai.reason || '') + '</span></p>';
+      return;
+    }
+    var top = ai.faces && ai.faces[0] ? Math.round(ai.faces[0].score * 100) : 0;
+    var h = '';
+    if (ai.count > 0) {
+      h += '<p class="face-line"><b>얼굴 ' + ai.count + '명 검출 (YuNet)</b> · ' + esc(ai.sceneLabel || '') + '</p>';
+      h += '<div class="face-stats">' +
+        '<span class="face-stat"><em>최고 점수</em><b class="mono">' + top + '%</b></span>' +
+        '<span class="face-stat"><em>얼굴 초점</em><b class="mono">' + ai.faceSharp + '점</b></span>' +
+        '<span class="face-stat"><em>얼굴 여백</em><b class="mono">' + ai.spaceScore + '점</b></span>' +
+        '<span class="face-stat"><em>처리 시간</em><b class="mono">' + ai.ms + 'ms</b></span>' +
+        '</div>';
+      h += '<p class="face-dim mono">' + ai.count + '명 · ' + ai.scene + ' · ' + esc(ai.model || 'yunet_2023mar.onnx') + ' · 잘림 ' + (ai.clipped || 0) + '명 · 여백 최소 ' + Math.round((ai.edgeMargin || 0) * 100) + '%</p>';
+      var sc = photo && photo.scores && photo.scores.aiFace;
+      if (sc) h += '<p class="face-dim mono">점수 반영: 초점 ' + (sc.deltaSharp > 0 ? '+' : '') + sc.deltaSharp + ' · 구도 ' + (sc.deltaComp > 0 ? '+' : '') + sc.deltaComp + ' · 종합 ' + (sc.deltaTotal > 0 ? '+' : '') + sc.deltaTotal + '</p>';
+      h += '<button type="button" class="btn btn-sm face-toggle-btn" id="dFaceToggle2">' + (detail && detail.faceOverlay ? '박스 오버레이 끄기' : '박스 오버레이 보기') + '</button>';
+    } else {
+      h += '<p class="face-line">얼굴 0명 (YuNet · ' + ai.ms + 'ms) — 인물이 없거나 얼굴이 보이지 않는 컷이에요.</p>';
+    }
+    body.innerHTML = h;
   }
 
   function setOverlay(mode) {
@@ -2911,6 +3116,7 @@
     drawCanonHist();
     drawZebra();
     if (detail.overlay === 'heat') drawHeat();
+    if (detail.faceOverlay) drawFace();
     renderCompButtonsState();
   }
 
@@ -3152,6 +3358,12 @@
     dom.dGenreChips.innerHTML = gh;
     var subtags = (raw && Array.isArray(raw.subtags)) ? raw.subtags : [];
     dom.dSubtags.innerHTML = subtags.map(function (t) { return '<span class="subtag">' + esc(t) + '</span>'; }).join('');
+    renderFaceBox(photo, raw);
+    if (dom.dFaceInfo) {
+      var aiD = raw && raw.aiFace;
+      if (detail.faceOverlay && aiD) { dom.dFaceInfo.hidden = false; dom.dFaceInfo.textContent = faceSummaryText(photo || { raw: raw }); }
+      else dom.dFaceInfo.hidden = true;
+    }
     var wArr = [];
     METRICS.forEach(function (m) { wArr.push(SHORT[m] + ' ' + Math.round((scores.weights[m] || 0) * 100)); });
     dom.dWeights.textContent = '적용 가중치(' + genreLabel(genre) + ') — ' + wArr.join(' · ') + (state.preset === 'auto' ? ' · 장르 자동' : ' · 사용자 프리셋');
@@ -4217,6 +4429,18 @@
     dom.dOvNone.addEventListener('click', function () { setOverlay('none'); });
     dom.dOvGrid.addEventListener('click', function () { setOverlay('grid'); });
     dom.dOvHeat.addEventListener('click', function () { setOverlay('heat'); });
+    if (dom.dOvFace) dom.dOvFace.addEventListener('click', function () { if (detail) setFaceOverlay(!detail.faceOverlay); });
+    if (dom.dFaceBox) dom.dFaceBox.addEventListener('click', function (ev) { var b = ev.target.closest ? ev.target.closest('#dFaceToggle2') : null; if (b) setFaceOverlay(!detail.faceOverlay); });
+    if (dom.inspector) dom.inspector.addEventListener('click', function (ev) {
+      var fb = ev.target.closest ? ev.target.closest('#inspFaceBtn') : null;
+      if (!fb) return;
+      var pid = fb.getAttribute('data-face-id');
+      if (pid) openDetailFace(pid);
+    });
+    if (dom.dateGroupSeg) dom.dateGroupSeg.addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('[data-dategroup]') : null;
+      if (b) setDateGroup(b.getAttribute('data-dategroup'));
+    });
     dom.dImg.addEventListener('load', onDetailImageLoad);
     // v5: Canon peaking colour R/Y/B + zebra + crop preview + EXIF frame
     [['dPeakR', 'R'], ['dPeakY', 'Y'], ['dPeakB', 'B']].forEach(function (pair) {
@@ -4394,7 +4618,8 @@
       'dNoImg', 'dDims', 'dBigScore', 'dTotal', 'dGrade', 'dGradeInfo', 'dRank', 'dStatus', 'dFolder', 'dHist',
       'dRecipe', 'dRecipeBox', 'dPaletteSection', 'dPalette', 'dBurstBox', 'dBurstText', 'dBurstCompare',
       'dMetrics', 'metricsBox', 'metricsSummary', 'dDiag', 'diagBox', 'diagSummary', 'histBox', 'dTags', 'dNote', 'dSaved', 'dPick', 'dPickLbl', 'dExcl', 'dExclLbl', 'dPrev', 'dNext', 'toast',
-      'dOvNone', 'dOvGrid', 'dOvHeat', 'dExifChip', 'dRotChip',
+      'dOvNone', 'dOvGrid', 'dOvHeat', 'dExifChip', 'dRotChip', 'dFace', 'dOvFace', 'dFaceInfo', 'dFaceBox', 'dFaceBoxBody',
+      'dateGroupSeg', 'dateGroupBar', 'dateGroupInfo',
       'burstBackdrop', 'burstClose', 'burstBody', 'burstSub', 'burstGroups', 'burstDone',
       'dGenreAuto', 'dGenreChips', 'dSubtags', 'dWeights',
       'syncChip', 'recPill', 'recDevicePill', 'cloudRecWrap', 'cloudRecList', 'cloudRecCount',
@@ -4501,12 +4726,50 @@
     return { blob: r.blob, full: !!r.full, name: p.name };
   }
 
+  /* v13: EXIF · filmMeta · 촬영일 수동 보정 — 캡션에서 확인한 촬영 장소·장비를 기록하거나 잘못된 EXIF 를 고칠 때 */
+  function patchPhotoMeta(id, patch) {
+    var p = photoById(id);
+    if (!p || !patch || typeof patch !== 'object') return false;
+    var ex = (p.exif && typeof p.exif === 'object') ? p.exif : { found: false };
+    if (patch.exif && typeof patch.exif === 'object') {
+      Object.keys(patch.exif).forEach(function (k) { if (k !== 'gps') ex[k] = patch.exif[k]; });
+      ex.found = true;
+      if (patch.exif.gps && typeof patch.exif.gps === 'object' && isFinite(patch.exif.gps.lat) && isFinite(patch.exif.gps.lon)) {
+        var la = Math.round(Number(patch.exif.gps.lat) * 1e6) / 1e6, lo = Math.round(Number(patch.exif.gps.lon) * 1e6) / 1e6;
+        ex.gps = {
+          lat: la, lon: lo, latRef: la < 0 ? 'S' : 'N', lonRef: lo < 0 ? 'W' : 'E',
+          latText: Math.abs(la).toFixed(5) + '°' + (la < 0 ? 'S' : 'N'), lonText: Math.abs(lo).toFixed(5) + '°' + (lo < 0 ? 'W' : 'E'),
+          decimalText: la.toFixed(6) + ', ' + lo.toFixed(6), alt: null,
+          place: patch.exif.gps.place || patch.exif.place || '',
+          mapsUrl: 'https://www.google.com/maps?q=' + la.toFixed(6) + ',' + lo.toFixed(6),
+          osmUrl: 'https://www.openstreetmap.org/?mlat=' + la.toFixed(6) + '&mlon=' + lo.toFixed(6) + '#map=16/' + la.toFixed(6) + '/' + lo.toFixed(6),
+          naverUrl: 'https://map.naver.com/p?c=' + lo.toFixed(6) + ',' + la.toFixed(6) + ',16'
+        };
+      }
+      p.exif = ex;
+      if (p.raw) p.raw.exif = ex;
+      if (E.attachExif) { try { E.attachExif(p.raw, ex); } catch (e1) {} }
+    }
+    if (patch.filmMeta && typeof patch.filmMeta === 'object') p.filmMeta = Object.assign({}, patch.filmMeta);
+    if (patch.takenMs) { p.takenMs = Number(patch.takenMs); p.takenSrc = patch.takenSrc || 'manual'; p.taken = isoDayOf(p.takenMs); }
+    recomputeAll();
+    if (p.el) updateCard(p);
+    applyView();
+    if (detail && detail.id === p.id) renderDetail();
+    if (state.tab === 'records') renderRecords();
+    persistPhoto(p);
+    refreshInstaLocal();
+    return true;
+  }
+
   function init() {
     cacheDom();
     loadSettings();
     loadAlbums();
+    try { var dg0 = localStorage.getItem('ps:dateGroup:v1'); if (dg0 === 'year' || dg0 === 'month' || dg0 === 'day') state.dateGroup = dg0; } catch (eDG) {}
     buildStaticUI();
     bindEvents();
+    applyDateGroupUI();
     SYNC.cloud = isCloudContext();
     setSyncChip(SYNC.cloud ? 'saved' : 'local');
     try { detectImageFormat(); } catch (eFmt) {}   // v8: probe WebP encode support early
@@ -4618,6 +4881,12 @@
       getThumbUrl: getThumbUrl,
       downloadBlob: downloadBlob,
       openStudioTool: openStudioTool,
+      /* v13 API — 날짜 묶기 · 얼굴 오버레이 · 메타 보정 */
+      setDateGroup: setDateGroup,
+      getDateGroup: function () { return state.dateGroup; },
+      openDetail: function (id) { openDetail(id, state.viewIds); },
+      openDetailFace: openDetailFace,
+      patchPhotoMeta: patchPhotoMeta,
       getAlbumFilter: function () { return state.albumFilter; },
       getLastZipExport: function () { return state.lastZipExport || null; }
     };

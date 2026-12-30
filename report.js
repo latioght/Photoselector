@@ -1,4 +1,4 @@
-/* PhotoReport v1 — 포토 셀렉터 v12 개선 리포트 엔진
+/* PhotoReport v1 — 포토 셀렉터 v13 개선 리포트 엔진
  * @latioght 인스타 723장(ps:insta:seed:v6) + 내 사진(로컬 EXIF·엔진 v8 분석)을 합쳐
  *  1) 종합 실력 진단 (0~100 / -100~200 병기, 최근 추세, 상위 10% 기준)
  *  2) 강점 지표 TOP 2 · 약점 지표 TOP 3 (실데이터 빈도·평균)
@@ -642,7 +642,7 @@
     }
     L.push('');
     L.push('---');
-    L.push('포토 셀렉터 v12 · 인간 시각 평가 엔진 v8 · ' + new Date(m.generatedAt).toLocaleString('ko-KR'));
+    L.push('포토 셀렉터 v13 · 인간 시각 평가 엔진 v8 · ' + new Date(m.generatedAt).toLocaleString('ko-KR'));
     return L.join('\n') + '\n';
   }
 
@@ -703,10 +703,10 @@
       });
     });
     if (d.rpDownMd) d.rpDownMd.addEventListener('click', function () {
-      downloadText('포토셀렉터_개선리포트_v12.md', buildMarkdown()); toast('Markdown 리포트 파일을 내보냈어요');
+      downloadText('포토셀렉터_개선리포트_v13.md', buildMarkdown()); toast('Markdown 리포트 파일을 내보냈어요');
     });
     if (d.rpDownTxt) d.rpDownTxt.addEventListener('click', function () {
-      downloadText('포토셀렉터_개선리포트_v12.txt', buildTxt()); toast('TXT 리포트 파일을 내보냈어요');
+      downloadText('포토셀렉터_개선리포트_v13.txt', buildTxt()); toast('TXT 리포트 파일을 내보냈어요');
     });
   }
 

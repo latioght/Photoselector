@@ -427,6 +427,8 @@ public class MainActivity extends Activity {
         if (n.endsWith(".ico")) return "image/x-icon";
         if (n.endsWith(".txt")) return "text/plain";
         if (n.endsWith(".webmanifest")) return "application/manifest+json";
+        if (n.endsWith(".wasm")) return "application/wasm";            // v13: 온디바이스 YuNet (ONNX Runtime Web WASM)
+        if (n.endsWith(".onnx")) return "application/octet-stream";     // v13: YuNet 모델 파일
         return "application/octet-stream";
     }
 

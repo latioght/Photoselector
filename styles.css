@@ -4015,3 +4015,172 @@ body.select-mode .card-check { display: grid; }
 .ex-color-wrap em { font-style: normal; font-size: 11px; color: var(--muted); }
 .ex-custom .txt-input, .ex-custom .select { min-height: 38px; font-size: 12px; }
 .ex-custom code { font-family: var(--mono); font-size: 10.5px; color: #9CCBFF; background: var(--surface-2); padding: 1px 4px; border-radius: 2px; }
+
+/* ================================================================ */
+/* v13 additions — YuNet 얼굴 검출 · 날짜 묶기 · 신규 도구 5종       */
+/* ================================================================ */
+
+/* 스튜디오 도구: 카테고리 3그룹 (촬영 도구 / 편집·내보내기 / 분석·관리) */
+.studio-seg.seg-grouped { display: grid; grid-auto-flow: row; gap: 7px; padding: 6px; overflow: visible; background: transparent; border: 0; border-radius: 3px; }
+.seg-group { display: flex; align-items: center; gap: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: 3px; background: #1D1D1D; border: 1px solid #323232; border-radius: 6px; }
+.seg-group::-webkit-scrollbar { display: none; }
+.seg-group-title { flex: none; padding: 0 7px 0 5px; font-size: 10px; font-weight: 800; letter-spacing: .03em; color: #378EF0; white-space: nowrap; }
+.seg-group .seg-btn { flex: 0 0 auto; border: 0; border-right: 0; border-radius: 4px; padding: 0 9px; min-height: 32px; font-size: 11.5px; }
+.seg-group .seg-btn.is-on { box-shadow: inset 0 -2px 0 #378EF0 !important; }
+
+/* 날짜별 묶기 (삼성 갤러리 스타일) + 스티키 날짜 헤더 */
+.date-group-bar { position: sticky; top: 46px; z-index: 13; display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin: 6px 0 2px; border-radius: 8px; background: rgba(20, 21, 24, .94); border: 1px solid var(--line-soft); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.date-group-bar.is-on { border-color: var(--accent-line); }
+.date-group-seg { flex: 0 1 auto; }
+.date-group-seg .seg-btn { min-height: 32px; padding: 0 10px; font-size: 11.5px; }
+.date-group-info { flex: 1; min-width: 0; text-align: right; font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.date-header { grid-column: 1 / -1; position: sticky; top: 94px; z-index: 8; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 2px 0 -2px; padding: 7px 10px; border-radius: 6px; background: rgba(24, 26, 30, .94); border: 1px solid var(--line-soft); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.date-header .dh-label { font-size: 12.5px; font-weight: 800; letter-spacing: -0.01em; color: var(--text); }
+.date-header .dh-count { font-size: 10.5px; color: var(--muted); }
+
+/* YuNet 얼굴 검출 오버레이 (상세 뷰어) */
+.face-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; z-index: 3; }
+.viewer.show-face .face-overlay { opacity: 1; }
+.face-info { color: #9CCBFF; }
+.face-box { padding: 10px 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
+.face-box .hist-head { margin-bottom: 6px; }
+.face-body { display: grid; gap: 6px; }
+.face-line { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text); }
+.face-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.face-stat { display: grid; gap: 1px; padding: 6px 6px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--line-soft); }
+.face-stat em { font-style: normal; font-size: 9.5px; color: var(--muted); }
+.face-stat b { font-size: 12px; color: var(--text); }
+.face-dim { font-size: 10px; color: var(--faint); margin: 0; line-height: 1.5; }
+.face-toggle-btn { justify-self: start; min-height: 34px; }
+.insp-face-line { margin: 0 0 4px; font-size: 11.5px; color: var(--text); line-height: 1.5; }
+.insp-face-sub { margin: 0 0 6px; font-size: 10px; color: var(--faint); }
+.face-box.is-off { display: none; }
+
+/* ⑥ 장비 통계 */
+.gs-summary { display: flex; flex-wrap: wrap; gap: 5px; }
+.gs-pill { display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 9px; border-radius: 3px; background: #1D1D1D; border: 1px solid #323232; font-size: 11px; }
+.gs-pill em { font-style: normal; font-size: 9.5px; color: #9A9A9A; }
+.gs-pill b { font-size: 11.5px; font-weight: 700; color: #F0F0F0; }
+.gs-grid { display: grid; gap: 8px; grid-template-columns: 1fr; }
+@media (min-width: 720px) { .gs-grid { grid-template-columns: 1fr 1fr; } .gs-card.gs-wide { grid-column: 1 / -1; } }
+.gs-card { padding: 10px 10px 8px; border-radius: 3px; background: #1D1D1D; border: 1px solid #323232; }
+.gs-h { margin: 0 0 6px; font-size: 12px; font-weight: 800; color: #F0F0F0; display: flex; align-items: center; gap: 6px; }
+.gs-chart { min-height: 40px; }
+.gs-svg { display: block; width: 100%; height: auto; }
+.gs-empty { margin: 0; padding: 12px 4px; font-size: 11px; color: #8A8A8A; }
+
+/* ⑦ 여수 출사 지도 */
+.map-svg-box { border-radius: 4px; overflow: hidden; border: 1px solid #2A3A48; background: #0C1B29; }
+.map-svg { display: block; width: 100%; height: auto; }
+.map-cluster { cursor: pointer; }
+.map-cluster:focus { outline: none; }
+.map-cluster.is-sel circle { stroke: #FFFFFF; }
+.map-places { display: grid; gap: 7px; }
+.map-place { padding: 9px 11px; border-radius: 4px; background: #1D1D1D; border: 1px solid #323232; display: grid; gap: 3px; cursor: pointer; }
+.map-place.is-sel { border-color: #378EF0; }
+.mp-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.mp-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.mp-name { font-size: 12.5px; font-weight: 800; color: #F0F0F0; }
+.mp-count { font-size: 10.5px; color: #9CCBFF; font-weight: 700; }
+.mp-avg { font-size: 10.5px; color: #9A9A9A; margin-left: auto; }
+.mp-meta { margin: 0; font-size: 10px; color: #8A8A8A; }
+.mp-best { margin: 0; font-size: 11px; color: #C8C8C8; }
+.mp-best b { color: #F0F0F0; }
+.mp-links { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 3px; }
+.mp-link { font-size: 10.5px; color: #378EF0; text-decoration: none; padding: 4px 8px; border-radius: 3px; border: 1px solid #2C4A6B; background: rgba(55, 142, 240, .1); }
+.mp-link:hover { background: rgba(55, 142, 240, .22); }
+.map-empty { margin: 0; padding: 12px; font-size: 11.5px; color: #8A8A8A; }
+
+/* ⑧ 골든아워 · 노출 시뮬레이터 */
+.gh-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+@media (min-width: 720px) { .gh-form { grid-template-columns: repeat(4, minmax(0, 1fr)); } .gh-ev-row { grid-column: 1 / -1; } }
+.gh-ev-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gh-ev-row .sl-name { flex: none; font-size: 11.5px; }
+.gh-ev-row .sl-val { flex: none; min-width: 52px; }
+.gh-ev-row input[type="range"] { flex: 1; min-width: 0; }
+.gh-timeline-card { padding: 10px 12px; border-radius: 4px; background: #1D1D1D; border: 1px solid #323232; display: grid; gap: 8px; }
+.gh-tl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.gh-tl-head .gs-h { margin: 0; }
+.gh-tl-head span { font-size: 10px; color: #8A8A8A; }
+.gh-timeline { position: relative; height: 34px; border-radius: 3px; overflow: hidden; background: #0B1020; border: 1px solid #2A2A2A; }
+.gh-seg { position: absolute; top: 0; bottom: 0; }
+.gh-seg.gh-night { background: #0B1020; }
+.gh-seg.gh-astro { background: #151B3C; }
+.gh-seg.gh-naut { background: #1F2C5C; }
+.gh-seg.gh-civil { background: #3B4F87; }
+.gh-seg.gh-blue { background: #3D78C4; }
+.gh-seg.gh-gold { background: #F5A623; }
+.gh-seg.gh-day { background: #D6E8F8; }
+.gh-tick { position: absolute; bottom: 2px; transform: translateX(-50%); font-size: 8px; color: rgba(255,255,255,.65); font-family: var(--mono); pointer-events: none; }
+.gh-mark { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #FFFFFF; opacity: .85; }
+.gh-mark-now { background: #FF4D4D; opacity: 1; width: 2px; }
+.gh-mark-rise::after, .gh-mark-set::after { content: ''; position: absolute; top: -1px; left: -4px; border: 4.5px solid transparent; border-top-color: #FFD27A; }
+.gh-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+@media (min-width: 720px) { .gh-times { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.gh-time { display: grid; gap: 1px; padding: 4px 6px; border-radius: 3px; background: #252525; }
+.gh-time em { font-style: normal; font-size: 9.5px; color: #9A9A9A; }
+.gh-time b { font-size: 11px; color: #E8E8E8; }
+.gh-time.is-key { background: #1E3A5C; }
+.gh-time.is-key b { color: #FFFFFF; }
+.gh-sim-grid { display: grid; gap: 8px; grid-template-columns: 1fr; }
+@media (min-width: 720px) { .gh-sim-grid { grid-template-columns: 1fr 1fr; } }
+.gh-preview-card, .gh-info-card { padding: 10px 12px; border-radius: 4px; background: #1D1D1D; border: 1px solid #323232; display: grid; gap: 7px; align-content: start; }
+.gh-preview-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 11.5px; color: #C8C8C8; }
+.gh-preview-head b { font-size: 12px; }
+.gh-st-ok { color: #6FD08C; } .gh-st-warm { color: #F5C451; } .gh-st-over { color: #FF7B72; } .gh-st-under { color: #7FB6FF; }
+.gh-preview { display: block; width: 100%; height: auto; border-radius: 3px; border: 1px solid #2A2A2A; background: #0B0B0C; }
+.gh-sim-read, .gh-dof, .gh-shake { display: grid; gap: 4px; }
+.gh-read-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11px; }
+.gh-read-row span { color: #9A9A9A; flex: none; }
+.gh-read-row b { color: #E8E8E8; font-weight: 600; text-align: right; font-size: 11px; }
+.gh-read-main b { font-size: 13px; }
+.gh-badge { font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 2px; border: 1px solid; }
+.gh-badge.gh-shallow { color: #FFB86B; border-color: #6B4A22; background: rgba(255,184,107,.1); }
+.gh-badge.gh-mid { color: #9CCBFF; border-color: #2C4A6B; background: rgba(55,142,240,.1); }
+.gh-badge.gh-deep { color: #6FD08C; border-color: #24543A; background: rgba(111,208,140,.1); }
+.gh-badge.gh-safe { color: #6FD08C; border-color: #24543A; background: rgba(111,208,140,.1); }
+.gh-badge.gh-caution { color: #F5C451; border-color: #6B5A22; background: rgba(245,196,81,.1); }
+.gh-badge.gh-danger { color: #FF7B72; border-color: #6B2C2C; background: rgba(255,123,114,.12); }
+.gh-exifline { font-size: 10px; color: #8A8A8A; line-height: 1.5; }
+
+/* ⑨ 워터마크·리사이즈 일괄 내보내기 */
+.ex-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+@media (min-width: 720px) { .ex-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ex-grid3 { display: grid; gap: 7px; }
+@media (min-width: 720px) { .ex-grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ex-count { margin-left: auto; font-size: 10.5px; color: var(--muted); }
+.ex-preview-wrap { border-radius: 4px; background: #0B0B0C; border: 1px solid #2A2A2A; display: flex; justify-content: center; padding: 6px; }
+.ex-preview { display: block; max-width: 100%; height: auto; border-radius: 2px; }
+.ex-preview:not([width]) { display: none; }
+
+/* ⑩ 셔터 카운트·장비 로그 & 체크리스트 */
+.gl-cams { display: grid; gap: 8px; }
+@media (min-width: 720px) { .gl-cams { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.gl-cam { padding: 10px 12px; border-radius: 4px; background: #1D1D1D; border: 1px solid #323232; display: grid; gap: 7px; }
+.gl-cam-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.gl-cam-name { font-size: 12.5px; font-weight: 800; color: #F0F0F0; }
+.gl-cam-meta { font-size: 10px; color: #8A8A8A; }
+.gl-cam-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.gl-step { display: flex; align-items: center; gap: 3px; }
+.gl-step .txt-input { min-width: 0; flex: 1; text-align: center; padding: 0 4px; }
+.gl-step-btn { min-height: 34px; padding: 0 6px; font-size: 10.5px; flex: none; }
+.gl-clean-status { margin: 0; font-size: 11px; color: #9CCBFF; font-family: var(--mono); }
+.gl-clean-status.is-overdue { color: #FF7B72; }
+.gl-check-card { padding: 10px 12px; border-radius: 4px; background: #1D1D1D; border: 1px solid #323232; display: grid; gap: 8px; }
+.gl-check-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.gl-check-head .gs-h { margin: 0; }
+.gl-progress { margin: 0; font-size: 11px; color: #9CCBFF; }
+.gl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.gl-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 4px; background: #252525; border: 1px solid #333333; }
+.gl-item.is-done { opacity: .62; }
+.gl-item.is-done .gl-text { text-decoration: line-through; }
+.gl-check { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; cursor: pointer; }
+.gl-check input { width: 17px; height: 17px; accent-color: #378EF0; flex: none; }
+.gl-text { font-size: 12px; color: #E8E8E8; line-height: 1.4; overflow-wrap: anywhere; }
+.gl-actions { display: flex; gap: 3px; flex: none; }
+.gl-actions .btn { min-height: 30px; padding: 0 7px; font-size: 10.5px; }
+.gl-edit-input { flex: 1; min-width: 0; min-height: 34px; }
+.gl-add-form { display: flex; gap: 6px; }
+.gl-add-form .txt-input { flex: 1; min-width: 0; }
+.gl-empty { font-size: 11px; color: #8A8A8A; padding: 8px 4px; }
+@media (max-width: 420px) { .face-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .gl-cam-grid { grid-template-columns: 1fr; } }

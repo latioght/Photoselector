@@ -35,8 +35,17 @@
     'tool.xmp': ['XMP', 'XMP', 'XMP', 'XMP', 'XMP'],
     'tool.meter': ['노출계', 'Light Meter', '测光表', 'Belichtungsmesser', '露出計'],
     'tool.gear': ['장비', 'Gear', '设备', 'Ausrüstung', '機材'],
+    'tool.gearstats': ['장비 통계', 'Gear Stats', '器材统计', 'Ausrüstungsstatistik', '機材統計'],
+    'tool.map': ['여수 지도', 'Yeosu Map', '丽水地图', 'Yeosu-Karte', '麗水マップ'],
+    'tool.golden': ['골든아워', 'Golden Hour', '黄金时刻', 'Goldene Stunde', 'ゴールデンアワー'],
+    'tool.export': ['워터마크 내보내기', 'Watermark Export', '水印导出', 'Wasserzeichen-Export', 'ウォーターマーク書き出し'],
+    'tool.gearlog': ['장비 로그', 'Gear Log', '器材日志', 'Ausrüstungsprotokoll', '機材ログ'],
 
-    'hub.title': ['v12 도구 · 장비 프로필', 'v12 Tools · Gear Profiles', 'v12 工具 · 设备配置', 'v12 Werkzeuge · Ausrüstung', 'v12 ツール · 機材プロフィール'],
+    'group.shoot': ['촬영 도구', 'Shooting', '拍摄工具', 'Aufnahme', '撮影ツール'],
+    'group.edit': ['편집·내보내기', 'Edit & Export', '编辑·导出', 'Bearbeiten · Export', '編集・書き出し'],
+    'group.analyze': ['분석·관리', 'Analyze & Manage', '分析·管理', 'Analyse · Verwaltung', '分析・管理'],
+
+    'hub.title': ['v13 도구 · 장비 프로필', 'v13 Tools · Gear Profiles', 'v13 工具 · 设备配置', 'v13 Werkzeuge · Ausrüstung', 'v13 ツール · 機材プロフィール'],
     'hub.meter': ['노출계', 'Light Meter', '测光表', 'Belichtungsmesser', '露出計'],
     'hub.astro': ['천체 플래너', 'Astro Planner', '天文规划', 'Astro-Planer', '天体プランナー'],
     'hub.loupe': ['비교 루페', 'Compare Loupe', '对比放大镜', 'Vergleichslupe', '比較ルーペ'],
@@ -44,6 +53,11 @@
     'hub.ig': ['인스타 3×3', 'Insta 3×3', '社交 3×3', 'Insta 3×3', 'インスタ 3×3'],
     'hub.xmp': ['XMP 사이드카', 'XMP Sidecar', 'XMP 边车文件', 'XMP-Sidecar', 'XMPサイドカー'],
     'hub.gear': ['장비 프로필', 'Gear Profiles', '设备配置', 'Ausrüstungsprofile', '機材プロフィール'],
+    'hub.gearstats': ['장비 통계', 'Gear Stats', '器材统计', 'Ausrüstungsstatistik', '機材統計'],
+    'hub.map': ['여수 지도', 'Yeosu Map', '丽水地图', 'Yeosu-Karte', '麗水マップ'],
+    'hub.golden': ['골든아워', 'Golden Hour', '黄金时刻', 'Goldene Stunde', 'ゴールデンアワー'],
+    'hub.export': ['워터마크 내보내기', 'Watermark Export', '水印导出', 'Wasserzeichen-Export', 'ウォーターマーク書き出し'],
+    'hub.gearlog': ['장비 로그', 'Gear Log', '器材日志', 'Ausrüstungsprotokoll', '機材ログ'],
 
     'panel.film.title': ['필름 스캔 롤 관리', 'Film Scan Rolls', '胶片扫描卷管理', 'Film-Scanrollen', 'フィルムスキャンロール'],
     'panel.astro.title': ['천체사진 · 별궤적 출사 플래너', 'Astro & Star Trail Planner', '天文 · 星轨拍摄计划', 'Astro- & Sternspuren-Planer', '天体・星の軌跡プランナー'],
@@ -52,6 +66,11 @@
     'panel.xmp.title': ['라이트룸 .xmp 사이드카 내보내기', 'Lightroom .xmp Sidecar Export', 'Lightroom .xmp 边车导出', 'Lightroom .xmp-Sidecar exportieren', 'Lightroom .xmp サイドカー書き出し'],
     'panel.meter.title': ['스마트폰 카메라 노출계', 'Phone Camera Light Meter', '手机摄像头测光表', 'Handy-Kamera-Belichtungsmesser', 'スマホカメラ露出計'],
     'panel.gear.title': ['장비 프로필', 'Gear Profiles', '设备配置', 'Ausrüstungsprofile', '機材プロフィール'],
+    'panel.gearstats.title': ['렌즈·초점거리·장비 사용 통계', 'Lens, Focal Length & Gear Stats', '镜头·焦距·器材使用统计', 'Objektiv-, Brennweiten- & Ausrüstungsstatistik', 'レンズ・焦点距離・機材使用統計'],
+    'panel.map.title': ['여수 출사 지도 · GPS 히트맵', 'Yeosu Photo Map · GPS Heatmap', '丽水拍摄地图 · GPS 热力图', 'Yeosu-Fotokarte · GPS-Heatmap', '麗水撮影マップ・GPSヒートマップ'],
+    'panel.golden.title': ['노출 시뮬레이터 · 황금/블루아워 계산기', 'Exposure Simulator · Golden/Blue Hour', '曝光模拟器 · 黄金/蓝调时刻', 'Belichtungssimulator · Goldene/Blue Hour', '露出シミュレーター・ゴールデン/ブルーアワー'],
+    'panel.export.title': ['워터마크·서명 배치 + 리사이즈 일괄 내보내기', 'Watermark & Batch Resize Export', '水印·署名 + 批量调整尺寸导出', 'Wasserzeichen & Stapel-Export', 'ウォーターマーク・一括リサイズ書き出し'],
+    'panel.gearlog.title': ['셔터 카운트·장비 로그 & 출사 체크리스트', 'Shutter Count, Gear Log & Checklist', '快门数·器材日志 & 出行清单', 'Auslösungen, Ausrüstungsprotokoll & Checkliste', 'シャッター数・機材ログ & 撮影チェックリスト'],
 
     'settings.title': ['설정', 'Settings', '设置', 'Einstellungen', '設定'],
     'settings.lang': ['언어', 'Language', '语言', 'Sprache', '言語'],
@@ -111,12 +130,14 @@
     '#viewSettings .lr-head h2': 'settings.title',
     '#v12Hub h2': 'hub.title'
   };
-  /* 스튜디오 seg 버튼(12개) — data-tool 로 키 매핑 */
-  var TOOL_KEYS = { stack: 'tool.stack', pano: 'tool.pano', relief: 'tool.relief', exif: 'tool.exif', album: 'tool.album', film: 'tool.film', astro: 'tool.astro', loupe: 'tool.loupe', ig: 'tool.ig', xmp: 'tool.xmp', meter: 'tool.meter', gear: 'tool.gear' };
-  var HUB_KEYS = { meter: 'hub.meter', astro: 'hub.astro', loupe: 'hub.loupe', film: 'hub.film', ig: 'hub.ig', xmp: 'hub.xmp', gear: 'hub.gear' };
+  /* 스튜디오 seg 버튼(17개) — data-tool 로 키 매핑 */
+  var TOOL_KEYS = { stack: 'tool.stack', pano: 'tool.pano', relief: 'tool.relief', exif: 'tool.exif', album: 'tool.album', film: 'tool.film', astro: 'tool.astro', loupe: 'tool.loupe', ig: 'tool.ig', xmp: 'tool.xmp', meter: 'tool.meter', gear: 'tool.gear', gearstats: 'tool.gearstats', map: 'tool.map', golden: 'tool.golden', export: 'tool.export', gearlog: 'tool.gearlog' };
+  var HUB_KEYS = { meter: 'hub.meter', astro: 'hub.astro', loupe: 'hub.loupe', film: 'hub.film', ig: 'hub.ig', xmp: 'hub.xmp', gear: 'hub.gear', gearstats: 'hub.gearstats', map: 'hub.map', golden: 'hub.golden', export: 'hub.export', gearlog: 'hub.gearlog' };
   var PANEL_TITLES = {
     stPanelFilm: 'panel.film.title', stPanelAstro: 'panel.astro.title', stPanelLoupe: 'panel.loupe.title',
-    stPanelIg: 'panel.ig.title', stPanelXmp: 'panel.xmp.title', stPanelMeter: 'panel.meter.title', stPanelGear: 'panel.gear.title'
+    stPanelIg: 'panel.ig.title', stPanelXmp: 'panel.xmp.title', stPanelMeter: 'panel.meter.title', stPanelGear: 'panel.gear.title',
+    stPanelGearStats: 'panel.gearstats.title', stPanelMap: 'panel.map.title', stPanelGolden: 'panel.golden.title',
+    stPanelExport: 'panel.export.title', stPanelGearLog: 'panel.gearlog.title'
   };
 
   var state = { lang: 'ko', inited: false };

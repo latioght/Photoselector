@@ -1,4 +1,6 @@
 /* PhotoStudio v4 — 멀티포토 합성 도구 (외부 라이브러리 0 · 전부 이 기기 안에서 계산)
+ * v13: 스튜디오 도구를 카테고리 3그룹(촬영 도구 · 편집·내보내기 · 분석·관리)으로 묶고, 신규 5종(장비 통계 · 여수 지도 ·
+ *      골든아워 · 워터마크 내보내기 · 장비 로그) 패널을 연결한다. 커스터마이즈 초기화 버튼(exCustomReset)도 여기서 처리.
  * v12: 패널 목록을 TOOLS 로 일반화하고 새 모듈(필름 롤 · 천체 플래너 · 비교 루페 · 인스타 3×3 · XMP · 노출계 · 장비)을
  *      같은 스튜디오 탭에 연결한다. 노출계 → EXIF 프레임 값 전달(applyMeterFields)과
  *      필름 롤 → EXIF 프레임 일괄 연결(openExifForList)을 제공.
@@ -13,7 +15,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 12;
+  var VERSION = 13;
   var X = window.PhotoExif;
   var ZW = window.ZipWriter;
 
@@ -1072,7 +1074,7 @@
   var dom = {};
 
   /* v12: 스튜디오 도구 패널 목록 — 기존 5종 + v12 신규 7종 (setTool 이 이 목록으로 패널을 켜고 끈다) */
-  var TOOLS = ['stack', 'pano', 'relief', 'exif', 'album', 'film', 'astro', 'loupe', 'ig', 'xmp', 'meter', 'gear'];
+  var TOOLS = ['stack', 'pano', 'relief', 'exif', 'album', 'film', 'astro', 'loupe', 'ig', 'xmp', 'meter', 'gear', 'gearstats', 'map', 'golden', 'export', 'gearlog'];
 
   function toast(msg) {
     if (window.PSApp && typeof window.PSApp.toast === 'function') window.PSApp.toast(msg);
@@ -2391,7 +2393,7 @@
     var isX = !!(XF && XF.has(ex.template));
     var v = ex.v12 || (isX && XF ? XF.defaultsFor(ex.template) : null);
     var note = $('exCustomNote');
-    if (note) note.textContent = isX ? ('Exif Frame 테마: ' + XF.templateName(ex.template) + ' — 아래 값을 바꾸면 이 테마에 바로 반영됩니다.') : '커스터마이즈 옵션은 Exif Frame 16종 테마(Strap·Simple·Film 등)에 적용됩니다. 위 템플릿에서 Exif Frame 테마를 고르세요.';
+    if (note) note.textContent = isX ? ('Exif Frame 테마: ' + XF.templateName(ex.template) + ' — 아래 값을 바꾸면 이 테마에 바로 반영됩니다.') : '커스터마이즈 옵션은 Exif Frame 22종 테마(Strap·Polaroid·Magazine 등)에 적용됩니다. 위 템플릿에서 Exif Frame 테마를 고르세요.';
     if (!v) return;
     var set = function (id, val) { var el = $(id); if (el && val !== undefined && val !== null) el.value = val; };
     set('exBgColor', v.bgColor || '#FFFFFF'); set('exTextColor', v.textColor || '#111111');
@@ -3045,6 +3047,15 @@
       cbox.addEventListener('input', onCustom);
       cbox.addEventListener('change', onCustom);
     }
+    // v13: 커스터마이즈 값 초기화 — 현재 테마 기본값으로 되돌린다
+    var crst = $('exCustomReset');
+    if (crst) crst.addEventListener('click', function () {
+      var XF2 = window.PSExifFrame;
+      if (XF2 && !XF2.has(st.exif.template)) { toast('먼저 Exif Frame 테마를 고르세요'); return; }
+      resetCustomFor(st.exif.template);
+      scheduleExifRedraw(true);
+      toast('커스터마이즈 값을 ' + (XF2 ? XF2.templateName(st.exif.template) : '테마') + ' 기본값으로 되돌렸어요');
+    });
 
     var tabs = $('stExifTabs');
     if (tabs) tabs.addEventListener('click', function (ev) {
@@ -3204,7 +3215,7 @@
     });
     if (tool === 'exif') setTimeout(onExifToolShown, 30);
     if (tool === 'album') renderAlbumGrades();
-    Array.prototype.forEach.call(dom.seg.children, function (b) {
+    Array.prototype.forEach.call(dom.seg.querySelectorAll('[data-tool]'), function (b) {
       var on = b.dataset.tool === tool;
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -3225,6 +3236,8 @@
     dom.exifPanel = $('stPanelExif'); dom.albumPanel = $('stPanelAlbum');
     dom.filmPanel = $('stPanelFilm'); dom.astroPanel = $('stPanelAstro'); dom.loupePanel = $('stPanelLoupe');
     dom.igPanel = $('stPanelIg'); dom.xmpPanel = $('stPanelXmp'); dom.meterPanel = $('stPanelMeter'); dom.gearPanel = $('stPanelGear');
+    dom.gearstatsPanel = $('stPanelGearStats'); dom.mapPanel = $('stPanelMap'); dom.goldenPanel = $('stPanelGolden');
+    dom.exportPanel = $('stPanelExport'); dom.gearlogPanel = $('stPanelGearLog');
     dom.exifMargin = $('stExifMargin');
     dom.stackList = $('stStackList'); dom.panoList = $('stPanoList'); dom.reliefList = $('stReliefList');
     dom.stackCanvas = $('stStackCanvas'); dom.panoCanvas = $('stPanoCanvas'); dom.reliefCanvas = $('stReliefCanvas');
