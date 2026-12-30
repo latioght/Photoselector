@@ -1,4 +1,6 @@
-/* 포토 셀렉터 — 앱 로직 v13
+/* 포토 셀렉터 — 앱 로직 v14
+ * v14: 상세 뷰어에 히스토그램·클리핑 경고 토글(clipping.js) — 하이라이트 날림 빨강 · 섀도우 뭉개짐 파랑 오버레이와 %.
+ *      bridgePhoto 에 촬영일(takenMs·taken·takenSrc·savedAt)을 노출해 연간 결산·중복 정리 모듈이 쓴다.
  * v13: 온디바이스 YuNet 얼굴 검출(ai-face.js) 연동 — 분석 시 얼굴 수·박스·장면 분류·얼굴 초점·여백 점수를 raw.aiFace 에 저장하고
  *      scoreFor 에서 채점 보정, 상세/인스펙터에 얼굴 N명 검출 (YuNet) 토글 오버레이 표시.
  *      삼성 갤러리식 날짜별 묶기(전체/연도/월/일·요일) + 스티키 날짜 헤더. 신규 도구 5종 패널은 각 모듈이 담당.
@@ -207,7 +209,7 @@
     }
     return new Promise(function (res) { setTimeout(res, 0); });
   }
-  var BASE_TITLE = '포토 셀렉터';
+  var BASE_TITLE = 'Photoselector';
   function setProgressTitle(done, total, mode) {
     try {
       if (mode && total > 0) document.title = (mode === 'pause' ? '(일시정지 ' : '(') + done + '/' + total + ') ' + BASE_TITLE;
@@ -2686,7 +2688,8 @@
     var list = (listIds && listIds.length ? listIds : [id]).filter(function (x) { return !!getData(x); });
     if (list.indexOf(id) === -1) list.unshift(id);
     detail = { id: id, list: list, idx: list.indexOf(id), overlay: 'none', url: null, urlFor: null, hist: null,
-      peakingColor: 'R', zebra: false, cropPreview: false, faceOverlay: false, sample: null, sampleFor: null, imgFull: false };
+      peakingColor: 'R', zebra: false, cropPreview: false, faceOverlay: false, clipOverlay: false, sample: null, sampleFor: null, imgFull: false };
+    try { window.dispatchEvent(new CustomEvent('ps-detail-open', { detail: { id: id } })); } catch (eDO) {}
     document.body.classList.add('sheet-open');
     dom.backdrop.hidden = false;
     state.inspectId = id;
@@ -2699,17 +2702,20 @@
   function closeDetail() {
     if (!detail) { dom.backdrop.hidden = true; document.body.classList.remove('sheet-open'); return; }
     flushNote();
+    try { window.dispatchEvent(new CustomEvent('ps-detail-close')); } catch (eDC) {}
     if (detail.url) { try { URL.revokeObjectURL(detail.url); } catch (e) {} }
     var wasRecordView = state.tab === 'records';
     detail = null;
     dom.backdrop.hidden = true;
     document.body.classList.remove('sheet-open');
     dom.dImg.removeAttribute('src');
-    dom.dViewer.classList.remove('show-grid', 'show-heat', 'show-zebra', 'show-crop', 'show-face');
+    dom.dViewer.classList.remove('show-grid', 'show-heat', 'show-zebra', 'show-crop', 'show-face', 'show-clip');
     try { dom.dHeat.width = 0; dom.dHeat.height = 0; } catch (eH) {}
     try { if (dom.dFace) { dom.dFace.width = 0; dom.dFace.height = 0; } } catch (eFa) {}
+    try { if (window.PSClipping) window.PSClipping.clear(dom.dClip, dom.dClipInfo); else if (dom.dClip) { dom.dClip.width = 0; dom.dClip.height = 0; } } catch (eCl) {}
     try { if (dom.dZebra) { dom.dZebra.width = 0; dom.dZebra.height = 0; } } catch (eZ) {}
     if (wasRecordView) renderRecords();
+    if (dom.tabEditor && dom.tabEditor.classList.contains('is-on')) { try { switchTab('analyze'); } catch (eTE) {} }
   }
 
   function detailGo(dir) {
@@ -2777,9 +2783,14 @@
     dom.dViewer.classList.toggle('show-zebra', !!detail.zebra);
     dom.dViewer.classList.toggle('show-crop', !!detail.cropPreview);
     dom.dViewer.classList.toggle('show-face', !!detail.faceOverlay);
+    dom.dViewer.classList.toggle('show-clip', !!detail.clipOverlay);
     if (dom.dOvFace) {
       dom.dOvFace.classList.toggle('is-on', !!detail.faceOverlay);
       dom.dOvFace.setAttribute('aria-pressed', detail.faceOverlay ? 'true' : 'false');
+    }
+    if (dom.dOvClip) {
+      dom.dOvClip.classList.toggle('is-on', !!detail.clipOverlay);
+      dom.dOvClip.setAttribute('aria-pressed', detail.clipOverlay ? 'true' : 'false');
     }
     [[dom.dOvNone, 'none'], [dom.dOvGrid, 'grid'], [dom.dOvHeat, 'heat']].forEach(function (p) {
       if (!p[0]) return;
@@ -2831,6 +2842,26 @@
       dom.dCrop.dataset.label = c30.crop.none ? '크롭 불필요' : ('크롭 ' + c30.crop.Lp + '/' + c30.crop.Rp + '/' + c30.crop.Tp + '/' + c30.crop.Bp + '%');
     }
     if (detail.faceOverlay) drawFace(); else { try { if (dom.dFace) { dom.dFace.width = 0; dom.dFace.height = 0; } } catch (eFc) {} }
+    if (detail.clipOverlay) drawClip(); else if (window.PSClipping) window.PSClipping.clear(dom.dClip, dom.dClipInfo);
+  }
+
+  /* ---- v14: 히스토그램·클리핑 경고 오버레이 (하이라이트 빨강 · 섀도우 파랑) ---- */
+  function drawClip() {
+    if (!detail || !detail.clipOverlay) return;
+    if (!window.PSClipping || !dom.dImg || !dom.dImg.naturalWidth) return;
+    var frame = dom.dFrame;
+    if (!frame || frame.hidden || !frame.clientWidth) {
+      if (window.PSClipping) window.PSClipping.clear(dom.dClip, dom.dClipInfo);
+      return;
+    }
+    detail.clipStats = window.PSClipping.draw(dom.dImg, frame, dom.dClip, dom.dClipInfo);
+  }
+  function setClipOverlay(on) {
+    if (!detail) return;
+    detail.clipOverlay = !!on;
+    syncOverlay();
+    if (detail.clipOverlay) drawClip();
+    else if (window.PSClipping) window.PSClipping.clear(dom.dClip, dom.dClipInfo);
   }
 
   /* ---- v13: YuNet 얼굴 검출 오버레이 · 상세/인스펙터 문구 ---- */
@@ -3117,6 +3148,7 @@
     drawZebra();
     if (detail.overlay === 'heat') drawHeat();
     if (detail.faceOverlay) drawFace();
+    if (detail.clipOverlay) drawClip();
     renderCompButtonsState();
   }
 
@@ -3616,7 +3648,7 @@
   function buildTxt(list) {
     var selN = list.filter(isSelected).length;
     var lines = [];
-    lines.push('포토 셀렉터 · 보완점 요약');
+    lines.push('Photoselector · 보완점 요약');
     lines.push(fmtDate(Date.now()) + ' · 전체 ' + list.length + '장 · 셀렉 ' + selN + '장 · 규칙 ' + ruleLabel());
     lines.push('');
     lines.push('━━ 등급 기준 (프로 작가 기준) ━━');
@@ -3690,7 +3722,7 @@
   /* v5: JSON 백업 */
   function buildJson(list) {
     var data = {
-      app: '포토 셀렉터', version: 9, exportedAt: new Date().toISOString(),
+      app: 'Photoselector', version: 9, exportedAt: new Date().toISOString(),
       rule: { mode: state.rule.mode, value: state.rule.value, label: ruleLabel() },
       preset: state.preset, weights: state.weights,
       count: list.length,
@@ -4050,6 +4082,7 @@
     state.tab = tab;
     var isAnalyze = tab === 'analyze', isStudio = tab === 'studio', isRecords = tab === 'records', isInsta = tab === 'insta';
     var isReport = tab === 'report', isSettings = tab === 'settings';
+    var isAnalysisGroup = isReport || isInsta || isRecords;   // v14: 분석 그룹(리포트·인스타·기록)
     function setTb(btn, on) {
       if (!btn) return;
       btn.classList.toggle('is-on', on);
@@ -4057,9 +4090,19 @@
     }
     setTb(dom.tabAnalyze, isAnalyze);
     setTb(dom.tabStudio, isStudio);
-    setTb(dom.tabReport, isReport);
+    setTb(dom.tabReport, isAnalysisGroup);
+    setTb(dom.tabEditor, false);
+    setTb(dom.tabSettings, isSettings);
     setTb(dom.tabInsta, isInsta);
     setTb(dom.tabRecords, isRecords);
+    if (dom.lrSubnav) {
+      dom.lrSubnav.hidden = !isAnalysisGroup;
+      Array.prototype.forEach.call(dom.lrSubnav.querySelectorAll('[data-subtab]'), function (b) {
+        var on = b.getAttribute('data-subtab') === tab;
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
     if (dom.settingsBtn) {
       dom.settingsBtn.classList.toggle('is-on', isSettings);
       dom.settingsBtn.setAttribute('aria-pressed', isSettings ? 'true' : 'false');
@@ -4100,13 +4143,38 @@
     return false;
   }
 
+  /* v14: 편집 탭 — 현재 관심 사진(마지막으로 본 사진 → 셀렉 → 최고점)을 라이트룸 스타일 편집기로 연다 */
+  function openEditorTab() {
+    var id = (state.inspectId && getData(state.inspectId)) ? state.inspectId : null;
+    if (!id) {
+      var sel = state.photos.filter(isSelected);
+      if (sel.length) id = sel[0].id;
+    }
+    if (!id && state.photos.length) {
+      var top = state.photos.slice().sort(function (a, b) { return (b.scores.total - a.scores.total) || (a.order - b.order); })[0];
+      id = top.id;
+    }
+    if (!id) { toast('먼저 사진을 추가해 주세요'); switchTab('analyze'); return false; }
+    switchTab('analyze');
+    openDetail(id, state.viewIds && state.viewIds.length ? state.viewIds : [id]);
+    if (dom.tabEditor) { dom.tabEditor.classList.add('is-on'); dom.tabEditor.setAttribute('aria-selected', 'true'); }
+    if (dom.tabAnalyze) { dom.tabAnalyze.classList.remove('is-on'); dom.tabAnalyze.setAttribute('aria-selected', 'false'); }
+    return true;
+  }
+
   function bindEvents() {
     dom.tabAnalyze.addEventListener('click', function () { switchTab('analyze'); });
+    if (dom.tabEditor) dom.tabEditor.addEventListener('click', function () { openEditorTab(); });
+    if (dom.tabSettings) dom.tabSettings.addEventListener('click', function () { switchTab('settings'); });
+    if (dom.lrSubnav) dom.lrSubnav.addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('[data-subtab]') : null;
+      if (b) switchTab(b.getAttribute('data-subtab'));
+    });
     if (dom.tabStudio) dom.tabStudio.addEventListener('click', function () { switchTab('studio'); });
     if (dom.tabReport) dom.tabReport.addEventListener('click', function () { switchTab('report'); });
     if (dom.tabInsta) dom.tabInsta.addEventListener('click', function () { switchTab('insta'); });
     dom.tabRecords.addEventListener('click', function () { switchTab('records'); });
-    var v12Grid = document.getElementById('v12ModGrid');
+    var v12Grid = document.getElementById('v12Hub');
     if (v12Grid) v12Grid.addEventListener('click', function (ev) {
       var b = ev.target.closest ? ev.target.closest('[data-v12-tool]') : null;
       if (b) openStudioTool(b.getAttribute('data-v12-tool'));
@@ -4430,6 +4498,7 @@
     dom.dOvGrid.addEventListener('click', function () { setOverlay('grid'); });
     dom.dOvHeat.addEventListener('click', function () { setOverlay('heat'); });
     if (dom.dOvFace) dom.dOvFace.addEventListener('click', function () { if (detail) setFaceOverlay(!detail.faceOverlay); });
+    if (dom.dOvClip) dom.dOvClip.addEventListener('click', function () { if (detail) setClipOverlay(!detail.clipOverlay); });
     if (dom.dFaceBox) dom.dFaceBox.addEventListener('click', function (ev) { var b = ev.target.closest ? ev.target.closest('#dFaceToggle2') : null; if (b) setFaceOverlay(!detail.faceOverlay); });
     if (dom.inspector) dom.inspector.addEventListener('click', function (ev) {
       var fb = ev.target.closest ? ev.target.closest('#inspFaceBtn') : null;
@@ -4601,7 +4670,7 @@
   /* ---------------------------------------------------------------- */
 
   function cacheDom() {
-    ['headSummary', 'tabAnalyze', 'tabStudio', 'tabReport', 'tabInsta', 'tabRecords', 'recCount', 'selTabCount', 'viewAnalyze', 'viewStudio', 'viewInsta', 'viewReport', 'viewSettings', 'settingsBtn', 'viewRecords',
+    ['headSummary', 'tabAnalyze', 'tabEditor', 'tabStudio', 'tabReport', 'tabInsta', 'tabRecords', 'tabSettings', 'lrSubnav', 'recCount', 'selTabCount', 'viewAnalyze', 'viewStudio', 'viewInsta', 'viewReport', 'viewSettings', 'settingsBtn', 'viewRecords',
       'emptyState', 'dropzone', 'folderBtn', 'zipBtn',
       'importInfo', 'importInfoLine', 'importSkipDetails', 'importSkipList',
       'workspace', 'progressWrap', 'progressLabel', 'progressCount', 'progressSpeed', 'progressBar', 'progressPause', 'progressCurrent', 'progressCancel',
@@ -4619,6 +4688,7 @@
       'dRecipe', 'dRecipeBox', 'dPaletteSection', 'dPalette', 'dBurstBox', 'dBurstText', 'dBurstCompare',
       'dMetrics', 'metricsBox', 'metricsSummary', 'dDiag', 'diagBox', 'diagSummary', 'histBox', 'dTags', 'dNote', 'dSaved', 'dPick', 'dPickLbl', 'dExcl', 'dExclLbl', 'dPrev', 'dNext', 'toast',
       'dOvNone', 'dOvGrid', 'dOvHeat', 'dExifChip', 'dRotChip', 'dFace', 'dOvFace', 'dFaceInfo', 'dFaceBox', 'dFaceBoxBody',
+      'dOvClip', 'dClip', 'dClipInfo', 'dExportBtn', 'dToolStrip', 'lrToneCanvas',
       'dateGroupSeg', 'dateGroupBar', 'dateGroupInfo',
       'burstBackdrop', 'burstClose', 'burstBody', 'burstSub', 'burstGroups', 'burstDone',
       'dGenreAuto', 'dGenreChips', 'dSubtags', 'dWeights',
@@ -4636,7 +4706,8 @@
       override: p.override, selected: isSelected(p), filmMeta: p.filmMeta || null,
       total: p.scores ? p.scores.total : 0, grade: p.scores ? p.scores.grade : 'D',
       note: p.note ? p.note.text : '', hasFile: !!p.srcFile,
-      ms: p.ms || 0, msAnalysis: p.msAnalysis || 0, via: p.via || '', thumbSize: (p.thumbBlob && p.thumbBlob.size) || 0, previewSize: p._previewSize || 0, previewW: p._previewW || 0, previewH: p._previewH || 0, size: p.size || 0 };
+      ms: p.ms || 0, msAnalysis: p.msAnalysis || 0, via: p.via || '', thumbSize: (p.thumbBlob && p.thumbBlob.size) || 0, previewSize: p._previewSize || 0, previewW: p._previewW || 0, previewH: p._previewH || 0, size: p.size || 0,
+      takenMs: p.takenMs || p.savedAt || 0, taken: p.taken || '', takenSrc: p.takenSrc || '', savedAt: p.savedAt || 0 };
   }
 
   function albumKeyOf(p, key) {
@@ -4881,6 +4952,8 @@
       getThumbUrl: getThumbUrl,
       downloadBlob: downloadBlob,
       openStudioTool: openStudioTool,
+      openEditorTab: openEditorTab,
+      getDetailId: function () { return detail ? detail.id : null; },
       /* v13 API — 날짜 묶기 · 얼굴 오버레이 · 메타 보정 */
       setDateGroup: setDateGroup,
       getDateGroup: function () { return state.dateGroup; },

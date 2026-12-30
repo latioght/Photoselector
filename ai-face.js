@@ -18,6 +18,7 @@
   var SCORE_THRESHOLD = 0.6;            // sqrt(cls*obj) 기준 검출 임계값
   var NMS_IOU = 0.3;                    // 중복 박스 제거 IoU
   var MAX_FACES = 20;                   // 한 장에서 남기는 최대 얼굴 수
+  var MIN_FACE_SIDE = 0.025;            // v14: 한 변이 프레임의 2.5% 미만인 자잘한 박스는 오검출로 보고 버림
 
   var state = {
     inited: false,
@@ -144,6 +145,8 @@
         if (nb.x + nb.w > 1) nb.w = 1 - nb.x;
         if (nb.y + nb.h > 1) nb.h = 1 - nb.y;
         if (nb.w <= 0.005 || nb.h <= 0.005) continue;
+        // v14: 마스크·안경·패턴 무늬에서 튀는 2% 내외의 자잘한 오검출 박스 제거 (실제 인물 컷은 5% 이상)
+        if (nb.w < MIN_FACE_SIDE || nb.h < MIN_FACE_SIDE) continue;
         var nk = pts.map(function (pt) { return [Math.round(clamp(pt[0] / INPUT_SIZE, 0, 1) * 1000) / 1000, Math.round(clamp(pt[1] / INPUT_SIZE, 0, 1) * 1000) / 1000]; });
         cands.push({ x: nb.x, y: nb.y, w: nb.w, h: nb.h, score: nb.score, kps: nk });
       }
@@ -324,7 +327,7 @@
 
   root.PSAIFace = {
     MODEL_URL: MODEL_URL,
-    SCORE_THRESHOLD: SCORE_THRESHOLD,
+    SCORE_THRESHOLD: SCORE_THRESHOLD, MIN_FACE_SIDE: MIN_FACE_SIDE,
     ensureLoaded: ensureLoaded,
     analyze: analyze,
     applyToScores: applyToScores,

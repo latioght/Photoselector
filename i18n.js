@@ -45,7 +45,32 @@
     'group.edit': ['편집·내보내기', 'Edit & Export', '编辑·导出', 'Bearbeiten · Export', '編集・書き出し'],
     'group.analyze': ['분석·관리', 'Analyze & Manage', '分析·管理', 'Analyse · Verwaltung', '分析・管理'],
 
-    'hub.title': ['v13 도구 · 장비 프로필', 'v13 Tools · Gear Profiles', 'v13 工具 · 设备配置', 'v13 Werkzeuge · Ausrüstung', 'v13 ツール · 機材プロフィール'],
+    /* v14: 라이트룸 모바일 5탭 · 분석 하위 내비 */
+    'tab.library': ['라이브러리', 'Library', '库', 'Bibliothek', 'ライブラリ'],
+    'tab.edit': ['편집', 'Edit', '编辑', 'Bearbeiten', '編集'],
+    'tab.tools': ['도구', 'Tools', '工具', 'Werkzeuge', 'ツール'],
+    'tab.analysis': ['분석', 'Analyze', '分析', 'Analyse', '分析'],
+    'tab.settings': ['설정', 'Settings', '设置', 'Einstellungen', '設定'],
+    'sub.report': ['리포트', 'Report', '报告', 'Bericht', 'レポート'],
+    'sub.insta': ['인스타 @latioght', 'Insta @latioght', '社交 @latioght', 'Insta @latioght', 'インスタ @latioght'],
+    'sub.records': ['기록', 'Records', '记录', 'Verlauf', '記録'],
+
+    'tool.lut': ['컬러 그레이딩 LUT', 'Color Grading LUT', '调色 LUT', 'Farb-LUT', 'カラーグレーディング LUT'],
+    'tool.contact': ['밀착 인화지', 'Contact Sheet', '密排印相纸', 'Kontaktbogen', '密着焼きシート'],
+    'tool.dof': ['DoF·화각·ND', 'DoF · FOV · ND', '景深·视角·ND', 'DoF · FOV · ND', '被写界深度・画角・ND'],
+    'tool.print': ['인쇄·해상도', 'Print Check', '印刷·分辨率', 'Druck-Check', '印刷・解像度'],
+    'tool.recap': ['연간 결산', 'Year Recap', '年度总结', 'Jahresrückblick', '年間まとめ'],
+    'tool.dup': ['중복 정리', 'Duplicate Cleaner', '重复清理', 'Duplikat-Bereiniger', '重複整理'],
+    'tool.event': ['행사 분류', 'Event Sort', '活动分类', 'Event-Sortierung', 'イベント分類'],
+
+    'hub.title': ['v14 도구 · 장비 프로필', 'v14 Tools · Gear Profiles', 'v14 工具 · 设备配置', 'v14 Werkzeuge · Ausrüstung', 'v14 ツール・機材プロフィール'],
+    'hub.lut': ['컬러 그레이딩 LUT', 'Color Grading LUT', '调色 LUT', 'Farb-LUT', 'カラーグレーディング LUT'],
+    'hub.contact': ['밀착 인화지', 'Contact Sheet', '密排印相纸', 'Kontaktbogen', '密着焼きシート'],
+    'hub.dof': ['DoF·화각·ND', 'DoF · FOV · ND', '景深·视角·ND', 'DoF · FOV · ND', '被写界深度・画角・ND'],
+    'hub.print': ['인쇄·해상도', 'Print Check', '印刷·分辨率', 'Druck-Check', '印刷・解像度'],
+    'hub.recap': ['연간 결산', 'Year Recap', '年度总结', 'Jahresrückblick', '年間まとめ'],
+    'hub.dup': ['중복 정리', 'Duplicate Cleaner', '重复清理', 'Duplikat-Bereiniger', '重複整理'],
+    'hub.event': ['행사 분류', 'Event Sort', '活动分类', 'Event-Sortierung', 'イベント分類'],
     'hub.meter': ['노출계', 'Light Meter', '测光表', 'Belichtungsmesser', '露出計'],
     'hub.astro': ['천체 플래너', 'Astro Planner', '天文规划', 'Astro-Planer', '天体プランナー'],
     'hub.loupe': ['비교 루페', 'Compare Loupe', '对比放大镜', 'Vergleichslupe', '比較ルーペ'],
@@ -71,6 +96,13 @@
     'panel.golden.title': ['노출 시뮬레이터 · 황금/블루아워 계산기', 'Exposure Simulator · Golden/Blue Hour', '曝光模拟器 · 黄金/蓝调时刻', 'Belichtungssimulator · Goldene/Blue Hour', '露出シミュレーター・ゴールデン/ブルーアワー'],
     'panel.export.title': ['워터마크·서명 배치 + 리사이즈 일괄 내보내기', 'Watermark & Batch Resize Export', '水印·署名 + 批量调整尺寸导出', 'Wasserzeichen & Stapel-Export', 'ウォーターマーク・一括リサイズ書き出し'],
     'panel.gearlog.title': ['셔터 카운트·장비 로그 & 출사 체크리스트', 'Shutter Count, Gear Log & Checklist', '快门数·器材日志 & 出行清单', 'Auslösungen, Ausrüstungsprotokoll & Checkliste', 'シャッター数・機材ログ & 撮影チェックリスト'],
+    'panel.lut.title': ['컬러 그레이딩 · LUT 24종 + .cube', 'Color Grading · 24 LUTs + .cube', '调色 · 24 种 LUT + .cube', 'Farb-LUT · 24 + .cube', 'カラーグレーディング · LUT 24種 + .cube'],
+    'panel.contact.title': ['필름 35mm 밀착 인화지 (Contact Sheet)', '35mm Contact Sheet', '35mm 密排印相纸', '35mm-Kontaktbogen', '35mm 密着焼きシート'],
+    'panel.dof.title': ['피사계 심도 · 화각 · 과초점 · ND 계산기', 'DoF · FOV · Hyperfocal · ND Calculator', '景深·视角·超焦距·ND 计算器', 'DoF · FOV · ND-Rechner', '被写界深度・画角・ND 計算機'],
+    'panel.print.title': ['인쇄·전시·액자 해상도 체크 (300dpi)', 'Print Resolution Check (300dpi)', '印刷·展览·相框分辨率检查 (300dpi)', 'Druckauflösung-Check (300dpi)', '印刷・展示・額装 解像度チェック (300dpi)'],
+    'panel.recap.title': ['촬영일 달력 히트맵(잔디) · 연간 결산 카드', 'Shooting Calendar Heatmap & Year Recap', '拍摄日历热力图与年度总结', 'Kalender-Heatmap & Jahresrückblick', '撮影カレンダーヒートマップ・年間まとめ'],
+    'panel.dup.title': ['유사·중복 사진 자동 정리', 'Similar & Duplicate Photo Cleaner', '相似·重复照片自动整理', 'Ähnliche & doppelte Fotos bereinigen', '類似・重複写真の自動整理'],
+    'panel.event.title': ['방송부·행사 사진 일괄 분류', 'Event Photo Auto Sort', '活动照片批量分类', 'Event-Fotos automatisch sortieren', 'イベント写真の一括分類'],
 
     'settings.title': ['설정', 'Settings', '设置', 'Einstellungen', '設定'],
     'settings.lang': ['언어', 'Language', '语言', 'Sprache', '言語'],
@@ -122,22 +154,29 @@
 
   /* 기존 index.html 요소(속성 없이 문장만 있는 곳)를 키에 연결하는 선택자 표 */
   var SELECTORS = {
-    '#tabAnalyze span:not(.tab-count)': 'tab.analyze',
-    '#tabStudio span': 'tab.studio',
-    '#tabReport span': 'tab.report',
+    '#tabAnalyze span:not(.tab-count)': 'tab.library',
+    '#tabEditor span:not(.tab-count)': 'tab.edit',
+    '#tabStudio span': 'tab.tools',
+    '#tabReport span': 'tab.analysis',
+    '#tabSettings span': 'tab.settings',
     '#tabInsta span:not(.tab-count)': 'tab.insta',
     '#tabRecords span:not(.tab-count)': 'tab.records',
+    '#lrSubnav [data-subtab="report"]': 'sub.report',
+    '#lrSubnav [data-subtab="insta"]': 'sub.insta',
+    '#lrSubnav [data-subtab="records"]': 'sub.records',
     '#viewSettings .lr-head h2': 'settings.title',
     '#v12Hub h2': 'hub.title'
   };
-  /* 스튜디오 seg 버튼(17개) — data-tool 로 키 매핑 */
-  var TOOL_KEYS = { stack: 'tool.stack', pano: 'tool.pano', relief: 'tool.relief', exif: 'tool.exif', album: 'tool.album', film: 'tool.film', astro: 'tool.astro', loupe: 'tool.loupe', ig: 'tool.ig', xmp: 'tool.xmp', meter: 'tool.meter', gear: 'tool.gear', gearstats: 'tool.gearstats', map: 'tool.map', golden: 'tool.golden', export: 'tool.export', gearlog: 'tool.gearlog' };
-  var HUB_KEYS = { meter: 'hub.meter', astro: 'hub.astro', loupe: 'hub.loupe', film: 'hub.film', ig: 'hub.ig', xmp: 'hub.xmp', gear: 'hub.gear', gearstats: 'hub.gearstats', map: 'hub.map', golden: 'hub.golden', export: 'hub.export', gearlog: 'hub.gearlog' };
+  /* 스튜디오 seg 버튼(24개) — data-tool 로 키 매핑 */
+  var TOOL_KEYS = { stack: 'tool.stack', pano: 'tool.pano', relief: 'tool.relief', exif: 'tool.exif', album: 'tool.album', film: 'tool.film', astro: 'tool.astro', loupe: 'tool.loupe', ig: 'tool.ig', xmp: 'tool.xmp', meter: 'tool.meter', gear: 'tool.gear', gearstats: 'tool.gearstats', map: 'tool.map', golden: 'tool.golden', export: 'tool.export', gearlog: 'tool.gearlog', lut: 'tool.lut', contact: 'tool.contact', dof: 'tool.dof', print: 'tool.print', recap: 'tool.recap', dup: 'tool.dup', event: 'tool.event' };
+  var HUB_KEYS = { meter: 'hub.meter', astro: 'hub.astro', loupe: 'hub.loupe', film: 'hub.film', ig: 'hub.ig', xmp: 'hub.xmp', gear: 'hub.gear', gearstats: 'hub.gearstats', map: 'hub.map', golden: 'hub.golden', export: 'hub.export', gearlog: 'hub.gearlog', lut: 'hub.lut', contact: 'hub.contact', dof: 'hub.dof', print: 'hub.print', recap: 'hub.recap', dup: 'hub.dup', event: 'hub.event' };
   var PANEL_TITLES = {
     stPanelFilm: 'panel.film.title', stPanelAstro: 'panel.astro.title', stPanelLoupe: 'panel.loupe.title',
     stPanelIg: 'panel.ig.title', stPanelXmp: 'panel.xmp.title', stPanelMeter: 'panel.meter.title', stPanelGear: 'panel.gear.title',
     stPanelGearStats: 'panel.gearstats.title', stPanelMap: 'panel.map.title', stPanelGolden: 'panel.golden.title',
-    stPanelExport: 'panel.export.title', stPanelGearLog: 'panel.gearlog.title'
+    stPanelExport: 'panel.export.title', stPanelGearLog: 'panel.gearlog.title',
+    stPanelLut: 'panel.lut.title', stPanelContact: 'panel.contact.title', stPanelDof: 'panel.dof.title',
+    stPanelPrint: 'panel.print.title', stPanelRecap: 'panel.recap.title', stPanelDup: 'panel.dup.title', stPanelEvent: 'panel.event.title'
   };
 
   var state = { lang: 'ko', inited: false };
@@ -175,8 +214,8 @@
       var key = TOOL_KEYS[b.getAttribute('data-tool')];
       if (key && t(key)) b.textContent = t(key);
     });
-    // 4) v12 홈 허브 버튼
-    Array.prototype.forEach.call(document.querySelectorAll('#v12ModGrid [data-v12-tool]'), function (btn) {
+    // 4) v12+ 홈 허브 버튼
+    Array.prototype.forEach.call(document.querySelectorAll('#v12Hub [data-v12-tool]'), function (btn) {
       var key = HUB_KEYS[btn.getAttribute('data-v12-tool')];
       var b = btn.querySelector('b');
       if (key && b && t(key)) b.textContent = t(key);

@@ -1,8 +1,8 @@
-/* 포토 셀렉터 v13 — Service Worker (오프라인 PWA 지원)
+/* 포토 셀렉터 v14 — Service Worker (오프라인 PWA 지원)
  * 전략: 같은 출처 GET 요청은 네트워크 우선(network-first) → 실패 시 캐시 폴백.
  * 온라인일 때는 항상 최신 파일을 받고, 오프라인일 때만 캐시를 사용합니다.
  * 앱 파일을 바꿀 때는 CACHE 버전을 올려 주세요(install 때 이전 캐시 정리). */
-var CACHE = 'photo-selector-v13';
+var CACHE = 'photo-selector-v14';
 var PRECACHE = [
   './',
   './index.html',
@@ -33,6 +33,15 @@ var PRECACHE = [
   './golden-hour.js',
   './export-batch.js',
   './gear-log.js',
+  './lut-pack.js',
+  './dup-cleaner.js',
+  './event-sort.js',
+  './print-check.js',
+  './year-recap.js',
+  './dof-calc.js',
+  './contact-sheet.js',
+  './clipping.js',
+  './lr-editor.js',
   './assets/ort/ort.min.js',
   './assets/ort/ort-wasm-simd-threaded.mjs',
   './assets/ort/ort-wasm-simd-threaded.wasm',

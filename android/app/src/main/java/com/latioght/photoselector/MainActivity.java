@@ -258,7 +258,7 @@ public class MainActivity extends Activity {
             }
             if (scheme.equals("prompt")) {
                 // Pickle 앱 전용 prompt: 링크 (인스타 수동 새로고침 등)
-                toast("이 버튼은 Pickle 앱의 포토 셀렉터에서 사용할 수 있어요");
+                toast("이 버튼은 Pickle 앱의 Photoselector에서 사용할 수 있어요");
                 return true;
             }
             if (scheme.equals("http")) {

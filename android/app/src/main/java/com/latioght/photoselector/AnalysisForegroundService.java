@@ -57,7 +57,7 @@ public class AnalysisForegroundService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return;
-        NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "포토 셀렉터 분석 진행", NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Photoselector 분석 진행", NotificationManager.IMPORTANCE_LOW);
         ch.setDescription("사진 분석 진행률을 상단 알림바에 표시합니다");
         ch.setShowBadge(false);
         ch.setSound(null, null);
@@ -87,7 +87,7 @@ public class AnalysisForegroundService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) piFlags |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, piFlags);
 
-        String title = completed ? "포토 셀렉터 분석 완료" : "포토 셀렉터 분석 중";
+        String title = completed ? "Photoselector 분석 완료" : "Photoselector 분석 중";
         String text = fmtCount(done) + " / " + fmtCount(total) + "장" + (completed ? " 완료" : "");
 
         Notification.Builder b;
