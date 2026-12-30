@@ -1,5 +1,6 @@
 /* PhotoStudio v4 — 멀티포토 합성 도구 (외부 라이브러리 0 · 전부 이 기기 안에서 계산)
- * v14: 도구 목록에 lut · contact · dof · print · recap · dup · event 7종 추가(각 모듈이 ps-tool-shown 이벤트로 렌더).
+ * v15: 도구 목록에 match · level · split · pack · portfolio · cr2 · insights 7종 추가(각 모듈이 ps-tool-shown 이벤트로 렌더).
+ * v14: lut · contact · dof · print · recap · dup · event 7종 추가.
  * v13: 스튜디오 도구를 카테고리 3그룹(촬영 도구 · 편집·내보내기 · 분석·관리)으로 묶고, 신규 5종(장비 통계 · 여수 지도 ·
  *      골든아워 · 워터마크 내보내기 · 장비 로그) 패널을 연결한다. 커스터마이즈 초기화 버튼(exCustomReset)도 여기서 처리.
  * v12: 패널 목록을 TOOLS 로 일반화하고 새 모듈(필름 롤 · 천체 플래너 · 비교 루페 · 인스타 3×3 · XMP · 노출계 · 장비)을
@@ -16,7 +17,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 14;
+  var VERSION = 15;
   var X = window.PhotoExif;
   var ZW = window.ZipWriter;
 
@@ -1075,7 +1076,7 @@
   var dom = {};
 
   /* v12: 스튜디오 도구 패널 목록 — 기존 5종 + v12 신규 7종 + v13 신규 5종 + v14 신규 7종 */
-  var TOOLS = ['stack', 'pano', 'relief', 'exif', 'album', 'film', 'astro', 'loupe', 'ig', 'xmp', 'meter', 'gear', 'gearstats', 'map', 'golden', 'export', 'gearlog', 'lut', 'contact', 'dof', 'print', 'recap', 'dup', 'event'];
+  var TOOLS = ['stack', 'pano', 'relief', 'exif', 'album', 'film', 'astro', 'loupe', 'ig', 'xmp', 'meter', 'gear', 'gearstats', 'map', 'golden', 'export', 'gearlog', 'lut', 'contact', 'dof', 'print', 'recap', 'dup', 'event', 'match', 'level', 'split', 'pack', 'portfolio', 'cr2', 'insights'];
 
   function toast(msg) {
     if (window.PSApp && typeof window.PSApp.toast === 'function') window.PSApp.toast(msg);
@@ -3241,6 +3242,8 @@
     dom.exportPanel = $('stPanelExport'); dom.gearlogPanel = $('stPanelGearLog');
     dom.lutPanel = $('stPanelLut'); dom.contactPanel = $('stPanelContact'); dom.dofPanel = $('stPanelDof'); dom.printPanel = $('stPanelPrint');
     dom.recapPanel = $('stPanelRecap'); dom.dupPanel = $('stPanelDup'); dom.eventPanel = $('stPanelEvent');
+    dom.matchPanel = $('stPanelMatch'); dom.levelPanel = $('stPanelLevel'); dom.splitPanel = $('stPanelSplit');
+    dom.packPanel = $('stPanelPack'); dom.portfolioPanel = $('stPanelPortfolio'); dom.cr2Panel = $('stPanelCr2'); dom.insightsPanel = $('stPanelInsights');
     dom.exifMargin = $('stExifMargin');
     dom.stackList = $('stStackList'); dom.panoList = $('stPanoList'); dom.reliefList = $('stReliefList');
     dom.stackCanvas = $('stStackCanvas'); dom.panoCanvas = $('stPanoCanvas'); dom.reliefCanvas = $('stReliefCanvas');

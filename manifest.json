@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Photoselector",
   "short_name": "Photoselector",
-  "description": "갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·커스텀 앨범·스튜디오까지. @latioght 인스타 723장과 내 사진을 병합한 성장 그래프, 개선 리포트와 점수 향상 로드맵, 인간 시각 평가 엔진 v8, 상하좌우 2D 파노라마, EXIF 프레임 스튜디오, v12 장비 프로필(5D4·80D·AE-1·형아백통), 스마트폰 카메라 노출계, 천체·별궤적 출사 플래너, 비교 루페, 필름 스캔 롤, 인스타 3×3 미리보기, Lightroom XMP 사이드카, v14 3D LUT 24종·.cube·비포/애프터, 35mm 밀착 인화지, 잔디 달력·연간 결산, DoF·화각·ND 계산기, 인쇄 해상도 체크, 클리핑 경고, 중복 정리, 행사 분류, Adobe Lightroom Mobile 스타일 UI/편집기, Firebase 클라우드 동기화를 내장했습니다.",
+  "description": "갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·커스텀 앨범·스튜디오까지. @latioght 인스타 723장 성장 그래프, 개선 리포트, 인간 시각 평가 엔진 v8, 온디바이스 YuNet 얼굴 검출·회전 폴백, 3D LUT 24종·.cube, Adobe Lightroom Mobile 스타일 UI, v15 비파괴 현상 12슬라이더·톤 커브·HSL·Auto-Develop·컬러 매칭·수평 자동 교정·인스타 캐러셀 분할·기간 포트폴리오 PDF/웹북·시퀀스·콜라주·5색 무드보드·습관 대시보드·통합 검색·백업 매니페스트·.CR2 RAW 뷰어, Firebase 클라우드 동기화를 내장했습니다.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./",

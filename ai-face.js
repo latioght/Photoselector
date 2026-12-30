@@ -29,7 +29,10 @@
     session: null,
     loadMs: 0,
     runs: 0,
-    lastMs: 0
+    lastMs: 0,
+    rotFallback: true,     // v15: 0° 검출이 0명일 때만 90°/270° 회전 재검사(정상 컷은 1회만 실행)
+    rotRuns: 0,            // v15: 회전 폴백으로 추가 실행한 횟수(실측용)
+    lastRotation: 0        // v15: 마지막 검출에 쓰인 회전 각도(0/90/270)
   };
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -252,23 +255,92 @@
   /* 여러 장을 동시에 가져오면 분석 레인이 병렬로 돌기 때문에 ORT WASM 세션에 run 이 동시에 들어올 수 있다.
    * 단일 스레드 WASM 세션은 동시 run 을 지원하지 않으므로(크래시) 큐로 한 번에 하나씩 직렬 실행한다. */
   var runChain = Promise.resolve();
-  function analyze(rgba, w, h) {
-    var next = runChain.then(function () { return analyzeOnce(rgba, w, h); }, function () { return analyzeOnce(rgba, w, h); });
+  function analyze(rgba, w, h, opts) {
+    var next = runChain.then(function () { return analyzeOnce(rgba, w, h, opts); }, function () { return analyzeOnce(rgba, w, h, opts); });
     runChain = next.then(function () {}, function () {});
     return next;
   }
 
-  async function analyzeOnce(rgba, w, h) {
+  /* v15: 회전 폴백 옵션 on/off (기본 on) */
+  function setRotationFallback(on) { state.rotFallback = !!on; return state.rotFallback; }
+
+  /* ---------- v15: 회전 폴백 유틸 ---------- */
+
+  /* RGBA 버퍼를 90°(CW) 또는 270°(CW=90° CCW) 회전해 새 버퍼로 돌려준다.
+   * 90° CW: 원본 (x,y) → 회전 (x'=h-1-y, y'=x). 회전 후 크기는 (h × w). */
+  function rotateRgba(rgba, w, h, dir) {
+    var out = new Uint8ClampedArray(rgba.length);
+    var x, y, sp, dp;
+    if (dir === 90) {
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          sp = (y * w + x) * 4;
+          dp = (x * h + (h - 1 - y)) * 4;
+          out[dp] = rgba[sp]; out[dp + 1] = rgba[sp + 1]; out[dp + 2] = rgba[sp + 2]; out[dp + 3] = rgba[sp + 3];
+        }
+      }
+      return { data: out, w: h, h: w };
+    }
+    // 270° CW (90° CCW): 원본 (x,y) → 회전 (x'=y, y'=w-1-x)
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        sp = (y * w + x) * 4;
+        dp = ((w - 1 - x) * h + y) * 4;
+        out[dp] = rgba[sp]; out[dp + 1] = rgba[sp + 1]; out[dp + 2] = rgba[sp + 2]; out[dp + 3] = rgba[sp + 3];
+      }
+    }
+    return { data: out, w: h, h: w };
+  }
+
+  /* 회전된 이미지에서 검출한 정규화 얼굴 박스·키포인트를 원본 좌표로 되돌린다.
+   * 90° CW: 회전 (u',v') → 원본 (u = v', v = 1 - u')
+   * 270° CW: 회전 (u',v') → 원본 (u = 1 - v', v = u') */
+  function facesBackFromRotation(faces, dir) {
+    return faces.map(function (f) {
+      var x, y, ww, hh;
+      if (dir === 90) { x = f.y; y = 1 - (f.x + f.w); ww = f.h; hh = f.w; }
+      else { x = 1 - (f.y + f.h); y = f.x; ww = f.h; hh = f.w; }
+      var pts = (f.pts || []).map(function (pt) {
+        if (dir === 90) return [pt[1], 1 - pt[0]];
+        return [1 - pt[1], pt[0]];
+      });
+      return { x: x, y: y, w: ww, h: hh, score: f.score, pts: pts };
+    }).filter(function (f) { return f.w >= MIN_FACE_SIDE && f.h >= MIN_FACE_SIDE; });
+  }
+
+  /* 한 번의 YuNet 추론 (RGBA → faces) */
+  async function infer(rgba, w, h) {
+    var tensor = makeInputTensor(rgba, w, h);
+    var out = await state.session.run({ input: tensor });
+    state.runs++;
+    return decodeOutputs(out);
+  }
+
+  async function analyzeOnce(rgba, w, h, opts) {
     if (!rgba || !w || !h) return { ok: false, fallback: true, reason: 'no pixels' };
     var okLoad = await ensureLoaded();
     if (!okLoad) return { ok: false, fallback: true, reason: state.reason || 'wasm unavailable' };
     var t0 = (root.performance && root.performance.now) ? root.performance.now() : Date.now();
+    var useRot = (opts && opts.rotFallback != null) ? !!opts.rotFallback : !!state.rotFallback;
     try {
-      var tensor = makeInputTensor(rgba, w, h);
-      var out = await state.session.run({ input: tensor });
-      var faces = decodeOutputs(out);
+      var faces = await infer(rgba, w, h);
+      var rotation = 0;
+      // v15: 1차(0°)에서 0명일 때만 90°/270° 회전 재검사 — 정상 컷은 추가 추론 0회(속도 영향 없음)
+      if (!faces.length && useRot) {
+        var dirs = [90, 270];
+        for (var di = 0; di < dirs.length; di++) {
+          var rot = rotateRgba(rgba, w, h, dirs[di]);
+          var rf = await infer(rot.data, rot.w, rot.h);
+          state.rotRuns++;
+          if (rf.length) {
+            var back = facesBackFromRotation(rf, dirs[di]);
+            if (back.length) { faces = back; rotation = dirs[di]; break; }
+          }
+        }
+      }
+      state.lastRotation = rotation;
       var ms = Math.round(((root.performance && root.performance.now) ? root.performance.now() : Date.now()) - t0);
-      state.runs++; state.lastMs = ms;
+      state.lastMs = ms;
       var scene = classifyScene(faces.length);
       var space = evalSpace(faces);
       var faceSharp = faces.length ? faceSharpness(rgba, w, h, faces) : 0;
@@ -276,7 +348,7 @@
         ok: true, engine: 'YuNet', model: 'yunet_2023mar.onnx',
         count: faces.length, faces: faces, scene: scene, sceneLabel: sceneLabel(scene),
         faceSharp: faceSharp, spaceScore: space.score, clipped: space.clipped, edgeMargin: space.edgeMargin,
-        ms: ms, loadMs: state.loadMs
+        ms: ms, loadMs: state.loadMs, rotation: rotation, rotFallback: rotation !== 0
       };
     } catch (e) {
       return { ok: false, fallback: true, reason: String((e && e.message) || e) };
@@ -321,6 +393,7 @@
     return {
       supported: isSupported(), ready: state.ready, failed: state.failed, reason: state.reason,
       loadMs: state.loadMs, runs: state.runs, lastMs: state.lastMs,
+      rotFallback: state.rotFallback, rotRuns: state.rotRuns, lastRotation: state.lastRotation,
       model: MODEL_URL, runtime: 'onnxruntime-web 1.19.2 (wasm, 1 thread)'
     };
   }
@@ -330,6 +403,9 @@
     SCORE_THRESHOLD: SCORE_THRESHOLD, MIN_FACE_SIDE: MIN_FACE_SIDE,
     ensureLoaded: ensureLoaded,
     analyze: analyze,
+    setRotationFallback: setRotationFallback,
+    rotateRgba: rotateRgba,
+    facesBackFromRotation: facesBackFromRotation,
     applyToScores: applyToScores,
     classifyScene: classifyScene,
     sceneLabel: sceneLabel,

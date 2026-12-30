@@ -1,4 +1,4 @@
-/* PhotoFirebase v1 — 포토 셀렉터 v14 Firebase 클라우드 동기화 (범용 모듈)
+/* PhotoFirebase v1 — 포토 셀렉터 v15 Firebase 클라우드 동기화 (범용 모듈)
  * - 설정 → 클라우드 동기화 (Firebase) 화면에서 firebaseConfig(JSON/개별 항목)를 저장·수정·초기화
  * - SDK(firebase-app/firestore/storage-compat)는 "연결 테스트·동기화"를 누를 때만 동적 로드 → 기본 외부 요청 0건
  * - Firestore  photoSelector_photos/{id}   : 점수 · EXIF(시각·GPS·환경) · 앨범 · 보완점 · 리포트 요약 (슬림 JSON)
@@ -275,7 +275,7 @@
       var c = await connectCore();
       if (!c.ok) return { ok: false, reason: c.reason };
       var ref = c.db.collection(COL_PHOTOS).doc('__connection_test__');
-      var payload = { ok: 1, probe: 'photo-selector-v14', u: Math.floor(Date.now() / 1000) };
+      var payload = { ok: 1, probe: 'photo-selector-v15', u: Math.floor(Date.now() / 1000) };
       await timeoutWrap(ref.set(payload), 12000);
       var snap = await timeoutWrap(ref.get(), 12000);
       var readOk = !!(snap && snap.exists && snap.data() && snap.data().ok === 1);

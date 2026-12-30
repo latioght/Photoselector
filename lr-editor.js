@@ -212,6 +212,9 @@
   function stripAction(action) {
     var id = state.photoId;
     if (!id) return;
+    // v15: 자동/현상은 pro-develop 의 풀 현상 엔진(12슬라이더·커브·HSL·Auto-Develop)으로 위임한다
+    if (action === 'auto' && root.PSProDevelop) { root.PSProDevelop.openPanel('auto'); setStripOn('auto'); return; }
+    if (action === 'develop' && root.PSProDevelop) { root.PSProDevelop.openPanel('light'); setStripOn('develop'); return; }
     if (action === 'auto') { openTonePanel(true); setStripOn('auto'); return; }
     if (action === 'light') { openTonePanel(false); setStripOn('light'); return; }
     if (action === 'info') {

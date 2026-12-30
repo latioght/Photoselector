@@ -4705,7 +4705,7 @@
       burstGroup: p.burstGroup, burstBest: p.burstBest, burstSize: p.burstSize,
       override: p.override, selected: isSelected(p), filmMeta: p.filmMeta || null,
       total: p.scores ? p.scores.total : 0, grade: p.scores ? p.scores.grade : 'D',
-      note: p.note ? p.note.text : '', hasFile: !!p.srcFile,
+      note: p.note ? p.note.text : '', noteTags: (p.note && p.note.tags) || [], hasFile: !!p.srcFile,
       ms: p.ms || 0, msAnalysis: p.msAnalysis || 0, via: p.via || '', thumbSize: (p.thumbBlob && p.thumbBlob.size) || 0, previewSize: p._previewSize || 0, previewW: p._previewW || 0, previewH: p._previewH || 0, size: p.size || 0,
       takenMs: p.takenMs || p.savedAt || 0, taken: p.taken || '', takenSrc: p.takenSrc || '', savedAt: p.savedAt || 0 };
   }

@@ -41,6 +41,13 @@
     'tool.export': ['워터마크 내보내기', 'Watermark Export', '水印导出', 'Wasserzeichen-Export', 'ウォーターマーク書き出し'],
     'tool.gearlog': ['장비 로그', 'Gear Log', '器材日志', 'Ausrüstungsprotokoll', '機材ログ'],
 
+    'tool.match': ['컬러 매칭', 'Color Match', '色彩匹配', 'Farbabgleich', 'カラーマッチ'],
+    'tool.level': ['수평·크롭', 'Auto Level', '水平·裁剪', 'Nivellieren', '水平・トリム'],
+    'tool.split': ['캐러셀 분할', 'Carousel Split', '轮播分割', 'Karussell-Teilen', 'カルーセル分割'],
+    'tool.pack': ['시퀀스·콜라주', 'Sequence · Collage', '序列·拼图', 'Sequenz · Collage', 'シーケンス・コラージュ'],
+    'tool.portfolio': ['포트폴리오 웹북', 'Portfolio Book', '作品集网页书', 'Portfolio-Buch', 'ポートフォリオ'],
+    'tool.cr2': ['.CR2 RAW', '.CR2 RAW', '.CR2 RAW', '.CR2 RAW', '.CR2 RAW'],
+    'tool.insights': ['습관·검색·백업', 'Insights · Search · Backup', '习惯·搜索·备份', 'Gewohnheit · Suche · Backup', '習慣・検索・バックアップ'],
     'group.shoot': ['촬영 도구', 'Shooting', '拍摄工具', 'Aufnahme', '撮影ツール'],
     'group.edit': ['편집·내보내기', 'Edit & Export', '编辑·导出', 'Bearbeiten · Export', '編集・書き出し'],
     'group.analyze': ['분석·관리', 'Analyze & Manage', '分析·管理', 'Analyse · Verwaltung', '分析・管理'],
@@ -63,7 +70,7 @@
     'tool.dup': ['중복 정리', 'Duplicate Cleaner', '重复清理', 'Duplikat-Bereiniger', '重複整理'],
     'tool.event': ['행사 분류', 'Event Sort', '活动分类', 'Event-Sortierung', 'イベント分類'],
 
-    'hub.title': ['v14 도구 · 장비 프로필', 'v14 Tools · Gear Profiles', 'v14 工具 · 设备配置', 'v14 Werkzeuge · Ausrüstung', 'v14 ツール・機材プロフィール'],
+    'hub.title': ['v15 도구 · 장비 프로필', 'v15 Tools · Gear Profiles', 'v15 工具 · 设备配置', 'v15 Werkzeuge · Ausrüstung', 'v15 ツール・機材プロフィール'],
     'hub.lut': ['컬러 그레이딩 LUT', 'Color Grading LUT', '调色 LUT', 'Farb-LUT', 'カラーグレーディング LUT'],
     'hub.contact': ['밀착 인화지', 'Contact Sheet', '密排印相纸', 'Kontaktbogen', '密着焼きシート'],
     'hub.dof': ['DoF·화각·ND', 'DoF · FOV · ND', '景深·视角·ND', 'DoF · FOV · ND', '被写界深度・画角・ND'],
@@ -96,7 +103,21 @@
     'panel.golden.title': ['노출 시뮬레이터 · 황금/블루아워 계산기', 'Exposure Simulator · Golden/Blue Hour', '曝光模拟器 · 黄金/蓝调时刻', 'Belichtungssimulator · Goldene/Blue Hour', '露出シミュレーター・ゴールデン/ブルーアワー'],
     'panel.export.title': ['워터마크·서명 배치 + 리사이즈 일괄 내보내기', 'Watermark & Batch Resize Export', '水印·署名 + 批量调整尺寸导出', 'Wasserzeichen & Stapel-Export', 'ウォーターマーク・一括リサイズ書き出し'],
     'panel.gearlog.title': ['셔터 카운트·장비 로그 & 출사 체크리스트', 'Shutter Count, Gear Log & Checklist', '快门数·器材日志 & 出行清单', 'Auslösungen, Ausrüstungsprotokoll & Checkliste', 'シャッター数・機材ログ & 撮影チェックリスト'],
+    'hub.match': ['컬러 매칭', 'Color Match', '色彩匹配', 'Farbabgleich', 'カラーマッチ'],
+    'hub.level': ['수평·크롭', 'Auto Level', '水平·裁剪', 'Nivellieren', '水平・トリム'],
+    'hub.split': ['캐러셀 분할', 'Carousel Split', '轮播分割', 'Karussell-Teilen', 'カルーセル分割'],
+    'hub.pack': ['시퀀스·콜라주', 'Sequence · Collage', '序列·拼图', 'Sequenz · Collage', 'シーケンス・コラージュ'],
+    'hub.portfolio': ['포트폴리오 웹북', 'Portfolio Book', '作品集网页书', 'Portfolio-Buch', 'ポートフォリオ'],
+    'hub.cr2': ['.CR2 RAW 뷰어', '.CR2 RAW Viewer', '.CR2 RAW 查看器', '.CR2 RAW-Viewer', '.CR2 RAW ビューア'],
+    'hub.insights': ['습관·검색·백업', 'Insights · Search · Backup', '习惯·搜索·备份', 'Gewohnheit · Suche · Backup', '習慣・検索・バックアップ'],
     'panel.lut.title': ['컬러 그레이딩 · LUT 24종 + .cube', 'Color Grading · 24 LUTs + .cube', '调色 · 24 种 LUT + .cube', 'Farb-LUT · 24 + .cube', 'カラーグレーディング · LUT 24種 + .cube'],
+    'panel.match.title': ['사진별 컬러 매칭 (Match Look)', 'Color Match (Match Look)', '照片色彩匹配', 'Farbabgleich (Match Look)', 'カラーマッチ (Match Look)'],
+    'panel.level.title': ['수평 자동 교정 · 최대 내접 크롭', 'Auto Level & Crop', '自动水平校正·最大内接裁剪', 'Auto-Nivellieren & Zuschnitt', '水平自動補正・最大内接トリム'],
+    'panel.split.title': ['인스타 캐러셀 자동 분할기 (파노라마 컷)', 'Instagram Carousel Splitter', 'Instagram 轮播自动分割', 'Instagram-Karussell-Teiler', 'Instagram カルーセル分割'],
+    'panel.pack.title': ['캐러셀 시퀀서 · 콜라주 · 5색 팔레트 무드보드', 'Carousel Sequencer · Collage · Moodboard', '轮播排序·拼图·五色情绪板', 'Karussell · Collage · Moodboard', 'カルーセル・コラージュ・ムードボード'],
+    'panel.portfolio.title': ['기간·요일·시간 지정 포트폴리오 PDF/웹북', 'Period Portfolio PDF / Web Book', '按期间·星期·时间作品集 PDF/网页书', 'Zeitraum-Portfolio PDF/Webbuch', '期間・曜日・時刻ポートフォリオ PDF'],
+    'panel.cr2.title': ['캐논 .CR2 RAW 기본 헤더 / 내장 프리뷰 뷰어', 'Canon .CR2 RAW Preview Viewer', '佳能 .CR2 RAW 内嵌预览查看器', 'Canon .CR2 RAW-Vorschau-Viewer', 'キヤノン .CR2 RAW プレビュー'],
+    'panel.insights.title': ['촬영 습관·슬럼프 대시보드 · 통합 검색 · 백업 매니페스트', 'Habit Dashboard · Unified Search · Backup Manifest', '拍摄习惯·搜索·备份清单', 'Gewohnheits-Dashboard · Suche · Backup', '撮影習慣・検索・バックアップ'],
     'panel.contact.title': ['필름 35mm 밀착 인화지 (Contact Sheet)', '35mm Contact Sheet', '35mm 密排印相纸', '35mm-Kontaktbogen', '35mm 密着焼きシート'],
     'panel.dof.title': ['피사계 심도 · 화각 · 과초점 · ND 계산기', 'DoF · FOV · Hyperfocal · ND Calculator', '景深·视角·超焦距·ND 计算器', 'DoF · FOV · ND-Rechner', '被写界深度・画角・ND 計算機'],
     'panel.print.title': ['인쇄·전시·액자 해상도 체크 (300dpi)', 'Print Resolution Check (300dpi)', '印刷·展览·相框分辨率检查 (300dpi)', 'Druckauflösung-Check (300dpi)', '印刷・展示・額装 解像度チェック (300dpi)'],
@@ -168,15 +189,17 @@
     '#v12Hub h2': 'hub.title'
   };
   /* 스튜디오 seg 버튼(24개) — data-tool 로 키 매핑 */
-  var TOOL_KEYS = { stack: 'tool.stack', pano: 'tool.pano', relief: 'tool.relief', exif: 'tool.exif', album: 'tool.album', film: 'tool.film', astro: 'tool.astro', loupe: 'tool.loupe', ig: 'tool.ig', xmp: 'tool.xmp', meter: 'tool.meter', gear: 'tool.gear', gearstats: 'tool.gearstats', map: 'tool.map', golden: 'tool.golden', export: 'tool.export', gearlog: 'tool.gearlog', lut: 'tool.lut', contact: 'tool.contact', dof: 'tool.dof', print: 'tool.print', recap: 'tool.recap', dup: 'tool.dup', event: 'tool.event' };
-  var HUB_KEYS = { meter: 'hub.meter', astro: 'hub.astro', loupe: 'hub.loupe', film: 'hub.film', ig: 'hub.ig', xmp: 'hub.xmp', gear: 'hub.gear', gearstats: 'hub.gearstats', map: 'hub.map', golden: 'hub.golden', export: 'hub.export', gearlog: 'hub.gearlog', lut: 'hub.lut', contact: 'hub.contact', dof: 'hub.dof', print: 'hub.print', recap: 'hub.recap', dup: 'hub.dup', event: 'hub.event' };
+  var TOOL_KEYS = { stack: 'tool.stack', pano: 'tool.pano', relief: 'tool.relief', exif: 'tool.exif', album: 'tool.album', film: 'tool.film', astro: 'tool.astro', loupe: 'tool.loupe', ig: 'tool.ig', xmp: 'tool.xmp', meter: 'tool.meter', gear: 'tool.gear', gearstats: 'tool.gearstats', map: 'tool.map', golden: 'tool.golden', export: 'tool.export', gearlog: 'tool.gearlog', lut: 'tool.lut', contact: 'tool.contact', dof: 'tool.dof', print: 'tool.print', recap: 'tool.recap', dup: 'tool.dup', event: 'tool.event', match: 'tool.match', level: 'tool.level', split: 'tool.split', pack: 'tool.pack', portfolio: 'tool.portfolio', cr2: 'tool.cr2', insights: 'tool.insights' };
+  var HUB_KEYS = { meter: 'hub.meter', astro: 'hub.astro', loupe: 'hub.loupe', film: 'hub.film', ig: 'hub.ig', xmp: 'hub.xmp', gear: 'hub.gear', gearstats: 'hub.gearstats', map: 'hub.map', golden: 'hub.golden', export: 'hub.export', gearlog: 'hub.gearlog', lut: 'hub.lut', contact: 'hub.contact', dof: 'hub.dof', print: 'hub.print', recap: 'hub.recap', dup: 'hub.dup', event: 'hub.event', match: 'hub.match', level: 'hub.level', split: 'hub.split', pack: 'hub.pack', portfolio: 'hub.portfolio', cr2: 'hub.cr2', insights: 'hub.insights' };
   var PANEL_TITLES = {
     stPanelFilm: 'panel.film.title', stPanelAstro: 'panel.astro.title', stPanelLoupe: 'panel.loupe.title',
     stPanelIg: 'panel.ig.title', stPanelXmp: 'panel.xmp.title', stPanelMeter: 'panel.meter.title', stPanelGear: 'panel.gear.title',
     stPanelGearStats: 'panel.gearstats.title', stPanelMap: 'panel.map.title', stPanelGolden: 'panel.golden.title',
     stPanelExport: 'panel.export.title', stPanelGearLog: 'panel.gearlog.title',
     stPanelLut: 'panel.lut.title', stPanelContact: 'panel.contact.title', stPanelDof: 'panel.dof.title',
-    stPanelPrint: 'panel.print.title', stPanelRecap: 'panel.recap.title', stPanelDup: 'panel.dup.title', stPanelEvent: 'panel.event.title'
+    stPanelPrint: 'panel.print.title', stPanelRecap: 'panel.recap.title', stPanelDup: 'panel.dup.title', stPanelEvent: 'panel.event.title',
+    stPanelMatch: 'panel.match.title', stPanelLevel: 'panel.level.title', stPanelSplit: 'panel.split.title',
+    stPanelPack: 'panel.pack.title', stPanelPortfolio: 'panel.portfolio.title', stPanelCr2: 'panel.cr2.title', stPanelInsights: 'panel.insights.title'
   };
 
   var state = { lang: 'ko', inited: false };
