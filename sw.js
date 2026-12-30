@@ -24,11 +24,11 @@ var PRECACHE = [
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
   './icons/favicon-32.png',
-  './fonts/inter-400.woff2',
-  './fonts/inter-500.woff2',
-  './fonts/inter-600.woff2',
-  './fonts/inter-700.woff2',
-  './fonts/inter-800.woff2'
+  './fonts/inter-400.ttf',
+  './fonts/inter-500.ttf',
+  './fonts/inter-600.ttf',
+  './fonts/inter-700.ttf',
+  './fonts/inter-800.ttf'
 ];
 
 self.addEventListener('install', function (event) {
