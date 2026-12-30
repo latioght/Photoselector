@@ -1,9 +1,24 @@
-# 포토 셀렉터 v10
+# 포토 셀렉터 v11
 
 갤럭시 앨범 사진을 한 번에 **실시간 스트리밍 분석 · 셀렉 · 채점 · EXIF · 구도 30 · 캐논 피킹 · 스튜디오**까지 다루고,
 **@latioght 인스타 723장 실력 분석 그래프 · 개선 리포트 · 점수 향상 로드맵 · Firebase 클라우드 동기화**를 내장한 사진 셀렉 도구입니다.
 
-## v10 새 기능
+## v11 새 기능
+
+- **상하좌우 2D 파노라마 스티칭** — 수평 1D에서 **전방향 2D(`dx, dy`)**로 확장. 배치 모드 `자동 2D / 가로(좌↔우) / 세로(상↕하) / 2×2 격자 / 3×2 격자 / 자유 배치`.
+  - **정렬 엔진**: 인접 쌍의 4방향(상·하·좌·우) 겹침 영역을 그레이 피라미드(180→480→1200→원본) 다중 스케일 **정규화 상호상관(NCC)**으로 매칭해 `(dx, dy)`와 신뢰도를 산출, **Prim 최대 신뢰도 스패닝 트리**로 기준 사진(자동 모드는 연결도 최대 = 중앙) 중심의 글로벌 좌표계를 조립.
+  - **합성**: 겹침 영역 **코사인/선형 페더링**(2D 가중치 `wx·wy`) · **노출·밝기 자동 보정**(겹침 평균 RGB 비를 스패닝 트리로 전파) · **빈 검은 테두리 자동 크롭**(커버리지 마스크 최대 직사각형).
+  - **수동 미세 이동**: 합성 후 타일을 클릭해 선택하고 드래그 또는 `X ±1/±10 · Y ±1/±10` 버튼으로 원본 픽셀 단위 보정, 초기화.
+  - 실측(합성 2×2 겹침 컷 4장): `(0,-260) (300,0) (0,-260)` 오프셋 정확 복원(NCC 0.997) · 합성 820×680 · 원본 대비 MAE 2.68(JPEG 오차 수준) · 정렬 74ms · 합성 33ms.
+- **Exif Frame 스타일 EXIF 프레임 스튜디오** — Google Play Exif Frame 앱과 같은 흐름: ① 사진 선택(1장·여러 장 일괄) → ② 하단 **가로 스크롤 템플릿 썸네일 바**(실제 사진이 입혀진 미리보기 카드, 탭 즉시 캔버스 반영) → ③ **세부 설정 탭(`프레임` / `텍스트` / `배경·비율`)** → ④ **`일괄 적용 · 저장`** 한 버튼으로 선택한 모든 사진에 같은 템플릿·설정 렌더링·저장.
+  - **내장 벡터 브랜드 마크 14종**(외부 이미지 0, 100% 인라인 Canvas path): Canon · SONY · Nikon · FUJIFILM · **Leica(레드 닷)** · LUMIX/Panasonic · OLYMPUS/OM SYSTEM · RICOH · PENTAX · HASSELBLAD · Apple · SAMSUNG · Xiaomi · 일반(CAMERA). EXIF `Make/Model` 자동 매칭(`Canon EOS 80D`→`EOS 80D`, `ILCE-7M4`→`α7 IV`, `SM-S928N`→`Galaxy S24 Ultra`, `iPhone 16 Pro`).
+  - **표시 정보 개별 토글**: 브랜드 로고 · 카메라명 · 렌즈 · 촬영 세팅(`24mm · f/2.8 · 1/250s · ISO 100`, canvas에서도 **tabular 숫자 고정폭**) · 촬영 일시 · GPS · 한 줄 캡션. EXIF 없는 필름 사진도 직접 입력 가능.
+  - **프리미엄 템플릿 6종**: 클래식 화이트(순백 하단 바·좌측 카메라/렌즈·수직 1px 구분선·우측 로고+세팅) · 갤러리 매트(사방 균등 여백·넉넉한 하단 캡션) · 다크 필름(`#0E0E10` 차콜·실버 타이포·헤어라인) · 블러 카드(원본 블러 배경·라운드 카드·드롭 섀도우) · 필름 보더(검정 필름 테두리·하단 날짜/필름 스탬프) · 미니멀 센터(중앙 로고+1줄 세팅).
+  - **비율 5종**(원본 / 4:5 인스타 / 1:1 / 16:9 / 3:4) — 모자란 공간을 여백으로 채워 상하좌우 밸런스 자동 유지. **여백 두께 · 모서리 라운드 · 글씨 크기 · 수직 구분선 ON/OFF · 저장 포맷(PNG/WebP/JPEG)**.
+  - **저장**: 고해상도 캔버스 렌더 → 웹/미니앱은 `<a download>`(여러 장은 ZIP) · Android APK는 **`PSAndroid.saveToGalleryAlbum("EXIF Frame", …)`**로 실제 갤러리 앨범 저장.
+- **유지된 v10 자산** — Adobe Lightroom UI·플랫 `Ps` 아이콘 · 인간 시각 평가 엔진 v8(19.25ms/장) · 리포트 탭(+23점 로드맵) · Firebase `photoselector-e64b0` · 서버 DB 723장+병합 · `↗` 723/723 · MAX_BATCH 10000 · 커스텀 앨범 CRUD·MediaStore · WebP 2단 캐시 · Foreground Service · 동일 패키지·서명.
+
+## v10 기능 (유지)
 
 - **Adobe Lightroom 정통 UI · UX · 아이콘** — Adobe Spectrum / Lightroom Classic·Mobile 디자인 언어로 전면 리디자인. 캔버스 `#141414` · 패널 `#1D1D1D` · 카드/컨트롤 `#252525` · 보더 `#323232`, 포인트는 절제된 Adobe Blue `#1473E6` / `#378EF0` 하나와 상태색(픽 `#2D9D78`, 제외 `#E34850`, 별점 `#E68619`). 모서리 2~4px·1px 디바이더·그라데이션/글로우/블러/알약 0, 모바일 하단 5탭 내비게이션 · 데스크톱 상단 모듈 스트립과 3단 패널. 앱 아이콘도 딥 네이비 `#001E36` + `#31A8FF` 정사각 아웃라인 + `Ps` 모노그램의 플랫 Adobe 스타일로 교체(PWA 6종 + Android 5밀도 + adaptive).
 - **인간 시각 평가 엔진 v8** — 주 피사체 인지·시선 유도(Leading Lines·밝기차·분리비·배경 정리), 여백·프레임 잘림(Edge Clipping) 페널티, OKLab/L* 지각 명암·대비(암부·명부 디테일, 인위적 HDR·과채도 감점), 시간대(골든아워·블루아워·한낮·야간) 색온도 조화, 피부톤 기억색(OKLab 52°) 정확도. 점수 항목과 전문가 코멘트·보완 레시피에 모두 반영.
@@ -71,7 +86,7 @@
 ├── index.html, styles.css      # 앱 UI
 ├── insta-seed.js               # @latioght 723장 분석 시드 (scores_summary.json 2026-12-30)
 ├── insta-analysis.js           # 723장 분석 렌더 · 성장 그래프 · 사진 기록 리스트
-├── exif.js, zip.js, zip-write.js, idb.js, engine.js, studio.js, instagram.js, app.js
+├── exif.js, zip.js, zip-write.js, idb.js, engine.js, studio.js (v11: 2D 파노라마 + EXIF 프레임 스튜디오), instagram.js, app.js
 ├── manifest.json, sw.js        # PWA (홈 화면에 추가 · 오프라인)
 ├── icons/                      # PWA 아이콘 (192/512/maskable/apple-touch)
 ├── android/                    # 순수 Gradle Android WebView 앱 (minSdk 24 · targetSdk 34)

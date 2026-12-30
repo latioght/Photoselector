@@ -3719,3 +3719,79 @@ body.select-mode .card-check { display: grid; }
   max-height: 300px; overflow: auto; margin-top: 8px;
   font-size: 11px; line-height: 1.55; color: #D8D8D8;
 }
+
+/* ================================================================ */
+/* v11: 2D 파노라마 + EXIF 프레임 스튜디오                            */
+/* ================================================================ */
+.pano-wrap { position: relative; }
+.pano-stage { position: relative; display: block; line-height: 0; }
+.preview-canvas.pano-canvas { max-height: none; height: auto; object-fit: fill; }
+.pano-overlay {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  touch-action: none; cursor: crosshair; user-select: none;
+}
+.pano-nudge {
+  display: grid; gap: 6px; padding: 8px 10px 10px;
+  background: #1D1D1D; border: 1px solid #323232; border-radius: 4px;
+}
+.pano-nudge[hidden] { display: none; }
+.pn-label { font-size: 11.5px; color: #A0A0A0; }
+.pn-label b { color: #E8E8E8; font-weight: 600; }
+.pn-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.pn-btn {
+  min-height: 36px; padding: 0 9px; font-size: 11.5px;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.pn-reset { color: #A0A0A0; }
+.pn-val { font-size: 11px; color: #8E8E8E; font-variant-numeric: lining-nums tabular-nums; }
+
+.exif-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.exif-tpl-note { font-size: 11px; color: #8E8E8E; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exif-tpl-bar {
+  display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px;
+  scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+}
+.exif-tpl {
+  flex: 0 0 auto; width: 132px; display: grid; gap: 3px; padding: 6px;
+  background: #1D1D1D; border: 1px solid #323232; border-radius: 4px;
+  color: #C4C4C4; cursor: pointer; text-align: left; scroll-snap-align: start;
+}
+.exif-tpl:hover { border-color: #4C4C4C; }
+.exif-tpl.is-on { border-color: #378EF0; background: #1E3A5C; color: #FFFFFF; }
+.exif-tpl .et-thumb {
+  display: flex; align-items: center; justify-content: center;
+  height: 96px; background: #111111; border: 1px solid #2A2A2A; border-radius: 2px; overflow: hidden;
+}
+.exif-tpl .et-thumb canvas { display: block; max-width: 100%; max-height: 90px; width: auto; height: auto; }
+.exif-tpl .et-thumb canvas:not([width]) { display: none; }
+.exif-tpl .et-name { font-size: 11.5px; font-weight: 600; line-height: 1.3; }
+.exif-tpl .et-sub { font-size: 10px; color: #8E8E8E; line-height: 1.3; }
+.exif-tpl.is-on .et-sub { color: #B4D4FF; }
+
+.exif-tabs { display: flex; }
+.exif-tabpanel { display: grid; gap: 10px; }
+.exif-tabpanel[hidden] { display: none; }
+.exif-tabpanel .select { width: 100%; min-height: 44px; }
+.exif-note { margin: 0; font-size: 11px; line-height: 1.55; color: #8E8E8E; }
+.exif-note b { color: #C8C8C8; font-weight: 600; }
+
+.exif-photos { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; }
+.exif-photos[hidden] { display: none; }
+.exif-photo { position: relative; flex: 0 0 auto; width: 64px; height: 64px; }
+.exif-photo .ep-pick {
+  position: relative; display: block; width: 64px; height: 64px; padding: 0;
+  border: 1px solid #323232; border-radius: 3px; overflow: hidden; background: #111111; cursor: pointer;
+}
+.exif-photo .ep-pick img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.exif-photo.is-on .ep-pick { border-color: #378EF0; box-shadow: inset 0 0 0 1px #378EF0; }
+.exif-photo .ep-num {
+  position: absolute; left: 3px; bottom: 3px; padding: 0 4px;
+  font-size: 10px; line-height: 14px; background: rgba(10,10,10,.82); color: #FFFFFF; border-radius: 2px;
+}
+.exif-photo .ep-x {
+  position: absolute; top: 2px; right: 2px; width: 22px; height: 22px;
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: 2px;
+  background: rgba(10,10,10,.74); color: #E8E8E8; cursor: pointer;
+}
+.exif-photo .ep-x .glyph { width: 12px; height: 12px; }
+.exif-photo .ep-x:hover { background: #E34850; color: #FFFFFF; }

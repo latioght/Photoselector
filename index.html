@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="color-scheme" content="dark">
 <title>포토 셀렉터</title>
-<meta name="description" content="갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·캐논 피킹·커스텀 앨범·스튜디오까지. @latioght 인스타 723장과 내 사진을 병합한 성장 그래프, 개선 리포트와 점수 향상 로드맵, 인간 시각 평가 엔진 v8, Firebase 클라우드 동기화, 서버 DB 동기화, 2단 캐시 미리보기를 내장했습니다.">
+<meta name="description" content="갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·캐논 피킹·커스텀 앨범·스튜디오까지. @latioght 인스타 723장과 내 사진을 병합한 성장 그래프, 개선 리포트와 점수 향상 로드맵, 인간 시각 평가 엔진 v8, 상하좌우 2D 파노라마, EXIF 프레임 스튜디오(브랜드 로고 14종·템플릿 6종·일괄 저장), Firebase 클라우드 동기화, 서버 DB 동기화, 2단 캐시 미리보기를 내장했습니다.">
 <meta name="application-name" content="포토 셀렉터">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -27,10 +27,10 @@
       </span>
       <div class="brand-text">
         <div class="brand-row">
-          <h1>포토 셀렉터 <span class="ver">v10</span></h1>
+          <h1>포토 셀렉터 <span class="ver">v11</span></h1>
           <span id="syncChip" class="sync-chip mono" role="status" aria-live="polite"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg><span class="sync-txt">서버 저장됨</span></span>
         </div>
-        <p class="sub" id="headSummary">인간 시각 평가 엔진 v8 · 최대 10,000장 · EXIF/GPS · 커스텀 앨범 · 리포트 · 클라우드 동기화</p>
+        <p class="sub" id="headSummary">인간 시각 평가 엔진 v8 · 최대 10,000장 · 상하좌우 2D 파노라마 · EXIF 프레임 스튜디오 · 리포트</p>
       </div>
     </div>
     <div class="top-actions">
@@ -129,7 +129,8 @@
         <li><b>클라우드 동기화</b> — 설정에서 Firebase를 연결해 점수·EXIF·앨범·리포트 요약을 Firestore에 저장(기본 메타데이터만, 무료 플랜 절약)</li>
         <li><b>백그라운드 분석</b> — 화면을 내려도 분석이 이어지고, 진행률이 페이지 타이틀·Android 알림바에 표시돼요</li>
         <li><b>캐논 라이브뷰</b> — 초점 피킹(R/Y/B)·지브라 패턴·RGB+휘도 히스토그램</li>
-        <li><b>스튜디오</b> — 장노출 스택 · 파노라마 · 2.5D 3D 릴리프 · EXIF 프레임 · 급별 ZIP 앨범</li>
+        <li><b>스튜디오</b> — 장노출 스택 · 상하좌우 2D 파노라마(전방향 NCC 정렬·타일 미세 이동) · 2.5D 3D 릴리프 · 급별 ZIP 앨범</li>
+        <li><b>EXIF 프레임 스튜디오</b> — Exif Frame 스타일 템플릿 6종(클래식 화이트·갤러리 매트·다크 필름·블러 카드·필름 보더·미니멀 센터) · 인라인 벡터 브랜드 로고 14종 · 비율 5종 · 여러 장 일괄 적용·저장(Android는 EXIF Frame 갤러리 앨범)</li>
       </ul>
     </section>
 
@@ -240,28 +241,66 @@
       <div class="preview-wrap"><canvas id="stStackCanvas" class="preview-canvas"></canvas></div>
     </section>
 
-    <!-- ② 파노라마 합성 -->
+    <!-- ② 파노라마 합성 (v11: 상하좌우 2D) -->
     <section id="stPanelPano" class="tool-panel" hidden>
       <div class="tool-head">
-        <h2>파노라마 합성</h2>
-        <p class="tool-desc">왼쪽 → 오른쪽 순서로 겹쳐 찍은 사진들을 자동으로 맞춰 이어 붙입니다. 겹침 구간을 정규화 상호상관(NCC)으로 찾아 <b>(dx, dy)</b>를 계산하고, 경계는 선형 페더링으로 부드럽게 섞어요.</p>
+        <h2>2D 파노라마 합성</h2>
+        <p class="tool-desc">상·하·좌·우 어느 방향으로 겹쳐 찍은 사진이든 <b>전방향 2D(dx, dy)</b>로 자동 정렬해 이어 붙입니다. 사진 쌍마다 4방향 겹침 영역을 다중 스케일 정규화 상호상관(NCC)으로 맞춰 오프셋과 신뢰도를 구하고, 최대 신뢰도 스패닝 트리로 기준 사진 중심의 전체 좌표계를 조립한 뒤 코사인 페더링·노출 보정·빈 테두리 크롭으로 이음새를 지웁니다.</p>
       </div>
       <div class="frame-actions">
         <button id="stPanoSelBtn" type="button" class="btn btn-sm btn-primary">셀렉된 사진 불러오기</button>
         <button id="stPanoAddBtn" type="button" class="btn btn-sm">사진 추가</button>
         <button id="stPanoClear" type="button" class="btn btn-sm btn-quiet">비우기</button>
       </div>
-      <div id="stPanoList" class="frame-list" aria-label="파노라마 사진 순서"></div>
+      <div id="stPanoList" class="frame-list" aria-label="파노라마 사진 목록"></div>
+      <div class="tool-options">
+        <span class="lbl">배치 모드</span>
+        <div id="stPanoModes" class="chips" role="group" aria-label="배치 모드">
+          <button type="button" class="chip is-on" data-layout="auto" aria-pressed="true">자동 2D</button>
+          <button type="button" class="chip" data-layout="h" aria-pressed="false">가로(좌↔우)</button>
+          <button type="button" class="chip" data-layout="v" aria-pressed="false">세로(상↕하)</button>
+          <button type="button" class="chip" data-layout="grid2x2" aria-pressed="false">2×2 격자</button>
+          <button type="button" class="chip" data-layout="grid3x2" aria-pressed="false">3×2 격자</button>
+          <button type="button" class="chip" data-layout="free" aria-pressed="false">자유 배치</button>
+        </div>
+      </div>
+      <div class="tool-options">
+        <span class="lbl">페더링</span>
+        <div id="stPanoBlend" class="chips" role="group" aria-label="겹침 블렌딩">
+          <button type="button" class="chip is-on" data-blend="cosine" aria-pressed="true">코사인</button>
+          <button type="button" class="chip" data-blend="linear" aria-pressed="false">선형</button>
+        </div>
+      </div>
+      <label class="chk-row"><input id="stPanoExp" type="checkbox" checked><span>노출·밝기 차이 자동 보정</span></label>
+      <label class="chk-row"><input id="stPanoCrop" type="checkbox" checked><span>빈 검은 테두리 자동 크롭</span></label>
       <div class="run-row">
-        <button id="stPanoAlign" type="button" class="btn">자동 정렬 (NCC)</button>
+        <button id="stPanoAlign" type="button" class="btn">자동 정렬 (2D NCC)</button>
         <button id="stPanoRun" type="button" class="btn btn-primary btn-run">합성하기</button>
         <button id="stPanoSave" type="button" class="btn" disabled>PNG 저장</button>
       </div>
-      <label class="sl-row"><span class="sl-name">겹침 폭</span><input id="stPanoOverlap" type="range" min="10" max="45" step="1" value="30"><span id="stPanoOverlapVal" class="sl-val mono">자동</span></label>
-      <label class="sl-row"><span class="sl-name">세로 오프셋</span><input id="stPanoDy" type="range" min="-120" max="120" step="1" value="0"><span id="stPanoDyVal" class="sl-val mono">0px</span></label>
-      <label class="chk-row"><input id="stPanoCrop" type="checkbox" checked><span>상하 빈 검은 테두리 자동 크롭</span></label>
       <p id="stPanoInfo" class="tool-info mono"></p>
-      <div class="preview-wrap"><canvas id="stPanoCanvas" class="preview-canvas"></canvas></div>
+      <div class="preview-wrap pano-wrap">
+        <div class="pano-stage" id="stPanoStage">
+          <canvas id="stPanoCanvas" class="preview-canvas pano-canvas" aria-label="2D 파노라마 합성 결과"></canvas>
+          <canvas id="stPanoOverlay" class="pano-overlay" aria-label="타일 선택·드래그 미세 이동"></canvas>
+        </div>
+        <p id="stPanoHint" class="relief-hint">합성 후 타일을 클릭해 고르고 드래그(또는 아래 ±버튼)로 1px씩 미세 이동할 수 있어요</p>
+      </div>
+      <div id="stPanoNudge" class="pano-nudge" hidden>
+        <span class="pn-label">미세 이동 · <b id="stPanoSelName">타일 클릭 또는 드래그로 선택</b></span>
+        <div class="pn-btns" role="group" aria-label="선택한 타일 미세 이동">
+          <button type="button" class="chip pn-btn" data-nx="-10" aria-label="왼쪽 10픽셀">X −10</button>
+          <button type="button" class="chip pn-btn" data-nx="-1" aria-label="왼쪽 1픽셀">X −1</button>
+          <button type="button" class="chip pn-btn" data-nx="1" aria-label="오른쪽 1픽셀">X +1</button>
+          <button type="button" class="chip pn-btn" data-nx="10" aria-label="오른쪽 10픽셀">X +10</button>
+          <button type="button" class="chip pn-btn" data-ny="-10" aria-label="위 10픽셀">Y −10</button>
+          <button type="button" class="chip pn-btn" data-ny="-1" aria-label="위 1픽셀">Y −1</button>
+          <button type="button" class="chip pn-btn" data-ny="1" aria-label="아래 1픽셀">Y +1</button>
+          <button type="button" class="chip pn-btn" data-ny="10" aria-label="아래 10픽셀">Y +10</button>
+          <button type="button" class="chip pn-btn pn-reset" id="stPanoAdjReset">초기화</button>
+        </div>
+        <span id="stPanoAdjVal" class="pn-val mono"></span>
+      </div>
     </section>
 
     <!-- ③ 3D 2.5D 릴리프 -->
@@ -301,44 +340,138 @@
       </section>
     </section>
 
-    <!-- ④ EXIF 프레임 -->
+    <!-- ④ EXIF 프레임 (v11: Exif Frame 스타일 프레임 스튜디오) -->
     <section id="stPanelExif" class="tool-panel" hidden>
       <div class="tool-head">
         <h2>EXIF 프레임</h2>
-        <p class="tool-desc">사진 아래에 카메라 바디·렌즈·초점거리·f값·셔터·ISO·촬영일·커스텀 텍스트를 넣어 인스타·포트폴리오용 프레임으로 감싸고 <b>PNG</b>로 저장해요. 셀렉 상세 시트에서 <b>EXIF 프레임 만들기</b>로도 바로 열 수 있어요.</p>
+        <p class="tool-desc">사진을 고르고 아래 <b>템플릿 카드</b>를 탭하면 바로 프레임이 입혀집니다. 브랜드 벡터 로고·카메라·렌즈·촬영 세팅·날짜·GPS를 담고, 선택한 여러 장에 같은 템플릿·설정을 <b>일괄 적용해 한 번에 저장</b>해요. 셀렉 상세 시트에서 <b>EXIF 프레임 만들기</b>로도 바로 열 수 있어요.</p>
       </div>
       <div class="frame-actions">
         <button id="stExifPickBtn" type="button" class="btn btn-sm btn-primary">셀렉된 사진 불러오기</button>
         <button id="stExifAddBtn" type="button" class="btn btn-sm">사진 추가</button>
         <button id="stExifClear" type="button" class="btn btn-sm btn-quiet">비우기</button>
       </div>
-      <div class="exif-source mono" id="stExifSource">사진을 불러오면 EXIF가 자동으로 채워져요</div>
-      <div class="tool-options">
-        <span class="lbl">스타일</span>
-        <div id="stExifStyles" class="chips" role="group" aria-label="EXIF 프레임 스타일">
-          <button type="button" class="chip is-on" data-style="white" aria-pressed="true">화이트 클래식</button>
-          <button type="button" class="chip" data-style="dark" aria-pressed="false">블랙 다크룸</button>
-          <button type="button" class="chip" data-style="minimal" aria-pressed="false">미니멀 하단바</button>
-          <button type="button" class="chip" data-style="polaroid" aria-pressed="false">폴라로이드</button>
-        </div>
+      <div class="exif-source mono" id="stExifSource">사진을 불러오면 EXIF가 자동으로 채워져요 — 여러 장을 한 번에 불러와 같은 프레임으로 일괄 저장할 수 있어요</div>
+      <div id="stExifPhotos" class="exif-photos" aria-label="불러온 사진 — 미리보기 전환" hidden></div>
+
+      <div class="exif-block-head"><span class="sec-title sec-inline">템플릿</span><span id="stExifTplNote" class="mono exif-tpl-note"></span></div>
+      <div id="stExifTemplates" class="exif-tpl-bar" role="listbox" aria-label="프레임 템플릿">
+          <button type="button" class="exif-tpl is-on" data-tpl="classic" role="option" aria-selected="true">
+            <span class="et-thumb"><canvas aria-hidden="true"></canvas></span>
+            <span class="et-name">클래식 화이트</span>
+            <span class="et-sub">순백 하단 바</span>
+          </button>
+          <button type="button" class="exif-tpl" data-tpl="gallery" role="option" aria-selected="false">
+            <span class="et-thumb"><canvas aria-hidden="true"></canvas></span>
+            <span class="et-name">갤러리 매트</span>
+            <span class="et-sub">전시 여백 캡션</span>
+          </button>
+          <button type="button" class="exif-tpl" data-tpl="dark" role="option" aria-selected="false">
+            <span class="et-thumb"><canvas aria-hidden="true"></canvas></span>
+            <span class="et-name">다크 필름</span>
+            <span class="et-sub">차콜 #0E0E10</span>
+          </button>
+          <button type="button" class="exif-tpl" data-tpl="blur" role="option" aria-selected="false">
+            <span class="et-thumb"><canvas aria-hidden="true"></canvas></span>
+            <span class="et-name">블러 카드</span>
+            <span class="et-sub">블러 배경 + 카드</span>
+          </button>
+          <button type="button" class="exif-tpl" data-tpl="film" role="option" aria-selected="false">
+            <span class="et-thumb"><canvas aria-hidden="true"></canvas></span>
+            <span class="et-name">필름 보더</span>
+            <span class="et-sub">검정 필름 테두리</span>
+          </button>
+          <button type="button" class="exif-tpl" data-tpl="minimal" role="option" aria-selected="false">
+            <span class="et-thumb"><canvas aria-hidden="true"></canvas></span>
+            <span class="et-name">미니멀 센터</span>
+            <span class="et-sub">중앙 로고 1줄</span>
+          </button>
       </div>
-      <div class="exif-fields">
-        <label class="ex-field"><span>카메라 바디</span><input id="stExifBody" type="text" class="txt-input" placeholder="Samsung SM-S928N"></label>
-        <label class="ex-field"><span>렌즈</span><input id="stExifLens" type="text" class="txt-input" placeholder="Galaxy 24mm f/1.8"></label>
-        <div class="ex-grid">
-          <label class="ex-field"><span>초점거리</span><input id="stExifFocal" type="text" class="txt-input" placeholder="24mm"></label>
-          <label class="ex-field"><span>조리개</span><input id="stExifAperture" type="text" class="txt-input" placeholder="f/1.8"></label>
-          <label class="ex-field"><span>셔터</span><input id="stExifShutter" type="text" class="txt-input" placeholder="1/125s"></label>
-          <label class="ex-field"><span>ISO</span><input id="stExifIso" type="text" class="txt-input" placeholder="ISO 400"></label>
-        </div>
-        <label class="ex-field"><span>촬영일</span><input id="stExifDate" type="text" class="txt-input" placeholder="2026.12.29"></label>
-        <label class="ex-field"><span>커스텀 텍스트</span><input id="stExifCustom" type="text" class="txt-input" placeholder="@latioght" value="@latioght"></label>
+
+      <div class="seg exif-tabs" id="stExifTabs" role="tablist" aria-label="EXIF 프레임 세부 설정">
+        <button type="button" class="seg-btn is-on" data-etab="frame" role="tab" aria-selected="true">프레임</button>
+        <button type="button" class="seg-btn" data-etab="text" role="tab" aria-selected="false">텍스트</button>
+        <button type="button" class="seg-btn" data-etab="look" role="tab" aria-selected="false">배경·비율</button>
       </div>
-      <label class="sl-row"><span class="sl-name">여백 크기</span><input id="stExifMargin" type="range" min="4" max="14" step="1" value="7"><span id="stExifMarginVal" class="sl-val mono">7%</span></label>
-      <label class="chk-row"><input id="stExifRound" type="checkbox" checked><span>사진 모서리 둥글게</span></label>
+
+      <div class="exif-tabpanel" data-epanel="frame">
+        <label class="ex-field"><span>브랜드 로고</span>
+          <select id="stExifBrand" class="select" aria-label="브랜드 로고">
+              <option value="auto">자동 (EXIF 인식)</option>
+              <option value="canon">Canon</option>
+              <option value="sony">SONY</option>
+              <option value="nikon">Nikon</option>
+              <option value="fujifilm">FUJIFILM</option>
+              <option value="leica">Leica (레드 닷)</option>
+              <option value="lumix">LUMIX / Panasonic</option>
+              <option value="olympus">OLYMPUS / OM SYSTEM</option>
+              <option value="ricoh">RICOH</option>
+              <option value="pentax">PENTAX</option>
+              <option value="hasselblad">HASSELBLAD</option>
+              <option value="apple">Apple</option>
+              <option value="samsung">SAMSUNG</option>
+              <option value="xiaomi">Xiaomi</option>
+              <option value="generic">일반 / 미확인</option>
+          </select>
+        </label>
+        <div class="tool-options"><span class="lbl">표시 정보</span>
+          <div id="stExifToggles" class="chips" role="group" aria-label="표시 정보">
+            <button type="button" class="chip is-on" data-tg="brand" aria-pressed="true">브랜드 로고</button>
+            <button type="button" class="chip is-on" data-tg="camera" aria-pressed="true">카메라명</button>
+            <button type="button" class="chip is-on" data-tg="lens" aria-pressed="true">렌즈</button>
+            <button type="button" class="chip is-on" data-tg="settings" aria-pressed="true">촬영 세팅</button>
+            <button type="button" class="chip is-on" data-tg="date" aria-pressed="true">촬영 일시</button>
+            <button type="button" class="chip" data-tg="gps" aria-pressed="false">GPS</button>
+            <button type="button" class="chip is-on" data-tg="caption" aria-pressed="true">캡션</button>
+          </div>
+        </div>
+        <label class="chk-row"><input id="stExifDivider" type="checkbox" checked><span>수직 구분선 표시</span></label>
+        <label class="sl-row"><span class="sl-name">모서리 라운드</span><input id="stExifRadius" type="range" min="0" max="5" step="0.2" value="1.6"><span id="stExifRadiusVal" class="sl-val mono">1.6%</span></label>
+        <label class="sl-row"><span class="sl-name">글씨 크기</span><input id="stExifFontScale" type="range" min="0.8" max="1.4" step="0.05" value="1"><span id="stExifFontScaleVal" class="sl-val mono">100%</span></label>
+      </div>
+
+      <div class="exif-tabpanel" data-epanel="text" hidden>
+        <div class="exif-fields">
+          <label class="ex-field"><span>카메라명</span><input id="stExifBody" type="text" class="txt-input" placeholder="EOS 80D · α7 IV · iPhone 16 Pro"></label>
+          <label class="ex-field"><span>렌즈</span><input id="stExifLens" type="text" class="txt-input" placeholder="EF-S 17-55mm f/2.8 IS USM"></label>
+          <div class="ex-grid">
+            <label class="ex-field"><span>초점거리</span><input id="stExifFocal" type="text" class="txt-input" placeholder="24mm"></label>
+            <label class="ex-field"><span>조리개</span><input id="stExifAperture" type="text" class="txt-input" placeholder="f/2.8"></label>
+            <label class="ex-field"><span>셔터</span><input id="stExifShutter" type="text" class="txt-input" placeholder="1/250s"></label>
+            <label class="ex-field"><span>ISO</span><input id="stExifIso" type="text" class="txt-input" placeholder="ISO 100"></label>
+          </div>
+          <label class="ex-field"><span>촬영 일시</span><input id="stExifDate" type="text" class="txt-input" placeholder="2026.12.30 15:42:18"></label>
+          <label class="ex-field"><span>GPS 좌표</span><input id="stExifGps" type="text" class="txt-input" placeholder="34.76040°N 127.66220°E"></label>
+          <label class="ex-field"><span>캡션 (한 줄)</span><input id="stExifCustom" type="text" class="txt-input" placeholder="@latioght"></label>
+        </div>
+        <p class="exif-note">EXIF가 없는 필름 카메라 사진(예: Canon AE-1)도 여기서 카메라·렌즈·세팅을 직접 입력하면 같은 프레임으로 저장돼요. 입력값은 지금 미리보기 중인 사진에 적용됩니다.</p>
+      </div>
+
+      <div class="exif-tabpanel" data-epanel="look" hidden>
+        <div class="tool-options"><span class="lbl">비율</span>
+          <div id="stExifRatios" class="chips" role="group" aria-label="프레임 비율">
+            <button type="button" class="chip is-on" data-ratio="orig" aria-pressed="true">원본</button>
+            <button type="button" class="chip" data-ratio="4:5" aria-pressed="false">4:5 인스타</button>
+            <button type="button" class="chip" data-ratio="1:1" aria-pressed="false">1:1</button>
+            <button type="button" class="chip" data-ratio="16:9" aria-pressed="false">16:9</button>
+            <button type="button" class="chip" data-ratio="3:4" aria-pressed="false">3:4</button>
+          </div>
+        </div>
+        <label class="sl-row"><span class="sl-name">여백 두께</span><input id="stExifMargin" type="range" min="2" max="14" step="0.5" value="7"><span id="stExifMarginVal" class="sl-val mono">7%</span></label>
+        <label class="sl-row"><span class="sl-name">저장 포맷</span>
+          <select id="stExifFormat" class="select select-inline" aria-label="저장 포맷">
+            <option value="png">PNG</option>
+            <option value="webp">WebP</option>
+            <option value="jpeg">JPEG</option>
+          </select>
+          <span class="sl-val mono"></span>
+        </label>
+        <p class="exif-note">비율을 바꾸면 사진은 그대로 두고 남는 공간을 여백으로 채워 상하좌우 밸런스를 맞춥니다. Android 앱에서는 <b>EXIF Frame</b> 갤러리 앨범에, 웹·미니앱에서는 여러 장일 때 <b>ZIP</b> 한 파일로 저장돼요.</p>
+      </div>
+
       <div class="run-row">
-        <button id="stExifRun" type="button" class="btn btn-primary btn-run">미리보기 갱신</button>
-        <button id="stExifSave" type="button" class="btn" disabled>PNG 저장</button>
+        <button id="stExifRun" type="button" class="btn">미리보기 갱신</button>
+        <button id="stExifSave" type="button" class="btn btn-primary btn-run" disabled>저장</button>
       </div>
       <p id="stExifInfo" class="tool-info mono"></p>
       <div class="preview-wrap"><canvas id="stExifCanvas" class="preview-canvas" aria-label="EXIF 프레임 미리보기"></canvas></div>
@@ -680,7 +813,7 @@
     <section class="lr-card" aria-label="앱 정보">
       <h3>앱 정보</h3>
       <dl class="lr-kv">
-        <dt>버전</dt><dd>v10 · 인간 시각 평가 엔진 v8 · EXIF v6</dd>
+        <dt>버전</dt><dd>v11 · 인간 시각 평가 엔진 v8 · EXIF v6 · 2D 파노라마 · EXIF 프레임 6종</dd>
         <dt>분석 한도</dt><dd>1회 최대 10,000장</dd>
         <dt>저장 위치</dt><dd>기기(IndexedDB) + 서버 DB(ps:rec:*) · Firebase는 설정한 경우만</dd>
         <dt>오프라인</dt><dd>기본 상태에서 외부 요청 0건 (Firebase SDK는 연결 테스트·동기화 때만 로드)</dd>
