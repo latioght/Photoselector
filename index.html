@@ -2,6 +2,7 @@
 <html lang="ko" data-wide>
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebaseinstallations.googleapis.com https://www.googleapis.com https://firebasestorage.googleapis.com https://storage.googleapis.com; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#141414">
 <meta name="mobile-web-app-capable" content="yes">
@@ -9,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="color-scheme" content="dark">
 <title>포토 셀렉터</title>
-<meta name="description" content="갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·캐논 피킹·커스텀 앨범·스튜디오까지. @latioght 인스타 723장과 내 사진을 병합한 성장 그래프, 개선 리포트와 점수 향상 로드맵, 인간 시각 평가 엔진 v8, 상하좌우 2D 파노라마, EXIF 프레임 스튜디오(브랜드 로고 14종·템플릿 6종·일괄 저장), Firebase 클라우드 동기화, 서버 DB 동기화, 2단 캐시 미리보기를 내장했습니다.">
+<meta name="description" content="갤럭시 앨범 사진을 최대 10,000장까지 한 번에 실시간 셀렉·채점·EXIF/GPS·구도 30·캐논 피킹·커스텀 앨범·스튜디오까지. @latioght 인스타 723장과 내 사진을 병합한 성장 그래프, 개선 리포트와 점수 향상 로드맵, 인간 시각 평가 엔진 v8, 상하좌우 2D 파노라마, EXIF 프레임 스튜디오(브랜드 로고 14종·템플릿 6종·일괄 저장), v12 장비 프로필(5D4·80D·AE-1·형아백통), 스마트폰 카메라 노출계, 천체·별궤적 출사 플래너, 비교 루페, 필름 스캔 롤, 인스타 3×3 미리보기, Lightroom XMP 사이드카, Firebase 클라우드 동기화, 서버 DB 동기화, 2단 캐시 미리보기를 내장했습니다.">
 <meta name="application-name" content="포토 셀렉터">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -27,10 +28,10 @@
       </span>
       <div class="brand-text">
         <div class="brand-row">
-          <h1>포토 셀렉터 <span class="ver">v11</span></h1>
+          <h1>포토 셀렉터 <span class="ver">v12</span></h1>
           <span id="syncChip" class="sync-chip mono" role="status" aria-live="polite"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg><span class="sync-txt">서버 저장됨</span></span>
         </div>
-        <p class="sub" id="headSummary">인간 시각 평가 엔진 v8 · 최대 10,000장 · 상하좌우 2D 파노라마 · EXIF 프레임 스튜디오 · 리포트</p>
+        <p class="sub" id="headSummary">인간 시각 평가 엔진 v8 · 최대 10,000장 · v12 APK 전용: 노출계 · 천체 플래너 · 비교 루페 · 필름 롤 · 인스타 3×3 · XMP · 장비 프로필</p>
       </div>
     </div>
     <div class="top-actions">
@@ -98,6 +99,25 @@
         <canvas id="hiSpark" class="hi-spark" aria-label="월별 성장 미니 그래프"></canvas>
       </div>
       <p class="hi-line mono" id="hiLine">2023 -23.8 → 2026 +80.0 (+103.8) · 최고 132.2점</p>
+    </section>
+
+
+    <!-- ===== v12: APK 전용 모듈 허브 + 장비 프로필 ===== -->
+    <section id="v12Hub" class="v12-hub" aria-label="v12 도구와 장비 프로필">
+      <div class="v12-hub-head">
+        <h2>v12 도구 · 장비 프로필</h2>
+        <span class="mono v12-hub-tag">APK 전용 · 오프라인</span>
+      </div>
+      <div id="v12GearChips" class="v12-gear-chips" aria-label="내 장비 프로필"></div>
+      <div id="v12ModGrid" class="v12-mod-grid" role="group" aria-label="v12 도구 바로가기">
+        <button type="button" class="v12-mod" data-v12-tool="meter"><b>노출계</b><span>M/Av/Tv/P · 상반칙</span></button>
+        <button type="button" class="v12-mod" data-v12-tool="astro"><b>천체 플래너</b><span>월령·박명·500/NPF</span></button>
+        <button type="button" class="v12-mod" data-v12-tool="loupe"><b>비교 루페</b><span>2분할 동기화 줌</span></button>
+        <button type="button" class="v12-mod" data-v12-tool="film"><b>필름 롤</b><span>AE-1 스캔 묶음</span></button>
+        <button type="button" class="v12-mod" data-v12-tool="ig"><b>인스타 3×3</b><span>피드 순서·톤</span></button>
+        <button type="button" class="v12-mod" data-v12-tool="xmp"><b>XMP 사이드카</b><span>Lightroom 픽·별점</span></button>
+        <button type="button" class="v12-mod" data-v12-tool="gear"><b>장비 프로필</b><span>5D4·80D·AE-1·렌즈</span></button>
+      </div>
     </section>
 
     <section id="emptyState" class="empty v4-empty">
@@ -203,6 +223,13 @@
       <button type="button" class="seg-btn" data-tool="relief" role="tab" aria-selected="false">3D 릴리프</button>
       <button type="button" class="seg-btn" data-tool="exif" role="tab" aria-selected="false">EXIF 프레임</button>
       <button type="button" class="seg-btn" data-tool="album" role="tab" aria-selected="false">ZIP 앨범</button>
+      <button type="button" class="seg-btn" data-tool="film" role="tab" aria-selected="false">필름 롤</button>
+      <button type="button" class="seg-btn" data-tool="astro" role="tab" aria-selected="false">천체 플래너</button>
+      <button type="button" class="seg-btn" data-tool="loupe" role="tab" aria-selected="false">비교 루페</button>
+      <button type="button" class="seg-btn" data-tool="ig" role="tab" aria-selected="false">인스타 3×3</button>
+      <button type="button" class="seg-btn" data-tool="xmp" role="tab" aria-selected="false">XMP</button>
+      <button type="button" class="seg-btn" data-tool="meter" role="tab" aria-selected="false">노출계</button>
+      <button type="button" class="seg-btn" data-tool="gear" role="tab" aria-selected="false">장비</button>
     </div>
 
     <!-- ① 장노출 스태킹 -->
@@ -389,9 +416,10 @@
       </div>
 
       <div class="seg exif-tabs" id="stExifTabs" role="tablist" aria-label="EXIF 프레임 세부 설정">
-        <button type="button" class="seg-btn is-on" data-etab="frame" role="tab" aria-selected="true">프레임</button>
-        <button type="button" class="seg-btn" data-etab="text" role="tab" aria-selected="false">텍스트</button>
-        <button type="button" class="seg-btn" data-etab="look" role="tab" aria-selected="false">배경·비율</button>
+        <button type="button" class="seg-btn is-on" data-etab="frame" role="tab" aria-selected="true" data-i18n="exif.tab.frame">프레임</button>
+        <button type="button" class="seg-btn" data-etab="text" role="tab" aria-selected="false" data-i18n="exif.tab.text">텍스트</button>
+        <button type="button" class="seg-btn" data-etab="look" role="tab" aria-selected="false" data-i18n="exif.tab.look">배경·비율</button>
+        <button type="button" class="seg-btn" data-etab="custom" role="tab" aria-selected="false" data-i18n="exif.tab.custom">커스터마이즈</button>
       </div>
 
       <div class="exif-tabpanel" data-epanel="frame">
@@ -469,6 +497,37 @@
         <p class="exif-note">비율을 바꾸면 사진은 그대로 두고 남는 공간을 여백으로 채워 상하좌우 밸런스를 맞춥니다. Android 앱에서는 <b>EXIF Frame</b> 갤러리 앨범에, 웹·미니앱에서는 여러 장일 때 <b>ZIP</b> 한 파일로 저장돼요.</p>
       </div>
 
+      <div class="exif-tabpanel" data-epanel="custom" hidden>
+        <p id="exCustomNote" class="exif-note"></p>
+        <div id="exCustomBox" class="ex-custom">
+          <div class="ex-custom-grid">
+            <label class="ex-field"><span data-i18n="ex.bg">배경색</span><span class="ex-color-wrap"><input id="exBgColor" type="color" data-exc="bgColor" value="#FFFFFF"><em class="mono">배경</em></span></label>
+            <label class="ex-field"><span data-i18n="ex.tcolor">글자색</span><span class="ex-color-wrap"><input id="exTextColor" type="color" data-exc="textColor" value="#111111"><em class="mono">글자</em></span></label>
+          </div>
+          <label class="chk-row"><input id="exPadInside" type="checkbox" data-exc="padInside" checked><span data-i18n="ex.padInside">내부 여백 포함 (여백 안에 사진과 글자를 배치)</span></label>
+          <div class="ex-custom-grid">
+            <label class="ex-field"><span data-i18n="ex.padTop">상단 여백 (px)</span><input id="exPadTop" class="txt-input mono" type="number" min="0" max="400" step="1" data-exc="padTop" value="0"></label>
+            <label class="ex-field"><span data-i18n="ex.padBottom">하단 여백 (px)</span><input id="exPadBottom" class="txt-input mono" type="number" min="0" max="800" step="1" data-exc="padBottom" value="0"></label>
+            <label class="ex-field"><span data-i18n="ex.padLeft">좌측 여백 (px)</span><input id="exPadLeft" class="txt-input mono" type="number" min="0" max="400" step="1" data-exc="padLeft" value="0"></label>
+            <label class="ex-field"><span data-i18n="ex.padRight">우측 여백 (px)</span><input id="exPadRight" class="txt-input mono" type="number" min="0" max="400" step="1" data-exc="padRight" value="0"></label>
+          </div>
+          <p class="exif-note">여백 수치는 폭 1000px 기준이며 실제 사진 폭에 비례해 자동 환산됩니다.</p>
+          <label class="sl-row"><span class="sl-name" data-i18n="ex.alpha">투명도</span><input id="exTextAlpha" type="range" min="0.2" max="1" step="0.05" value="1" data-exc="textAlpha"><span id="exTextAlphaVal" class="sl-val mono">100%</span></label>
+          <label class="sl-row"><span class="sl-name" data-i18n="ex.fsize">글자 크기</span><input id="exFontSize" type="range" min="0.6" max="1.8" step="0.05" value="1" data-exc="fontSize"><span id="exFontSizeVal" class="sl-val mono">100%</span></label>
+          <div class="ex-custom-grid">
+            <label class="ex-field"><span data-i18n="ex.align">정렬</span><select id="exTextAlign" class="select" data-exc="textAlign"><option value="left">왼쪽</option><option value="center">가운데</option><option value="right">오른쪽</option></select></label>
+            <label class="ex-field"><span data-i18n="ex.style">글꼴 스타일</span><select id="exFontStyle" class="select" data-exc="fontStyle"><option value="normal">보통</option><option value="italic">기울임</option></select></label>
+            <label class="ex-field"><span data-i18n="ex.weight">글자 굵기</span><select id="exFontWeight" class="select" data-exc="fontWeight"><option value="300">얇게</option><option value="400">보통</option><option value="500">중간</option><option value="600">약간 굵게</option><option value="700">굵게</option><option value="800">아주 굵게</option></select></label>
+            <label class="ex-field"><span data-i18n="ex.family">글꼴</span><select id="exFontFamily" class="select" data-exc="fontFamily"><option value="sans">고딕 (Inter)</option><option value="serif">명조 (Serif)</option><option value="tabular">숫자 고정폭 (Inter)</option></select></label>
+            <label class="ex-field"><span data-i18n="ex.divider">구분선</span><input id="exDividerText" class="txt-input mono" type="text" maxlength="4" data-exc="divider" value="·" placeholder="·  |  -  /"></label>
+            <label class="ex-field"><span data-i18n="ex.topLabel">상단 라벨</span><input id="exTopLabel" class="txt-input" type="text" data-exc="topLabel" placeholder="예: TIP · PHOTOGRAPHY · 여수 밤바다"></label>
+          </div>
+          <label class="ex-field"><span data-i18n="ex.tpl1">1줄 서식</span><input id="exTpl1" class="txt-input mono" type="text" data-exc="t1" placeholder="{MAKER} {BODY} {DIVIDER} {LENS}"></label>
+          <label class="ex-field"><span data-i18n="ex.tpl2">2줄 서식</span><input id="exTpl2" class="txt-input mono" type="text" data-exc="t2" placeholder="{LENS} {DIVIDER} {MM} {DIVIDER} {F} {DIVIDER} {SEC} {DIVIDER} ISO {ISO}"></label>
+          <p class="exif-note"><b>사용 가능한 토큰</b> — <code>{MAKER}</code> 브랜드 · <code>{BODY}</code> 바디 · <code>{LENS}</code> 렌즈 · <code>{ISO}</code> · <code>{MM}</code> 초점거리 · <code>{F}</code> 조리개 · <code>{SEC}</code> 셔터 · <code>{DATE}</code> 날짜 · <code>{DIVIDER}</code> 구분선 · <code>{TOP_LABEL}</code> 상단 라벨 · <code>{GPS}</code> 위치</p>
+        </div>
+      </div>
+
       <div class="run-row">
         <button id="stExifRun" type="button" class="btn">미리보기 갱신</button>
         <button id="stExifSave" type="button" class="btn btn-primary btn-run" disabled>저장</button>
@@ -493,6 +552,261 @@
       </div>
       <p id="stAlbumInfo" class="tool-info mono"></p>
       <p class="honest">원본 파일은 분석 직후 메모리에서 해제되고, 앱 기록에는 <b>화면용 미리보기</b>(세로 1080×2340 · 가로 2340×1080, WebP q0.84)와 360px 카드 썸네일만 남아요. ZIP 앨범은 이 화면용 미리보기로 묶입니다(완료 안내에 장수가 표시돼요).</p>
+    </section>
+
+
+    <!-- ===== v12 ⑥ 필름 스캔 롤 관리 ===== -->
+    <section id="stPanelFilm" class="tool-panel" hidden>
+      <div class="tool-head">
+        <h2>필름 스캔 롤 관리</h2>
+        <p class="tool-desc"><b>Canon AE-1</b> 같은 필름 카메라의 한 통을 롤로 묶어 필름명·ISO·현상소·촬영일을 기록하고, EXIF 없는 스캔본 여러 장에 <b>카메라/필름/날짜 메타를 일괄 부여</b>한 뒤 <b>EXIF 프레임으로 일괄 연결</b>합니다.</p>
+      </div>
+      <form id="frForm" class="fr-form">
+        <label class="ex-field"><span>롤 이름</span><input id="frTitle" class="txt-input" type="text" placeholder="예: 2026 겨울 여수 · 골드 200"></label>
+        <div class="fr-grid2">
+          <label class="ex-field"><span>필름 프리셋</span><select id="frFilm" class="select"></select></label>
+          <label class="ex-field" id="frFilmNameRow" hidden><span>필름 이름 (직접 입력)</span><input id="frFilmName" class="txt-input" type="text" placeholder="예: Fujifilm Superia 400"></label>
+          <label class="ex-field"><span>ISO</span><input id="frIso" class="txt-input mono" type="number" min="1" max="12800" step="1" value="200"></label>
+          <label class="ex-field"><span>현상소</span><input id="frLab" class="txt-input" type="text" placeholder="예: 여수 필름랩"></label>
+          <label class="ex-field"><span>촬영일</span><input id="frDate" class="txt-input mono" type="date"></label>
+          <label class="ex-field"><span>카메라</span><select id="frCamera" class="select"></select></label>
+        </div>
+        <label class="ex-field"><span>메모</span><input id="frNote" class="txt-input" type="text" placeholder="노출 메모 · 현상 요청"></label>
+        <div class="run-row">
+          <button id="frSubmit" type="submit" class="btn btn-primary btn-run">롤 만들기</button>
+          <button id="frCancelEdit" type="button" class="btn btn-quiet" hidden>편집 취소</button>
+        </div>
+        <p id="frFormNote" class="tool-info mono"></p>
+      </form>
+      <p id="frInfo" class="tool-info mono"></p>
+      <div id="frList" class="fr-list"></div>
+    </section>
+
+    <!-- ===== v12 ② 천체사진 · 별궤적 출사 플래너 ===== -->
+    <section id="stPanelAstro" class="tool-panel" hidden>
+      <div class="tool-head">
+        <h2>천체사진 · 별궤적 출사 플래너</h2>
+        <p class="tool-desc">선택한 날짜의 <b>월령·조도·달 뜨는/지는 시각</b>, <b>일몰과 시민·항해·천문 박명</b>, <b>암야 지속 시간</b>을 오프라인 천문 계산으로 구하고 <b>은하수·별궤적 적기 점수</b>와 <b>500룰·NPF 추천 셔터(5D4 vs 80D)</b>를 뽑습니다.</p>
+      </div>
+      <div class="astro-form">
+        <label class="ex-field"><span>날짜</span><input id="astroDate" type="date" class="txt-input mono"></label>
+        <label class="ex-field"><span>도시</span><select id="astroCity" class="select"></select></label>
+        <div id="astroCoordFields" class="astro-coords" hidden>
+          <label class="ex-field"><span>위도 (°N)</span><input id="astroLat" type="number" step="0.0001" class="txt-input mono" value="34.7604"></label>
+          <label class="ex-field"><span>경도 (°E)</span><input id="astroLon" type="number" step="0.0001" class="txt-input mono" value="127.6622"></label>
+        </div>
+        <label class="ex-field"><span>초점거리 (mm)</span><input id="astroFocal" type="number" min="5" max="1200" step="1" class="txt-input mono" value="24"></label>
+        <label class="ex-field"><span>조리개</span><select id="astroAperture" class="select"></select></label>
+      </div>
+      <p id="astroInfo" class="tool-info mono"></p>
+      <div class="astro-cards">
+        <section id="astroMoon" class="astro-card" aria-label="달 월령"></section>
+        <section id="astroSun" class="astro-card" aria-label="태양과 박명"></section>
+      </div>
+      <section id="astroScore" class="astro-card" aria-label="출사 적기 점수"></section>
+      <section id="astroRules" class="astro-card" aria-label="500룰과 NPF"></section>
+      <div class="run-row">
+        <button id="astroStackBtn" type="button" class="btn btn-primary btn-run">장노출 스태킹으로 이동</button>
+      </div>
+    </section>
+
+    <!-- ===== v12 ③ 비교 루페 ===== -->
+    <section id="stPanelLoupe" class="tool-panel" hidden>
+      <div class="tool-head">
+        <h2>비교 루페 (2분할)</h2>
+        <p class="tool-desc">사진 2장을 <b>좌/우 또는 상/하</b> 2분할 화면에 놓고 <b>100% · 200% · 400% 동기화 줌과 팬</b>으로 초점·흔들림·노출·색감을 나란히 비교합니다. 결과는 <b>좌측 픽 / 우측 픽 / 제외</b> 버튼으로 바로 표시하세요.</p>
+      </div>
+      <div class="lp-picks">
+        <label class="ex-field"><span>좌측(A) 사진</span><select id="lpSelA" class="select"></select></label>
+        <label class="ex-field"><span>우측(B) 사진</span><select id="lpSelB" class="select"></select></label>
+      </div>
+      <div class="frame-actions">
+        <button id="lpPickSel" class="btn btn-sm btn-primary" type="button">셀렉된 2장 불러오기</button>
+        <button id="lpClear" class="btn btn-sm btn-quiet" type="button">비우기</button>
+      </div>
+      <div class="tool-options">
+        <span class="lbl">줌</span>
+        <div id="lpZoom" class="chips" role="group" aria-label="줌 배율">
+          <button type="button" class="chip is-on" data-lp-zoom="1" aria-pressed="true">100%</button>
+          <button type="button" class="chip" data-lp-zoom="2" aria-pressed="false">200%</button>
+          <button type="button" class="chip" data-lp-zoom="4" aria-pressed="false">400%</button>
+        </div>
+        <span class="lbl">분할</span>
+        <div id="lpLayout" class="chips" role="group" aria-label="분할 방향">
+          <button type="button" class="chip is-on" data-lp-layout="h" aria-pressed="true">좌/우</button>
+          <button type="button" class="chip" data-lp-layout="v" aria-pressed="false">상/하</button>
+        </div>
+      </div>
+      <div class="lp-wrap">
+        <canvas id="lpCanvas" class="lp-canvas" aria-label="2분할 비교 루페 — 드래그로 이동"></canvas>
+      </div>
+      <div class="run-row">
+        <button id="lpPickA" class="btn btn-primary btn-run" type="button" disabled>좌측 픽</button>
+        <button id="lpPickB" class="btn btn-primary btn-run" type="button" disabled>우측 픽</button>
+        <button id="lpExclude" class="btn" type="button">제외</button>
+      </div>
+      <p id="lpInfo" class="tool-info mono"></p>
+    </section>
+
+    <!-- ===== v12 ④ 인스타 피드 3×3 미리보기 ===== -->
+    <section id="stPanelIg" class="tool-panel" hidden>
+      <div class="tool-head">
+        <h2>인스타 피드 3×3 미리보기</h2>
+        <p class="tool-desc"><b>@latioght 최근 기록</b>과 새로 셀렉한 내 사진을 3×3 프로필 격자에 올려 <b>드래그·버튼으로 순서를 바꾸고</b> 전체 톤 조화·색감 밸런스를 확인합니다.</p>
+      </div>
+      <div id="igTone" class="ig-tone"></div>
+      <div class="ig-layout">
+        <div class="ig-phone">
+          <div class="ig-profile"><b>@latioght</b><span class="mono">3×3 피드 미리보기</span></div>
+          <div id="igGrid" class="ig-grid" aria-label="인스타 3×3 격자"></div>
+        </div>
+        <div class="ig-controls">
+          <div class="run-row">
+            <button id="igShiftLeft" class="btn btn-sm" type="button" disabled>← 앞으로</button>
+            <button id="igShiftRight" class="btn btn-sm" type="button" disabled>뒤로 →</button>
+            <button id="igClearSlot" class="btn btn-sm btn-quiet" type="button" disabled>선택 칸 빼기</button>
+            <button id="igClearAll" class="btn btn-sm btn-quiet" type="button">전체 비우기</button>
+          </div>
+          <button id="igFillSel" class="btn btn-sm btn-primary" type="button">셀렉된 사진으로 채우기</button>
+          <p class="ig-src-title">최근 @latioght 기록</p>
+          <div id="igInsta" class="ig-sources"></div>
+          <p class="ig-src-title">내 사진</p>
+          <div id="igPhotos" class="ig-sources"></div>
+        </div>
+      </div>
+      <p id="igInfo" class="tool-info mono"></p>
+    </section>
+
+    <!-- ===== v12 ⑤ 라이트룸 XMP 사이드카 ===== -->
+    <section id="stPanelXmp" class="tool-panel" hidden>
+      <div class="tool-head">
+        <h2>라이트룸 .xmp 사이드카 내보내기</h2>
+        <p class="tool-desc">픽/제외 플래그(<b>crs:PickStatus · xmp:Label</b>), <b>별점 1~5(xmp:Rating)</b>, 컬러 라벨, 제목·설명·키워드를 유효한 Adobe XMP XML(.xmp)로 만들어 <b>단일 파일 또는 .zip</b>으로 내보냅니다. 사진 옆에 같은 이름의 .xmp를 두고 Lightroom에서 메타데이터를 읽어 오세요.</p>
+      </div>
+      <div class="frame-actions">
+        <button id="xmpExitX" type="button" class="btn btn-sm btn-quiet" hidden>숨김</button>
+        <button id="xmpRefresh" type="button" class="btn btn-sm">목록 새로고침</button>
+      </div>
+      <div id="xmpList" class="xmp-list"></div>
+      <div class="run-row">
+        <button id="xmpExportOne" type="button" class="btn btn-primary btn-run">선택 사진 .xmp 내보내기</button>
+        <button id="xmpExportZip" type="button" class="btn btn-run">전체 .zip 내보내기</button>
+      </div>
+      <p id="xmpInfo" class="tool-info mono"></p>
+      <details class="xmp-preview-box" open>
+        <summary>생성된 XMP 미리보기</summary>
+        <pre id="xmpPreview" class="xmp-preview mono"></pre>
+      </details>
+    </section>
+
+    <!-- ===== v12 ⑥ 스마트폰 카메라 노출계 ===== -->
+    <section id="stPanelMeter" class="tool-panel" hidden>
+      <div class="tool-head">
+        <h2>스마트폰 카메라 노출계</h2>
+        <p class="tool-desc">후면 카메라(<b>CAMERA 권한</b>)로 장면 밝기를 실시간 측정해 <b>M(수동+EV 편차 바) · Av(조리개 우선) · Tv(셔터 우선) · P(프로그램)</b>로 추천값을 계산합니다. 야간·별궤적(필름 상반칙 보정), 역광·설경, 인물·피부톤, 필름 Push/Pull, 평가·중앙중점·스팟 측광과 <b>5D4 / 80D / AE-1</b> 프로필을 지원합니다.</p>
+      </div>
+      <div class="frame-actions">
+        <button id="lmStart" class="btn btn-sm btn-primary" type="button">카메라 측정 시작</button>
+        <button id="lmStop" class="btn btn-sm btn-quiet" type="button" disabled>정지</button>
+      </div>
+      <p id="lmStatus" class="tool-info lm-status" role="status" aria-live="polite"></p>
+      <div id="lmView" class="lm-view is-off">
+        <video id="lmVideo" playsinline muted></video>
+        <canvas id="lmSpot" class="lm-spot" aria-label="스팟 측광 위치 — 터치해서 이동"></canvas>
+        <span class="lm-view-label">후면 카메라 · 터치 스팟</span>
+      </div>
+      <div id="lmManualBox" class="set-box">
+        <div class="tool-options">
+          <span class="lbl">Sunny 16 장면</span>
+          <select id="lmScene" class="select select-inline" aria-label="Sunny 16 장면"></select>
+        </div>
+        <label class="sl-row"><span class="sl-name">수동 장면 EV</span><input id="lmManualEv" type="range" min="0" max="20" step="0.1" value="12"><span id="lmManualEvVal" class="sl-val mono">EV 12.0</span></label>
+        <p class="lm-hint">카메라를 쓸 수 없을 때 쓰는 시뮬레이터 — Sunny 16 기준(맑은 날 f/16 · 1/ISO초)으로 장면 EV를 직접 정합니다.</p>
+      </div>
+      <div class="lm-block"><span class="lbl">모드</span>
+        <div id="lmMode" class="chips" role="group" aria-label="노출 모드">
+          <button type="button" class="chip is-on" data-lm-mode="M" aria-pressed="true">M 수동</button>
+          <button type="button" class="chip" data-lm-mode="Av" aria-pressed="false">Av 조리개 우선</button>
+          <button type="button" class="chip" data-lm-mode="Tv" aria-pressed="false">Tv 셔터 우선</button>
+          <button type="button" class="chip" data-lm-mode="P" aria-pressed="false">P 프로그램</button>
+        </div>
+      </div>
+      <div class="lm-block"><span class="lbl">특수상황</span>
+        <div id="lmSpecial" class="chips" role="group" aria-label="특수상황 모드">
+          <button type="button" class="chip is-on" data-lm-special="none" aria-pressed="true">없음</button>
+          <button type="button" class="chip" data-lm-special="night" aria-pressed="false">야간·별궤적</button>
+          <button type="button" class="chip" data-lm-special="backlight" aria-pressed="false">역광·설경</button>
+          <button type="button" class="chip" data-lm-special="portrait" aria-pressed="false">인물·피부톤</button>
+          <button type="button" class="chip" data-lm-special="pushpull" aria-pressed="false">필름 Push/Pull</button>
+        </div>
+      </div>
+      <div class="lm-block"><span class="lbl">측광 방식</span>
+        <div id="lmMeter" class="chips" role="group" aria-label="측광 방식">
+          <button type="button" class="chip is-on" data-lm-meter="evaluative" aria-pressed="true">평가</button>
+          <button type="button" class="chip" data-lm-meter="center" aria-pressed="false">중앙중점</button>
+          <button type="button" class="chip" data-lm-meter="spot" aria-pressed="false">스팟(터치)</button>
+        </div>
+      </div>
+      <div class="lm-selects">
+        <label class="ex-field"><span>카메라</span><select id="lmCamera" class="select"></select></label>
+        <label class="ex-field"><span>렌즈</span><select id="lmLens" class="select"></select></label>
+        <label class="ex-field"><span>초점거리(mm)</span><input id="lmFocal" class="txt-input mono" type="number" min="4" max="1200" step="1" value="70"></label>
+        <label class="ex-field"><span>조리개</span><select id="lmAperture" class="select"></select></label>
+        <label class="ex-field"><span>셔터</span><select id="lmShutter" class="select"></select></label>
+        <label class="ex-field"><span>ISO</span><select id="lmIso" class="select"></select></label>
+        <label class="ex-field"><span>필름 (상반칙 보정)</span><select id="lmFilm" class="select"></select></label>
+        <label class="ex-field" id="lmPRow" hidden><span>상반칙 지수 p</span><input id="lmP" class="txt-input mono" type="number" min="1.0" max="2.5" step="0.01" value="1.3"></label>
+        <label class="ex-field" id="lmPushRow" hidden><span>Push / Pull</span><select id="lmPush" class="select"></select></label>
+        <label class="ex-field"><span>캘리브레이션 오프셋</span><span class="lm-offset-wrap"><input id="lmOffset" type="range" min="-2" max="2" step="0.1" value="0"><em id="lmOffsetVal" class="mono">0.0 EV</em></span></label>
+      </div>
+      <div class="lm-readout-card">
+        <div class="lm-big"><span>장면 EV100</span><b id="lmEvBig" class="mono">12.0</b></div>
+        <canvas id="lmBar" class="lm-bar" aria-label="EV 편차 바"></canvas>
+        <div id="lmReadout" class="lm-readout"></div>
+        <p id="lmRecip" class="lm-recip"></p>
+      </div>
+      <div class="run-row">
+        <button id="lmToExif" class="btn btn-primary btn-run" type="button">측정값을 EXIF 프레임으로 전달</button>
+      </div>
+      <p class="lm-hint">측정 방식: 카메라 영상의 선형 밝기(Y)를 측광 방식별로 가중 평균하고, 자동노출이 18% 그레이(Y=0.18)를 기준으로 맞춘다고 보고 <b>EV100 = 15 + log2(Y/0.18)</b> 로 추정합니다. 기기·현장에 따라 차이가 있으니 캘리브레이션 오프셋(±2EV)으로 맞추세요.</p>
+    </section>
+
+    <!-- ===== v12 정식 장비 프로필 ===== -->
+    <section id="stPanelGear" class="tool-panel" hidden>
+      <div class="tool-head">
+        <h2>장비 프로필</h2>
+        <p class="tool-desc"><b>Canon EOS 5D Mark IV · EOS 80D · AE-1(필름) · EF 70-200mm f/2.8L IS II USM(형아백통)</b>을 기본 내장했습니다. 장비를 추가·편집하고 사용할 카메라·렌즈를 고르면 노출계 · 천체 플래너(500/NPF) · EXIF 프레임이 같은 값을 씁니다.</p>
+      </div>
+      <div id="gearActiveChips" class="gear-chips"></div>
+      <div id="gearList" class="gear-list"></div>
+      <form id="gearForm" class="gear-form">
+        <h3 class="sec-title">장비 추가 · 편집</h3>
+        <div class="gear-grid">
+          <label class="ex-field"><span>종류</span><select id="gearKind" class="select"><option value="camera">카메라</option><option value="lens">렌즈</option></select></label>
+          <label class="ex-field"><span>브랜드</span><input id="gearBrand" class="txt-input" type="text" value="Canon"></label>
+          <label class="ex-field"><span>모델명</span><input id="gearModel" class="txt-input" type="text" placeholder="예: EOS 7D Mark II"></label>
+          <label class="ex-field"><span>별칭 (선택)</span><input id="gearNick" class="txt-input" type="text" placeholder="예: 형아백통"></label>
+        </div>
+        <div id="gearCamFields" class="gear-grid">
+          <label class="ex-field"><span>센서</span><select id="gearSensor" class="select"><option value="fullframe">풀프레임 35mm</option><option value="apsc">APS-C</option><option value="35mm-film">35mm 필름</option></select></label>
+          <label class="ex-field"><span>크롭 배율</span><input id="gearCrop" class="txt-input mono" type="number" min="1" max="8" step="0.01" value="1.0"></label>
+          <label class="ex-field"><span>화소 (MP)</span><input id="gearMp" class="txt-input mono" type="number" min="0" max="400" step="0.1" value="30.4"></label>
+          <label class="ex-field"><span>가로 (px)</span><input id="gearWidth" class="txt-input mono" type="number" min="0" max="20000" step="1" value="6720"></label>
+          <label class="ex-field"><span>세로 (px)</span><input id="gearHeight" class="txt-input mono" type="number" min="0" max="20000" step="1" value="4480"></label>
+        </div>
+        <div id="gearLensFields" class="gear-grid" hidden>
+          <label class="ex-field"><span>최소 조리개</span><input id="gearMinF" class="txt-input mono" type="number" min="0.7" max="64" step="0.1" value="2.8"></label>
+          <label class="ex-field"><span>최대 조리개</span><input id="gearMaxF" class="txt-input mono" type="number" min="0.7" max="64" step="0.1" value="2.8"></label>
+          <label class="ex-field"><span>최소 초점거리(mm)</span><input id="gearMinFocal" class="txt-input mono" type="number" min="1" max="2000" step="1" value="70"></label>
+          <label class="ex-field"><span>최대 초점거리(mm)</span><input id="gearMaxFocal" class="txt-input mono" type="number" min="1" max="2000" step="1" value="200"></label>
+        </div>
+        <div class="run-row">
+          <button id="gearSubmit" class="btn btn-primary btn-run" type="submit">장비 추가</button>
+          <button id="gearCancelEdit" class="btn btn-quiet" type="button" hidden>편집 취소</button>
+          <button id="gearReset" class="btn btn-sm btn-quiet" type="button">기본 장비 4종 복원</button>
+        </div>
+      </form>
+      <p class="tool-info">장비 프로필을 바꾸면 노출계 · 천체 플래너(500/NPF) · EXIF 프레임이 같은 크롭·화소·조리개 값을 사용합니다.</p>
     </section>
 
     <input id="stFileInput" type="file" accept="image/*" multiple hidden>
@@ -810,10 +1124,23 @@
         <pre id="fbRulesStorage" class="lr-pre"></pre>
       </details>
     </section>
+    <section class="lr-card" id="langCard" aria-label="언어">
+      <div class="lr-card-head"><h3 data-i18n="settings.lang">언어</h3><span id="langNow" class="lr-tag mono">한국어 (ko)</span></div>
+      <label class="lr-field"><span data-i18n="settings.langLabel">앱 표시 언어</span>
+        <select id="langSelect" class="select" aria-label="앱 표시 언어">
+          <option value="ko">한국어 (ko)</option>
+          <option value="en">English (en)</option>
+          <option value="zh">中文 (zh)</option>
+          <option value="de">Deutsch (de)</option>
+          <option value="ja">日本語 (ja)</option>
+        </select>
+      </label>
+      <p class="lr-help" data-i18n="settings.langHint">선택 즉시 주요 화면(탭 · 스튜디오 도구 · 설정 · EXIF 프레임 커스터마이즈 라벨)이 바뀌고 이 기기에 저장됩니다.</p>
+    </section>
     <section class="lr-card" aria-label="앱 정보">
       <h3>앱 정보</h3>
       <dl class="lr-kv">
-        <dt>버전</dt><dd>v11 · 인간 시각 평가 엔진 v8 · EXIF v6 · 2D 파노라마 · EXIF 프레임 6종</dd>
+        <dt>버전</dt><dd>v12.1 · 인간 시각 평가 엔진 v8 · EXIF v6 · 2D 파노라마 · Exif Frame 16종 + v11 6종 프레임 · 노출계 · 천체 플래너 · 비교 루페 · 필름 롤 · 인스타 3×3 · XMP · 장비 프로필 · 5개국어</dd>
         <dt>분석 한도</dt><dd>1회 최대 10,000장</dd>
         <dt>저장 위치</dt><dd>기기(IndexedDB) + 서버 DB(ps:rec:*) · Firebase는 설정한 경우만</dd>
         <dt>오프라인</dt><dd>기본 상태에서 외부 요청 0건 (Firebase SDK는 연결 테스트·동기화 때만 로드)</dd>
@@ -1233,11 +1560,21 @@
 <script src="zip.js"></script>
 <script src="zip-write.js"></script>
 <script src="idb.js"></script>
+<script src="safe.js"></script>
+<script src="i18n.js"></script>
 <script src="engine.js"></script>
+<script src="exif-frame.js"></script>
 <script src="studio.js"></script>
 <script src="insta-seed.js"></script>
 <script src="instagram.js"></script>
 <script src="insta-analysis.js"></script>
+<script src="gear.js"></script>
+<script src="light-meter.js"></script>
+<script src="astro-planner.js"></script>
+<script src="xmp.js"></script>
+<script src="film-roll.js"></script>
+<script src="loupe.js"></script>
+<script src="ig-grid.js"></script>
 <script src="app.js"></script>
 <script src="report.js"></script>
 <script src="firebase-cloud.js"></script>

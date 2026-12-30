@@ -1,9 +1,26 @@
-# 포토 셀렉터 v11
+# 포토 셀렉터 v12 (v12.1)
 
 갤럭시 앨범 사진을 한 번에 **실시간 스트리밍 분석 · 셀렉 · 채점 · EXIF · 구도 30 · 캐논 피킹 · 스튜디오**까지 다루고,
 **@latioght 인스타 723장 실력 분석 그래프 · 개선 리포트 · 점수 향상 로드맵 · Firebase 클라우드 동기화**를 내장한 사진 셀렉 도구입니다.
 
-## v11 새 기능
+## v12 · v12.1 새 기능 (APK 전용 · 클린 모듈 · 보안 강화)
+
+> 미니앱 업데이트는 중단하고 **독립 Android APK(`com.latioght.photoselector`, versionCode 12 / versionName 12.0, 동일 debug keystore)** 로 개발을 전환했습니다. 기존 `downloads/포토셀렉터_v11_단독실행.html` 은 보존합니다.
+
+- **클린 모듈 분리** — `safe.js`(보안 유틸) · `i18n.js`(5개국어) · `exif-frame.js`(Exif Frame 테마) · `gear.js` · `light-meter.js` · `astro-planner.js` · `xmp.js` · `film-roll.js` · `loupe.js` · `ig-grid.js`. 각 파일은 단일 책임 + 짧은 함수 + 한글 주석.
+- **보안 강화** — `AndroidManifest` `usesCleartextTraffic=false` · `allowBackup=false` · `CAMERA` 권한(런타임 요청). `MainActivity`: `setAllowFileAccessFromFileURLs/UniversalAccessFromFileURLs(false)`, 외부 호스트 403 차단(허용: Firebase/Google HTTPS만), 외부 https 링크는 브라우저 Intent 로 분리(http 차단), `@JavascriptInterface` 모든 파일·앨범 이름에 `sanitizeName()` 경로 순회(`..`)/구분자/제어문자 차단. 웹: Strict CSP 메타, `escHtml`·`sanitizeName`·`safeJsonParse` 스키마 검증. 금지 API 키 하드코딩 0.
+- **정식 장비 프로필 (`gear.js`)** — Canon EOS 5D Mark IV(1.0×·30.4MP·6720×4480) · EOS 80D(1.6×·24.2MP) · AE-1(35mm 필름) · EF 70-200mm f/2.8L IS II USM(형아백통) · **EF 50mm f/1.8 STM** · **EF-S 55-250mm f/4-5.6 IS STM**. 추가/편집/삭제/사용 선택. 픽셀피치·500룰·NPF·화각 계산이 노출계·천체 플래너·EXIF 프레임과 공유.
+- **⑥ 스마트폰 카메라 노출계 (`light-meter.js`)** — `CAMERA` 런타임 권한 + `getUserMedia` 후면 카메라 실시간 측광(권한 거부·카메라 없음 시 Sunny 16/수동 EV 자동 폴백). `M/Av/Tv/P` 모드, 특수상황 `야간·별궤적`(필름 상반칙 `t^p`) · `역광·설경 +1.7EV` · `인물·피부톤 +1.0EV` · `필름 Push/Pull ±stop`, 측광 `평가/중앙중점/스팟(터치)`, 캘리브레이션 ±EV, 측정값 → EXIF 프레임 전달.
+- **② 천체사진·별궤적 출사 플래너 (`astro-planner.js`)** — 여수(34.7604°N, 127.6622°E) 기본, 오프라인 NOAA 태양 계산(일출·일몰·시민/항해/천문 박명·암야 지속), 저정밀 달 궤도식(월령·조도·달 뜨는/지는 시각·남중 고도), 은하수/별궤적 적기 점수, 장비별 500룰·NPF 표(5D4 vs 80D), 장노출 스태킹 원클릭 이동.
+- **③ 비교 루페 (`loupe.js`)** — 2장 좌/우·상/하 분할, 100/200/400% 동기화 줌·팬, 좌측 픽/우측 픽/제외.
+- **① 필름 스캔 롤 관리 (`film-roll.js`)** — AE-1 등 필름 롤(프리셋 7종+직접입력·ISO·현상소·촬영일·메모), 스캔본 묶기, 메타 일괄 기록(`filmMeta`), EXIF 프레임 일괄 연결.
+- **④ 인스타 피드 3×3 미리보기 (`ig-grid.js`)** — 최근 @latioght 기록 + 내 사진 3×3 격자, 드래그·버튼 순서 변경, 실측 썸네일 톤 조화 점수(따뜻함·밝기·채도 편차).
+- **⑤ 라이트룸 `.xmp` 사이드카 (`xmp.js`)** — `crs:PickStatus`/`xmp:Label`/`xmp:Rating`/`dc:title`/`dc:description`/`dc:subject` 유효 XMP XML, 단일 `.xmp` 또는 `.zip` 내보내기.
+- **EXIF 프레임 스튜디오 v12.1 (`exif-frame.js`)** — Exif Frame 실제 앱 테마 **16종**(No frame · Just frame · Simple · **Strap(기본)** · One line · Two line · Shot on one line · Shot on two line · Film · Monitor · Lightroom · Custom One Line · Custom Two Line · Poster · Tip · Cinema Scope) + 기존 v11 6종 유지. 슬림 여백(Strap: 상단/좌/우 0px 풀블리드 + 하단 순백 바 6.8%). 커스터마이즈 탭(한글 라벨): 배경색 · 내부 여백 · 상단/하단/좌측/우측 여백 · 글자색/투명도/정렬 · 글꼴 스타일/굵기/크기/종류 · 상단 라벨 · 구분선 · 1줄/2줄 서식 토큰(`{MAKER}{BODY}{LENS}`, `{ISO}{MM}{F}{SEC}`, `{DIVIDER}`, `{TOP_LABEL}` 등). 브랜드 로고 `logos/*.svg` 12종(Canon·Olympus·Pentax·Ricoh 는 Wikimedia Commons PD, Sony·Nikon·FUJIFILM·Leica·LUMIX·Apple·SAMSUNG·Xiaomi 는 Simple Icons CC0) 로드, HASSELBLAD·일반은 인라인 벡터 폴백.
+- **다국어 (`i18n.js`)** — 설정 → 언어: 한국어(ko) · English(en) · 中文(zh) · Deutsch(de) · 日本語(ja). 즉시 전환 + localStorage 저장.
+- **유지된 v11 자산** — 2D 파노라마 · EXIF 프레임 스튜디오 · 인간 시각 평가 엔진 v8 · 리포트 · Firebase `photoselector-e64b0` · 723장 시드 · MAX_BATCH 10000 · 커스텀 앨범 · WebP 2단 캐시 · Foreground Service.
+
+## v11 새 기능 (유지)
 
 - **상하좌우 2D 파노라마 스티칭** — 수평 1D에서 **전방향 2D(`dx, dy`)**로 확장. 배치 모드 `자동 2D / 가로(좌↔우) / 세로(상↕하) / 2×2 격자 / 3×2 격자 / 자유 배치`.
   - **정렬 엔진**: 인접 쌍의 4방향(상·하·좌·우) 겹침 영역을 그레이 피라미드(180→480→1200→원본) 다중 스케일 **정규화 상호상관(NCC)**으로 매칭해 `(dx, dy)`와 신뢰도를 산출, **Prim 최대 신뢰도 스패닝 트리**로 기준 사진(자동 모드는 연결도 최대 = 중앙) 중심의 글로벌 좌표계를 조립.

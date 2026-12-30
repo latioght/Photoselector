@@ -1,4 +1,7 @@
-/* 포토 셀렉터 — 앱 로직 v11
+/* 포토 셀렉터 — 앱 로직 v12
+ * v12: APK 전용 모듈 연결 — 장비 프로필(gear.js) · 노출계(light-meter.js) · 천체 플래너(astro-planner.js) ·
+ *      XMP 사이드카(xmp.js) · 필름 롤(film-roll.js) · 비교 루페(loupe.js) · 인스타 3×3(ig-grid.js) ·
+ *      공통 보안 유틸(safe.js). 사진 레코드에 필름 롤 메타(filmMeta)를 함께 저장한다.
  * v11: 스튜디오 2D 파노라마(상하좌우 전방향 NCC·스패닝 트리·타일 미세 이동) · EXIF 프레임 스튜디오(템플릿 6종·브랜드 벡터 로고 14종·비율 5종·일괄 저장) — studio.js 전담
  * v10: Adobe Lightroom 정통 UI(리포트·설정 뷰) · 인간 시각 평가 엔진 v8 연동(지각 대비·시선 유도·여백) ·
  *      개선 리포트(종합 진단·장면별 성적표·점수 향상 로드맵·출사 미션 체크리스트·Markdown/TXT 내보내기) ·
@@ -545,6 +548,7 @@
       raw: p.raw, hist: p.hist || null,
       exif: (p.exif && p.exif.found) ? p.exif : (p.raw && p.raw.exif) || null,
       override: p.override || null,
+      filmMeta: p.filmMeta || null,
       note: { tags: (p.note && p.note.tags || []).slice(), text: (p.note && p.note.text) || '' },
       genreManual: p.genreManual || null,
       focus: p.focus || null,
@@ -650,6 +654,7 @@
         taken: rec.taken || '',
         albums: Array.isArray(rec.albums) ? rec.albums.slice() : [],
         override: (rec.override === 'pick' || rec.override === 'exclude') ? rec.override : null,
+        filmMeta: (rec.filmMeta && typeof rec.filmMeta === 'object') ? rec.filmMeta : null,
         note: { tags: (note.tags || []).slice(), text: note.text || '' },
         genreManual: GENRES[rec.genreManual] ? rec.genreManual : null,
         el: null, els: null, scores: null, diag: null, recipe: null, rank: 0,
@@ -3889,6 +3894,11 @@
     if (dom.tabReport) dom.tabReport.addEventListener('click', function () { switchTab('report'); });
     if (dom.tabInsta) dom.tabInsta.addEventListener('click', function () { switchTab('insta'); });
     dom.tabRecords.addEventListener('click', function () { switchTab('records'); });
+    var v12Grid = document.getElementById('v12ModGrid');
+    if (v12Grid) v12Grid.addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('[data-v12-tool]') : null;
+      if (b) openStudioTool(b.getAttribute('data-v12-tool'));
+    });
     if (dom.settingsBtn) dom.settingsBtn.addEventListener('click', function () { switchTab(state.tab === 'settings' ? 'analyze' : 'settings'); });
 
     function syncBodyLock() {
@@ -4398,7 +4408,7 @@
   function bridgePhoto(p) {
     return { id: p.id, name: p.name, folder: p.folder || '', w: p.w, h: p.h, scores: p.scores, exif: p.exif, raw: p.raw,
       burstGroup: p.burstGroup, burstBest: p.burstBest, burstSize: p.burstSize,
-      override: p.override, selected: isSelected(p),
+      override: p.override, selected: isSelected(p), filmMeta: p.filmMeta || null,
       total: p.scores ? p.scores.total : 0, grade: p.scores ? p.scores.grade : 'D',
       note: p.note ? p.note.text : '', hasFile: !!p.srcFile,
       ms: p.ms || 0, msAnalysis: p.msAnalysis || 0, via: p.via || '', thumbSize: (p.thumbBlob && p.thumbBlob.size) || 0, previewSize: p._previewSize || 0, previewW: p._previewW || 0, previewH: p._previewH || 0, size: p.size || 0 };
@@ -4421,6 +4431,68 @@
       .sort(function (a, b) { return ((b.scores.total - a.scores.total) || (a.order - b.order)); })
       .map(function (p) { return p.id; });
   }
+  /* v12: 스튜디오 탭으로 전환하고 해당 도구 패널을 연다 (홈 허브 버튼용) */
+  function openStudioTool(tool) {
+    switchTab('studio');
+    if (window.PhotoStudio && window.PhotoStudio.openTool) {
+      try { window.PhotoStudio.openTool(tool); } catch (e) {}
+    }
+    try { window.scrollTo(0, 0); } catch (e2) {}
+  }
+
+  /* v12: 비교 루페 · XMP 등에서 쓰는 픽/제외 플래그 직접 설정 */
+  function setOverride(id, mode) {
+    var p = photoById(id);
+    if (!p) return false;
+    p.override = (mode === 'pick' || mode === 'exclude') ? mode : null;
+    persistPhoto(p);
+    updateCard(p);
+    updateCounts();
+    if (state.inspectId === p.id) renderInspector();
+    if (detail && detail.id === p.id) renderDetail();
+    refreshInstaLocal();
+    return true;
+  }
+
+  /* v12: 필름 롤 메타(카메라·필름·ISO·현상소·촬영일)를 여러 사진에 한 번에 기록 */
+  function applyFilmMeta(ids, meta) {
+    if (!Array.isArray(ids) || !meta) return 0;
+    var n = 0;
+    ids.forEach(function (id) {
+      var p = photoById(id);
+      if (!p) return;
+      p.filmMeta = {
+        rollId: meta.rollId || '', rollName: meta.rollName || '', camera: meta.camera || '',
+        filmName: meta.filmName || '', iso: meta.iso || 0, lab: meta.lab || '',
+        date: meta.date || '', note: meta.note || '', appliedAt: Date.now()
+      };
+      persistPhoto(p);
+      n++;
+    });
+    if (n) refreshInstaLocal();
+    return n;
+  }
+
+  function getThumbUrl(id) {
+    var p = photoById(id);
+    return p ? (p.thumb || '') : '';
+  }
+
+  /* v12: 테스트·모듈용 — 지정한 사진들만 선택 상태로 만든다 */
+  function selectPhotosByIds(ids) {
+    if (!Array.isArray(ids)) return 0;
+    setSelectMode(true);
+    state.selectedIds.clear();
+    ids.forEach(function (id) { if (photoById(id)) state.selectedIds.add(id); });
+    state.photos.forEach(function (p) { if (p.el) p.el.classList.toggle('is-checked', state.selectedIds.has(p.id)); });
+    updateSelectionUI();
+    return state.selectedIds.size;
+  }
+
+  function getSelectedIds() {
+    return state.selectedIds ? Array.from(state.selectedIds) : [];
+  }
+
   async function photoBlobFor(id) {
     var p = photoById(id);
     if (!p) return null;
@@ -4538,6 +4610,14 @@
       exportAlbumToGallery: exportAlbumToGallery,
       setSelectMode: setSelectMode,
       getSelectedCount: function () { return state.selectedIds.size; },
+      /* v12 API — 장비·노출계·필름 롤·루페·IG·XMP 모듈용 */
+      getSelectedIds: getSelectedIds,
+      selectPhotos: selectPhotosByIds,
+      setOverride: setOverride,
+      applyFilmMeta: applyFilmMeta,
+      getThumbUrl: getThumbUrl,
+      downloadBlob: downloadBlob,
+      openStudioTool: openStudioTool,
       getAlbumFilter: function () { return state.albumFilter; },
       getLastZipExport: function () { return state.lastZipExport || null; }
     };

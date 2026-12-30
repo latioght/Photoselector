@@ -24,6 +24,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -66,6 +67,12 @@ import java.util.concurrent.ConcurrentHashMap;
  *   finishAnalysisProgress / cancelAnalysisProgress → AnalysisForegroundService 로
  *   상단 알림바 진행률(포토 셀렉터 분석 중 · 142 / 2,000장) + WakeLock 으로
  *   백그라운드에서도 분석이 이어진다.
+ * - v12 (보안·노출계):
+ *   · usesCleartextTraffic=false 유지 + WebView 파일 URL 접근 차단(setAllowFileAccessFromFileURLs/UniversalAccess=false)
+ *   · WebViewClient: photoselector.local 가상 출처만 앱 에셋 서빙, 외부 요청은 Firebase/Google 허용 호스트 외 403 차단,
+ *     외부 http/https 링크는 WebView 밖 브라우저 Intent 로 분리(http 링크는 차단)
+ *   · 모든 파일·앨범 이름은 sanitizeName() 으로 경로 순회(..)·구분자(/ \)·제어문자 제거 후 사용
+ *   · CAMERA 런타임 권한(PSAndroid.requestCameraPermission / hasCameraPermission) + onPermissionRequest 영상 캡처 허용
  * - v9: JS 브리지 window.PSAndroid.saveToGalleryAlbum(albumName, filename, dataUrlOrBase64)
  *   → MediaStore.Images.Media(RELATIVE_PATH = "Pictures/포토셀렉터/<앨범명>") 로 실제 갤러리 앨범에 저장.
  *   Android 10+ Scoped Storage 대응(IS_PENDING) + 9 이하는 WRITE_EXTERNAL_STORAGE 확인 후 MediaScanner 등록.
@@ -84,6 +91,19 @@ public class MainActivity extends Activity {
     private static final int REQ_FOLDER_TREE = 1002;
     private static final int REQ_STORAGE_WRITE = 1003;
     private static final int REQ_NOTIFICATIONS = 1004;
+    private static final int REQ_CAMERA = 1005;
+
+    /** v12: 외부 요청을 허용하는 HTTPS 호스트 — Firebase SDK(설정에서 켰을 때만)와 Google API 만 통과 */
+    private static final String[] ALLOWED_HOSTS = {
+            "www.gstatic.com",
+            "firestore.googleapis.com",
+            "identitytoolkit.googleapis.com",
+            "securetoken.googleapis.com",
+            "firebaseinstallations.googleapis.com",
+            "firebasestorage.googleapis.com",
+            "storage.googleapis.com",
+            "www.googleapis.com"
+    };
 
     private static final int MAX_FOLDER_FILES = 10000;
     private static final int MAX_FOLDER_DEPTH = 12;
@@ -136,6 +156,9 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
+        // v12: file:// URL 에서 다른 파일/모든 URL 로 넘어가는 접근 차단 (에셋은 shouldInterceptRequest 로만 서빙)
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setSupportZoom(false);
@@ -210,7 +233,14 @@ public class MainActivity extends Activity {
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri u = request.getUrl();
             if (u == null) return null;
-            if (!"https".equalsIgnoreCase(u.getScheme()) || !VIRTUAL_HOST.equalsIgnoreCase(u.getHost())) return null;
+            String scheme0 = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            String host0 = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+            if (!("https".equalsIgnoreCase(scheme0) && VIRTUAL_HOST.equalsIgnoreCase(host0))) {
+                // v12: 외부 요청은 허용 호스트(HTTPS)만 통과, 나머지 http/https 요청은 403 으로 차단
+                if ("https".equalsIgnoreCase(scheme0) && isAllowedHost(host0)) return null;
+                if ("http".equalsIgnoreCase(scheme0) || "https".equalsIgnoreCase(scheme0)) return blocked();
+                return null;
+            }
             String path = u.getPath();
             if (path == null || path.isEmpty()) path = "/index.html";
             if (path.startsWith("/__picked/")) return servePicked(path);
@@ -231,7 +261,13 @@ public class MainActivity extends Activity {
                 toast("이 버튼은 Pickle 앱의 포토 셀렉터에서 사용할 수 있어요");
                 return true;
             }
-            if (scheme.equals("http") || scheme.equals("https")) {
+            if (scheme.equals("http")) {
+                // v12: 평문 http 링크는 보안상 열지 않는다
+                toast("보안상 http 링크는 열 수 없어요");
+                return true;
+            }
+            if (scheme.equals("https")) {
+                // v12: 외부 https 링크는 WebView 밖 브라우저 Intent 로 분리 (외부 호스트는 웹뷰에서 탐색하지 않음)
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, u));
                 } catch (Exception e) {
@@ -281,6 +317,20 @@ public class MainActivity extends Activity {
                 responseHeaders(), new ByteArrayInputStream(new byte[0]));
     }
 
+    /** v12: 허용 목록에 없는 외부 호스트 요청 차단 응답 */
+    private WebResourceResponse blocked() {
+        return new WebResourceResponse("text/plain", "utf-8", 403, "Forbidden",
+                responseHeaders(), new ByteArrayInputStream(new byte[0]));
+    }
+
+    private static boolean isAllowedHost(String host) {
+        if (host == null) return false;
+        for (String h : ALLOWED_HOSTS) {
+            if (h.equalsIgnoreCase(host)) return true;
+        }
+        return false;
+    }
+
     private WebResourceResponse serveAsset(String path) {
         String assetPath = path;
         while (assetPath.startsWith("/")) assetPath = assetPath.substring(1);
@@ -302,6 +352,7 @@ public class MainActivity extends Activity {
         if (slash <= 0) return notFound();
         String token = rest.substring(0, slash);
         String rel = rest.substring(slash + 1);
+        if (rel.contains("..")) return notFound();          // v12: 경로 순회 차단
         LinkedHashMap<String, PickedFile> map = pickedFolders.get(token);
         if (map == null) return notFound();
 
@@ -393,6 +444,34 @@ public class MainActivity extends Activity {
     /* ================================================================== */
 
     private class ChromeClient extends WebChromeClient {
+        /** v12: 노출계 getUserMedia — 앱 가상 출처에서 영상 캡처만 허용 (CAMERA 권한 보유 시) */
+        @Override
+        public void onPermissionRequest(final PermissionRequest request) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Uri origin = request.getOrigin();
+                        boolean fromApp = origin != null && VIRTUAL_HOST.equalsIgnoreCase(origin.getHost());
+                        boolean wantsVideo = false;
+                        String[] res = request.getResources();
+                        if (res != null) {
+                            for (String r : res) {
+                                if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) wantsVideo = true;
+                            }
+                        }
+                        if (fromApp && wantsVideo && hasCameraPermission()) {
+                            request.grant(new String[]{ PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+                        } else {
+                            request.deny();
+                        }
+                    } catch (Exception e) {
+                        try { request.deny(); } catch (Exception e2) { }
+                    }
+                }
+            });
+        }
+
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback,
                                          FileChooserParams fileChooserParams) {
@@ -584,6 +663,22 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** v12: 런타임 권한 결과 — CAMERA 는 웹 노출계로 결과를 돌려준다 */
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_CAMERA) {
+            boolean granted = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            callJs("window.__psOnCameraPermission && window.__psOnCameraPermission(" + (granted ? "true" : "false") + ")");
+        }
+    }
+
+    private boolean hasCameraPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        return checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private Uri[] parseChooserResult(Intent data) {
         ClipData clip = null;
         try { clip = data.getClipData(); } catch (Exception e) { }
@@ -751,7 +846,8 @@ public class MainActivity extends Activity {
         public boolean beginDownload(String filename, String mime) {
             synchronized (dlLock) {
                 closeLocked(true);
-                String safe = sanitizeFileName(filename);
+                String safe = sanitizeName(filename);
+                if (safe.isEmpty()) safe = "photo-selector.bin";
                 String mimeType = (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime.trim();
                 int semi = mimeType.indexOf(';');
                 if (semi > 0) mimeType = mimeType.substring(0, semi).trim();
@@ -976,6 +1072,31 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** v12: 노출계용 카메라 권한 보유 여부 */
+        @JavascriptInterface
+        public boolean hasCameraPermission() {
+            return MainActivity.this.hasCameraPermission();
+        }
+
+        /** v12: 노출계용 CAMERA 런타임 권한 요청 — 결과는 window.__psOnCameraPermission(granted) 로 콜백 */
+        @JavascriptInterface
+        public void requestCameraPermission() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (hasCameraPermission()) {
+                            callJs("window.__psOnCameraPermission && window.__psOnCameraPermission(true)");
+                            return;
+                        }
+                        requestPermissions(new String[]{ android.Manifest.permission.CAMERA }, REQ_CAMERA);
+                    } catch (Exception e) {
+                        callJs("window.__psOnCameraPermission && window.__psOnCameraPermission(false)");
+                    }
+                }
+            });
+        }
+
         /**
          * v9: 커스텀 앨범 → 실제 갤러리 앨범 저장.
          *  - Android 10+ (Q): MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -1012,13 +1133,13 @@ public class MainActivity extends Activity {
                 }
                 if (bytes == null || bytes.length == 0) return 0;
 
-                String album = sanitizeFileName(albumName == null ? "" : albumName.trim());
-                if (album.isEmpty() || album.equals("photo-selector.bin")) album = "기본 앨범";
+                String album = sanitizeName(albumName == null ? "" : albumName.trim());
+                if (album.isEmpty()) album = "기본 앨범";
                 if (album.length() > 60) album = album.substring(0, 60);
-                String fname = sanitizeFileName(
+                String fname = sanitizeName(
                         (filename == null || filename.trim().isEmpty())
                                 ? ("photo_" + System.currentTimeMillis() + ".jpg") : filename);
-                if (fname.equals("photo-selector.bin")) fname = "photo_" + System.currentTimeMillis() + ".jpg";
+                if (fname.isEmpty()) fname = "photo_" + System.currentTimeMillis() + ".jpg";
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ContentValues cv = new ContentValues();
@@ -1105,23 +1226,30 @@ public class MainActivity extends Activity {
         dlDisplayName = "";
     }
 
-    private static String sanitizeFileName(String name) {
+    /**
+     * v12: 파일·앨범 이름 정제 — @JavascriptInterface 로 들어온 모든 이름에 적용한다.
+     * 제어문자 제거, 경로 구분자(/ \\)·예약문자 '_' 치환, '..' 경로 순회 제거, 앞쪽 점 제거, 120자 제한.
+     * 정제 후 비면 빈 문자열을 돌려주고 호출부가 기본 이름을 붙인다.
+     */
+    private static String sanitizeName(String name) {
         String s = name == null ? "" : name.trim();
-        if (s.isEmpty()) return "photo-selector.bin";
+        if (s.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             if (c < 0x20 || c == 0x7f) continue;
-            if (c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' || c == '"'
-                    || c == '<' || c == '>' || c == '|') {
+            if (c == '\\' || c == '/' || c == ':' || c == '*' || c == '?'
+                    || c == '"' || c == '<' || c == '>' || c == '|') {
                 sb.append('_');
             } else {
                 sb.append(c);
             }
         }
-        String out = sb.toString().trim();
+        String out = sb.toString();
+        while (out.contains("..")) out = out.replace("..", ".");   // 상위 경로 이동 불가
+        out = out.trim();
         while (out.startsWith(".")) out = out.substring(1);
-        if (out.isEmpty()) out = "photo-selector.bin";
+        if (out.isEmpty()) return "";
         if (out.length() > 120) {
             String ext = "";
             int dot = out.lastIndexOf('.');

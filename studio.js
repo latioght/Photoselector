@@ -1,4 +1,7 @@
 /* PhotoStudio v4 — 멀티포토 합성 도구 (외부 라이브러리 0 · 전부 이 기기 안에서 계산)
+ * v12: 패널 목록을 TOOLS 로 일반화하고 새 모듈(필름 롤 · 천체 플래너 · 비교 루페 · 인스타 3×3 · XMP · 노출계 · 장비)을
+ *      같은 스튜디오 탭에 연결한다. 노출계 → EXIF 프레임 값 전달(applyMeterFields)과
+ *      필름 롤 → EXIF 프레임 일괄 연결(openExifForList)을 제공.
  * ① 장노출 스태킹: 평균(노이즈 저감) · 중앙값(움직이는 피사체 제거) · 최댓값(별궤적/빛 궤적)
  * ② 파노라마 합성(v11): 상·하·좌·우 전방향 2D(dx, dy) 다중 스케일 NCC 정렬 · 스패닝 트리 조립 ·
  *    2D 페더링(선형/코사인) · 노출 보정 · 빈 테두리 자동 크롭 · 타일 드래그/±px 미세 이동
@@ -10,7 +13,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 11;
+  var VERSION = 12;
   var X = window.PhotoExif;
   var ZW = window.ZipWriter;
 
@@ -1059,7 +1062,7 @@
     stack: { frames: [], mode: 'average', ev: 0, res: 1280, result: null },
     pano: { frames: [], layout: 'auto', blend: 'cosine', expComp: true, crop: true, align: null, adj: {}, sel: -1, freePos: null, drag: null, result: null },
     relief: { frames: [], useAvg: false, depth: 0.28, tex: true, wire: false, relief: null, rx: -0.55, ry: 0.55, zoom: 1 },
-    exif: { items: [], idx: 0, template: 'classic', ratio: 'orig', brandSel: 'auto', toggles: { brand: true, camera: true, lens: true, settings: true, date: true, gps: false, caption: true }, margin: 7, radius: 1.6, fontScale: 1, divider: true, format: 'png', etab: 'frame', photoId: null, result: null, thumbsDirty: false, busy: false },
+    exif: { items: [], idx: 0, template: 'x_strap', ratio: 'orig', brandSel: 'auto', toggles: { brand: true, camera: true, lens: true, settings: true, date: true, gps: false, caption: true }, margin: 7, radius: 1.6, fontScale: 1, divider: true, format: 'png', etab: 'frame', photoId: null, result: null, thumbsDirty: false, busy: false, v12: null },
     album: { grade: 'S', busy: false, last: null },
     pending: null,
     drag: null,
@@ -1067,6 +1070,9 @@
   };
 
   var dom = {};
+
+  /* v12: 스튜디오 도구 패널 목록 — 기존 5종 + v12 신규 7종 (setTool 이 이 목록으로 패널을 켜고 끈다) */
+  var TOOLS = ['stack', 'pano', 'relief', 'exif', 'album', 'film', 'astro', 'loupe', 'ig', 'xmp', 'meter', 'gear'];
 
   function toast(msg) {
     if (window.PSApp && typeof window.PSApp.toast === 'function') window.PSApp.toast(msg);
@@ -1675,6 +1681,10 @@
     { id: 'film', name: '필름 보더', sub: '검정 필름 테두리' },
     { id: 'minimal', name: '미니멀 센터', sub: '중앙 로고 1줄' }
   ];
+  // v12.1: Exif Frame 실제 앱 테마 16종(exif-frame.js)을 앞에 합친다 — 기본 테마는 Strap
+  if (window.PSExifFrame && window.PSExifFrame.TEMPLATES) {
+    FRAME_TEMPLATES = window.PSExifFrame.TEMPLATES.map(function (t) { return { id: t.id, name: t.name, sub: t.sub }; }).concat(FRAME_TEMPLATES);
+  }
   var FRAME_RATIOS = [
     { id: 'orig', name: '원본' },
     { id: '4:5', name: '4:5 인스타', v: 4 / 5 },
@@ -2338,6 +2348,9 @@
   /* 프레임 1장 렌더: src(캔버스) + model(문자열) + cfg + PW(사진 렌더 폭) → 캔버스 */
   function renderFrameCanvas(src, model, cfg, PW) {
     PW = Math.max(32, Math.round(PW));
+    if (window.PSExifFrame && window.PSExifFrame.has(cfg.template)) {
+      return window.PSExifFrame.renderFrame(src, model, cfg, PW);
+    }
     var PH = Math.max(8, Math.round(PW * src.height / src.width));
     var fz = Math.max(5, PW * 0.0255 * (cfg.fontScale != null ? cfg.fontScale : 1));
     var M = PW * ((cfg.margin != null ? cfg.margin : 7) / 100);
@@ -2365,8 +2378,49 @@
     var ex = st.exif;
     return {
       template: ex.template, ratio: ex.ratio, toggles: ex.toggles, brandSel: ex.brandSel,
-      margin: ex.margin, radius: ex.radius, fontScale: ex.fontScale, divider: ex.divider, format: ex.format
+      margin: ex.margin, radius: ex.radius, fontScale: ex.fontScale, divider: ex.divider, format: ex.format,
+      v12: ex.v12 ? Object.assign({}, ex.v12) : null
     };
+  }
+
+  /* v12.1: 커스터마이즈 탭 입력값을 st.exif.v12 와 동기화 (한글 라벨만 노출, 내부 키는 data-exc) */
+  var EX_CUSTOM_FIELDS = ['bgColor', 'padInside', 'padTop', 'padBottom', 'padLeft', 'padRight', 'textColor', 'textAlpha', 'textAlign', 'fontStyle', 'fontWeight', 'fontSize', 'fontFamily', 'topLabel', 'divider', 't1', 't2'];
+  function syncCustomUI() {
+    var ex = st.exif;
+    var XF = window.PSExifFrame;
+    var isX = !!(XF && XF.has(ex.template));
+    var v = ex.v12 || (isX && XF ? XF.defaultsFor(ex.template) : null);
+    var note = $('exCustomNote');
+    if (note) note.textContent = isX ? ('Exif Frame 테마: ' + XF.templateName(ex.template) + ' — 아래 값을 바꾸면 이 테마에 바로 반영됩니다.') : '커스터마이즈 옵션은 Exif Frame 16종 테마(Strap·Simple·Film 등)에 적용됩니다. 위 템플릿에서 Exif Frame 테마를 고르세요.';
+    if (!v) return;
+    var set = function (id, val) { var el = $(id); if (el && val !== undefined && val !== null) el.value = val; };
+    set('exBgColor', v.bgColor || '#FFFFFF'); set('exTextColor', v.textColor || '#111111');
+    var pi = $('exPadInside'); if (pi) pi.checked = v.padInside !== false;
+    set('exPadTop', v.padTop); set('exPadBottom', v.padBottom); set('exPadLeft', v.padLeft); set('exPadRight', v.padRight);
+    var ta = $('exTextAlpha'); if (ta) { ta.value = v.textAlpha != null ? v.textAlpha : 1; var tv = $('exTextAlphaVal'); if (tv) tv.textContent = Math.round(Number(v.textAlpha != null ? v.textAlpha : 1) * 100) + '%'; }
+    set('exTextAlign', v.textAlign || 'left'); set('exFontStyle', v.fontStyle || 'normal'); set('exFontWeight', String(v.fontWeight || 600)); set('exFontFamily', v.fontFamily || 'sans');
+    var fsz = $('exFontSize'); if (fsz) { fsz.value = v.fontSize || 1; var fv = $('exFontSizeVal'); if (fv) fv.textContent = Math.round((Number(v.fontSize) || 1) * 100) + '%'; }
+    set('exTopLabel', v.topLabel || ''); set('exDividerText', v.divider || '·'); set('exTpl1', v.t1 || ''); set('exTpl2', v.t2 || '');
+  }
+
+  function resetCustomFor(template) {
+    var XF = window.PSExifFrame;
+    st.exif.v12 = (XF && XF.has(template)) ? XF.defaultsFor(template) : null;
+    syncCustomUI();
+  }
+
+  /* 템플릿 카드 22종(Exif Frame 16 + v11 6)을 동적으로 생성 */
+  function buildExifTemplateBar() {
+    var bar = $('stExifTemplates');
+    if (!bar) return;
+    var escH = (window.PSSafe && window.PSSafe.escHtml) ? window.PSSafe.escHtml : function (x) { return String(x); };
+    bar.innerHTML = FRAME_TEMPLATES.map(function (t) {
+      var on = t.id === st.exif.template;
+      return '<button type="button" class="exif-tpl' + (on ? ' is-on' : '') + '" data-tpl="' + escH(t.id) + '" role="option" aria-selected="' + (on ? 'true' : 'false') + '">' +
+        '<span class="et-thumb"><canvas aria-hidden="true"></canvas></span>' +
+        '<span class="et-name">' + escH(t.name) + '</span>' +
+        '<span class="et-sub">' + escH(t.sub || '') + '</span></button>';
+    }).join('');
   }
 
   function buildFrameModel(item, cfg) {
@@ -2415,6 +2469,37 @@
     return { canvas: c, ow: ow, oh: oh, thumb: thumb };
   }
 
+  /* v12: 노출계 · 필름 롤에서 넘어온 EXIF 필드 덮어쓰기. 사진을 불러오기 전이면 pendingMeterFields 에 대기 */
+  var pendingMeterFields = null;
+
+  function applyFieldOverride(item, fields) {
+    if (!item || !item.fields || !fields) return;
+    if (fields.body) item.fields.body = fields.body;
+    if (fields.lens) item.fields.lens = fields.lens;
+    if (fields.focal) item.fields.focal = fields.focal;
+    if (fields.aperture) item.fields.aperture = fields.aperture;
+    if (fields.shutter) item.fields.shutter = fields.shutter;
+    if (fields.iso) item.fields.iso = String(fields.iso).replace(/^iso\s*/i, '');
+    if (fields.date) item.fields.date = fields.date;
+    if (fields.gps) item.fields.gps = fields.gps;
+    if (fields.caption != null && fields.caption !== '') item.fields.caption = fields.caption;
+    if (fields.brand) { item.brand = fields.brand; st.exif.brandSel = 'auto'; }
+  }
+
+  /* v12: 노출계 측정값을 현재 EXIF 항목(없으면 대기)에 넣는다 */
+  function applyMeterFields(fields) {
+    if (!fields) return false;
+    var it = exifCurrent();
+    if (!it) {
+      pendingMeterFields = Object.assign({}, fields);
+      toast('EXIF 프레임에 사진을 불러오면 측정값이 자동 입력되도록 대기시켰어요');
+      return true;
+    }
+    applyFieldOverride(it, fields);
+    finishExifLoad(0, false);
+    return true;
+  }
+
   async function addExifItem(blob, name, exif, photoId, keepIdx) {
     var ex = st.exif;
     var src = await decodeExifSource(blob);
@@ -2431,6 +2516,7 @@
       },
       thumb: src.thumb
     };
+    if (pendingMeterFields) applyFieldOverride(item, pendingMeterFields);
     ex.items.push(item);
     if (!keepIdx) ex.idx = ex.items.length - 1;
     return item;
@@ -2496,7 +2582,8 @@
       var cv = card.querySelector('canvas');
       if (!cv) continue;
       try {
-        var tc = { template: tpl, ratio: cfg.ratio, toggles: cfg.toggles, brandSel: cfg.brandSel, margin: cfg.margin, radius: cfg.radius, fontScale: cfg.fontScale, divider: cfg.divider, format: cfg.format };
+        var tc = { template: tpl, ratio: cfg.ratio, toggles: cfg.toggles, brandSel: cfg.brandSel, margin: cfg.margin, radius: cfg.radius, fontScale: cfg.fontScale, divider: cfg.divider, format: cfg.format,
+          v12: (window.PSExifFrame && window.PSExifFrame.has(tpl)) ? (st.exif.v12 && st.exif.template === tpl ? st.exif.v12 : window.PSExifFrame.defaultsFor(tpl)) : null };
         var c2 = renderFrameCanvas(it.src, model, tc, PW);
         cv.width = c2.width; cv.height = c2.height;
         cv.getContext('2d').drawImage(c2, 0, 0);
@@ -2543,6 +2630,7 @@
     var fz = $('stExifFontScale'); if (fz) { fz.value = ex.fontScale; var fzv = $('stExifFontScaleVal'); if (fzv) fzv.textContent = Math.round(ex.fontScale * 100) + '%'; }
     var fm = $('stExifFormat'); if (fm) fm.value = ex.format;
     var bs = $('stExifBrand'); if (bs) bs.value = ex.brandSel;
+    syncCustomUI();
   }
 
   function drawExifFrame() {
@@ -2692,6 +2780,35 @@
       finishExifLoad(1, false);
       toast('EXIF 프레임에 ' + meta.name + ' 불러왔어요');
     } catch (e) { toast('사진을 읽지 못했어요'); }
+  }
+
+  /* v12: 필름 롤 → 여러 사진을 EXIF 프레임에 한 번에 불러오고 필름/카메라/ISO/날짜 필드를 덮어쓴다 */
+  async function openExifForList(ids, fieldsOverride) {
+    setTool('exif');
+    if (!window.PSApp || !ids || !ids.length) { toast('불러올 사진이 없어요'); return 0; }
+    var ex = st.exif;
+    var added = 0;
+    toast(ids.length + '장 불러오는 중…');
+    for (var i = 0; i < ids.length && ex.items.length < EXIF_MAX_ITEMS; i++) {
+      var id = ids[i];
+      var meta = window.PSApp.getPhoto ? window.PSApp.getPhoto(id) : null;
+      if (!meta) continue;
+      var item = null;
+      for (var k = 0; k < ex.items.length; k++) if (ex.items[k].id === id) { item = ex.items[k]; break; }
+      if (!item) {
+        try {
+          var got = await window.PSApp.getPhotoBlob(id);
+          if (!got || !got.blob) continue;
+          item = await addExifItem(got.blob, meta.name, meta.exif || null, id, true);
+          added++;
+        } catch (e) { continue; }
+      }
+      if (fieldsOverride) applyFieldOverride(item, fieldsOverride);
+      if ((i & 1) === 0) await nextTick();
+    }
+    if (added) { ex.idx = ex.items.length - added; }
+    finishExifLoad(added, false);
+    return added;
   }
 
   function canvasToFrameBlob(c, fmt) {
@@ -2902,8 +3019,32 @@
         c.classList.toggle('is-on', on);
         c.setAttribute('aria-selected', on ? 'true' : 'false');
       });
-      scheduleExifRedraw(false);
+      resetCustomFor(st.exif.template);
+      scheduleExifRedraw(true);
     });
+
+    // v12.1: 커스터마이즈 탭 입력 (data-exc) → st.exif.v12 갱신
+    var cbox = $('exCustomBox');
+    if (cbox) {
+      var onCustom = function (ev) {
+        var t = ev.target;
+        var f = t && t.getAttribute ? t.getAttribute('data-exc') : null;
+        if (!f) return;
+        var XF = window.PSExifFrame;
+        if (!XF) return;
+        if (!st.exif.v12) st.exif.v12 = XF.defaultsFor(st.exif.template);
+        var val;
+        if (t.type === 'checkbox') val = t.checked;
+        else if (t.type === 'number' || t.type === 'range') val = Number(t.value);
+        else val = t.value;
+        st.exif.v12[f] = val;
+        if (f === 'textAlpha') { var av = $('exTextAlphaVal'); if (av) av.textContent = Math.round(Number(val) * 100) + '%'; }
+        if (f === 'fontSize') { var fv = $('exFontSizeVal'); if (fv) fv.textContent = Math.round(Number(val) * 100) + '%'; }
+        scheduleExifRedraw(true);
+      };
+      cbox.addEventListener('input', onCustom);
+      cbox.addEventListener('change', onCustom);
+    }
 
     var tabs = $('stExifTabs');
     if (tabs) tabs.addEventListener('click', function (ev) {
@@ -3055,8 +3196,9 @@
   /* ---- tool switching ---- */
 
   function setTool(tool) {
+    if (TOOLS.indexOf(tool) === -1) tool = 'stack';
     st.tool = tool;
-    ['stack', 'pano', 'relief', 'exif', 'album'].forEach(function (t) {
+    TOOLS.forEach(function (t) {
       var p = dom[t + 'Panel'];
       if (p) p.hidden = (t !== tool);
     });
@@ -3066,10 +3208,13 @@
       var on = b.dataset.tool === tool;
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (on && b.scrollIntoView) { try { b.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) {} }
     });
     if (tool === 'relief') {
       setTimeout(function () { drawRelief(); sizeReliefCanvas(); renderSetCheck(); }, 30);
     }
+    // v12 모듈(필름 롤·천체·루페·IG·XMP·노출계·장비)은 이 이벤트를 받아 화면을 갱신한다
+    try { window.dispatchEvent(new CustomEvent('ps-tool-shown', { detail: { tool: tool } })); } catch (e) {}
   }
 
   /* ---- events ---- */
@@ -3078,6 +3223,8 @@
     dom.seg = document.querySelector('.studio-seg');
     dom.stackPanel = $('stPanelStack'); dom.panoPanel = $('stPanelPano'); dom.reliefPanel = $('stPanelRelief');
     dom.exifPanel = $('stPanelExif'); dom.albumPanel = $('stPanelAlbum');
+    dom.filmPanel = $('stPanelFilm'); dom.astroPanel = $('stPanelAstro'); dom.loupePanel = $('stPanelLoupe');
+    dom.igPanel = $('stPanelIg'); dom.xmpPanel = $('stPanelXmp'); dom.meterPanel = $('stPanelMeter'); dom.gearPanel = $('stPanelGear');
     dom.exifMargin = $('stExifMargin');
     dom.stackList = $('stStackList'); dom.panoList = $('stPanoList'); dom.reliefList = $('stReliefList');
     dom.stackCanvas = $('stStackCanvas'); dom.panoCanvas = $('stPanoCanvas'); dom.reliefCanvas = $('stReliefCanvas');
@@ -3091,6 +3238,15 @@
     dom.panoSelName = $('stPanoSelName'); dom.panoAdjVal = $('stPanoAdjVal');
     dom.reliefSetList = $('stReliefSetList');
     dom.fileInput = $('stFileInput');
+
+    // v12.1: Exif Frame 16종 + v11 6종 템플릿 바를 만들고 기본 v12 커스텀 값을 채운다
+    buildExifTemplateBar();
+    if (!st.exif.v12) resetCustomFor(st.exif.template);
+    if (window.PSExifFrame && window.PSExifFrame.onLogosReady) {
+      window.PSExifFrame.onLogosReady(function () {
+        if (st.exif.items && st.exif.items.length) scheduleExifRedraw(true);
+      });
+    }
 
     if (!dom.seg) return;
 
@@ -3274,6 +3430,7 @@
     if (st.tool === 'exif') setTimeout(onExifToolShown, 30);
     renderSetCheck();
     refreshInfo(st.tool);
+    try { window.dispatchEvent(new CustomEvent('ps-tool-shown', { detail: { tool: st.tool } })); } catch (e) {}
   }
 
   window.PhotoStudio = {
@@ -3305,6 +3462,9 @@
     renderRelief: renderRelief,
     analyzeScanSet: analyzeScanSet,
     onShow: onShow,
+    openTool: setTool,
+    applyMeterFields: applyMeterFields,
+    openExifForList: openExifForList,
     openExifFor: openExifFor,
     loadExifSelected: loadExifSelected,
     drawExifFrame: drawExifFrame,
