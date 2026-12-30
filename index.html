@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>포토 셀렉터</title>
-<meta name="description" content="갤럭시 앨범 사진을 한 번에 셀렉·채점·EXIF·구도 30·캐논 피킹·스튜디오·인스타까지. 사진은 기기 밖으로 나가지 않아요.">
+<meta name="description" content="갤럭시 앨범 사진을 한 번에 셀렉·채점·EXIF·구도 30·캐논 피킹·스튜디오까지. @latioght 인스타 723장 실력 분석과 서버 DB 동기화를 내장했어요.">
 <meta name="application-name" content="포토 셀렉터">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -21,8 +21,11 @@
 
   <header class="topbar v4-top">
     <div class="brand">
-      <h1>포토 셀렉터 <span class="ver">v5</span></h1>
-      <p class="sub" id="headSummary">갤럭시 앨범 → 셀렉 · EXIF · 구도30 · 캐논피킹 · 스튜디오 · 인스타</p>
+      <div class="brand-row">
+        <h1>포토 셀렉터 <span class="ver">v6</span></h1>
+        <span id="syncChip" class="sync-chip mono" role="status" aria-live="polite">☁️ 서버 저장됨</span>
+      </div>
+      <p class="sub" id="headSummary">셀렉 · EXIF · 구도30 · 캐논피킹 · 스튜디오 · 인스타 @latioght 723장 분석</p>
     </div>
     <button id="addBtn" class="btn btn-primary btn-add" type="button">
       <svg class="glyph" aria-hidden="true"><use href="#glyph-plus"></use></svg><span>사진 추가</span>
@@ -38,11 +41,29 @@
 
   <!-- ============ 셀렉 화면 ============ -->
   <main id="viewAnalyze">
+    <!-- @latioght 인스타 723장 분석 요약 — 앱을 열자마자 보이는 카드 -->
+    <section id="homeInstaCard" class="home-insta" aria-label="인스타 @latioght 실력 요약">
+      <div class="hi-top">
+        <div class="hi-title"><span class="hi-count mono" id="hiCount">723장 · 게시물 194개</span></div>
+        <button id="hiGo" class="hi-go" type="button">그래프·기록 보기 →</button>
+      </div>
+      <div class="hi-main">
+        <div class="hi-score">
+          <span class="hi-num mono" id="hiScore">80.0</span>
+          <span class="hi-unit">점</span>
+          <span class="hi-band" id="hiBand">하이 아마추어 입문</span>
+          <span class="hi-sub mono" id="hiSub">2026 평균</span>
+        </div>
+        <canvas id="hiSpark" class="hi-spark" aria-label="월별 성장 미니 그래프"></canvas>
+      </div>
+      <p class="hi-line mono" id="hiLine">2023 -23.8 → 2026 +80.0 (+103.8) · 최고 132.2점</p>
+    </section>
+
     <section id="emptyState" class="empty v4-empty">
       <div id="dropzone" class="dropzone hero-cta" tabindex="0" role="button" aria-label="갤러리에서 사진 고르기">
         <span class="hero-ico"><svg class="glyph" aria-hidden="true"><use href="#glyph-gallery"></use></svg></span>
-        <p class="dz-title">삼성 갤러리에서 사진 가져오기</p>
-        <p class="dz-sub">한 번에 <b>최대 1,000장</b>까지 · 앨범 통째로도 OK<br>사진은 기기 밖으로 나가지 않고 <b>기기에 영구 저장</b>돼요</p>
+        <p class="dz-title">갤러리에서 사진 가져오기</p>
+        <p class="dz-sub">한 번에 <b>최대 1,000장</b>까지 · 앨범 통째로도 OK<br>사진은 기기 밖으로 나가지 않고 <b>기기·서버 DB에 저장</b>돼요</p>
       </div>
       <div class="import-grid two">
         <button id="folderBtn" class="import-btn" type="button">
@@ -57,22 +78,8 @@
         </button>
       </div>
 
-      <details id="guideBox" class="guide-box">
-        <summary>
-          <span class="g-bulb" aria-hidden="true">💡</span>
-          <span class="g-title">삼성 갤러리로 여는 방법 (선택기에 구글 포토가 뜰 때)</span>
-          <svg class="glyph chev" aria-hidden="true"><use href="#glyph-chevron-down"></use></svg>
-        </summary>
-        <ol class="guide-steps">
-          <li><b>사진 고르기</b> — Android 선택기에서 구글로 뜨면 상단 <b>⋮</b> 또는 <b>좌측 메뉴</b> → <b>내 파일 / 갤러리</b>를 고른 뒤 → 여러 장 체크 → 추가. (상단 <b>앨범</b> 탭에서 앨범 통째로 체크도 가능)</li>
-          <li><b>앨범 폴더째</b> — 내 파일 → <b>내장 저장공간 → DCIM</b> 또는 <b>Pictures → 앨범명</b> 선택 → 이 폴더 사용</li>
-          <li><b>ZIP 폴더</b> — 갤러리·내 파일에서 앨범을 <b>.zip</b>으로 압축해 넣으면 통째로 분석</li>
-        </ol>
-        <p class="guide-honest">솔직한 안내: 웹/WebView 보안상 삼성 갤러리 앱을 강제로 열거나 갤러리 안에 앨범을 직접 만들 수는 없어요. 대신 위 3가지 길로 앨범을 통째로 가져오고, <b>스튜디오 → ZIP 앨범</b>으로 급별 폴더를 묶어 .zip으로 내보내면 내 파일에서 풀어 <b>삼성 갤러리 앨범</b>이 돼요. 분석은 전부 이 기기 안에서만 계산됩니다.</p>
-      </details>
-
       <ul class="empty-points">
-        <li><b>기기에 영구 저장(IndexedDB)</b> — 앱을 나갔다 와도 사진·점수·썸네일·메모·연사 그룹이 그대로 남아요</li>
+        <li><b>기기 + 서버 DB 저장</b> — 앱을 나갔다 와도, 다른 기기에서 열어도 사진·점수·메모·설정이 그대로 남아요</li>
         <li><b>EXIF 판독</b> — 바디·렌즈·초점거리(35mm 환산)·f값·셔터·ISO·노출보정을 읽어 채점</li>
         <li><b>구도 30지표</b> — 3분할·황금비·황금나선·리딩라인·여백·헤드룸까지 픽셀로 측정 + 디테일 크롭 제안</li>
         <li><b>캐논 라이브뷰</b> — 초점 피킹(R/Y/B)·지브라 패턴·RGB+휘도 히스토그램</li>
@@ -126,7 +133,6 @@
         <button id="exportJson" class="btn btn-sm">JSON 백업</button>
         <button id="exportTxt" class="btn btn-sm">보완점 TXT</button>
       </section>
-      <p class="honest">기기 내 고정밀 로컬 비전 분석 (외부 업로드 없음 · 클라우드 AI 아님) — 장면·서브태그·연사 그룹·보정 레시피·EXIF 진단·구도 30지표·캐논 피킹은 모두 이 기기에서 픽셀을 계산해 냅니다. 표정·감성 평가는 채팅으로 베스트 컷을 보내 주세요.</p>
     </section>
 
     <input id="fileInput" type="file" accept="image/*" multiple hidden>
@@ -288,7 +294,7 @@
     <section id="stPanelAlbum" class="tool-panel" hidden>
       <div class="tool-head">
         <h2>급별 ZIP 앨범 내보내기</h2>
-        <p class="tool-desc">S/A/B/C/D급·추천 픽 사진을 <b>각각 폴더로 묶은 .zip</b>으로 저장해요. 갤럭시 <b>내 파일</b>에서 압축을 풀면(내 파일 → zip 탭 → 압축 풀기) 폴더명 그대로 <b>삼성 갤러리 앨범</b>으로 나타납니다.</p>
+        <p class="tool-desc">S/A/B/C/D급·추천 픽 사진을 <b>각각 폴더로 묶은 .zip</b>으로 저장해요. 압축을 풀면 폴더명 그대로 갤러리 앨범으로 나타납니다.</p>
       </div>
       <div class="tool-options">
         <span class="lbl">급별</span>
@@ -308,12 +314,89 @@
   <!-- ============ 인스타 화면 ============ -->
   <main id="viewInsta" hidden>
     <div class="insta-head">
-      <h2>인스타 · @latioght</h2>
-      <p class="insta-sub">지금까지 올린 <b>게시물</b>과 <b>보관 스토리</b>(사진만)를 모아 같은 포토 셀렉터 엔진으로 평가합니다.</p>
+      <h2>인스타 · @latioght 실력 분석</h2>
+      <p class="insta-sub">게시물 194개 · 사진 슬라이드 723장 전수 분석 (2023.06 ~ 2026.11) · 채점 스케일 <b>-100 ~ 200점</b> (25점 간격 12단계)</p>
     </div>
-    <p class="insta-notice">정직한 안내: 인스타그램은 앱 밖에서 자동으로 실시간 수집할 수 없어요(로그인·공식 API 접근 불가, 스토리는 Meta 정책상 자동 내보내기만 가능). <b>인스타 내보내기(.zip)</b>를 가져오거나 <b>사진 직접 추가</b>로 넣으면 평가 결과가 기기에 저장되어 나갔다 와도 그대로 남아요. 새 게시물·보관 스토리 반영은 <b>수동 새로고침</b>으로 원하실 때만 해요(자동 주기 없음). 동영상(.mp4/.mov)은 자동으로 제외됩니다.</p>
 
-    <section class="insta-stat" id="instaStat" aria-label="작가 종합 실력">
+    <!-- [A] 내장 @latioght 분석 (서버 DB 시드) -->
+    <section class="insta-stat ia-hero" id="iaHero" aria-label="작가 종합 실력"></section>
+
+    <section class="insta-chart-sec" aria-label="실력 성장 그래프">
+      <div class="insta-chart-head">
+        <h3>실력 성장 그래프 <span class="ia-scale-tag mono">-100~200점</span></h3>
+        <div class="seg insta-gran" id="iaGran" role="tablist" aria-label="그래프 단위">
+          <button type="button" class="seg-btn is-on" role="tab" data-gran="month" aria-selected="true">월별</button>
+          <button type="button" class="seg-btn" role="tab" data-gran="year" aria-selected="false">연별</button>
+        </div>
+      </div>
+      <div class="insta-chart-wrap"><canvas id="iaChart" class="insta-chart ia-chart" aria-label="@latioght 월별 42개월 성장 곡선 / 연도별 막대 그래프"></canvas></div>
+      <p class="insta-chart-legend mono">
+        <span class="lg lg-200">━ 200 전문가·프로</span>
+        <span class="lg lg-140">┅ 140 하이 아마추어</span>
+        <span class="lg lg-50">┅ 50 잘 찍는다</span>
+        <span class="lg lg-m100">━ -100 촬영 실패</span>
+      </p>
+    </section>
+
+    <section class="ia-card" aria-label="연도별 평균">
+      <h3 class="ia-h3">연도별 평균 <span class="ia-h3-sub">2023 → 2026 · 사진 가중 평균</span></h3>
+      <div id="iaYearBars" class="ia-bars"></div>
+    </section>
+
+    <section class="ia-card" aria-label="12단계 분포 히스토그램">
+      <div class="ia-card-head">
+        <h3 class="ia-h3">12단계 분포 히스토그램</h3>
+        <div id="iaDistYears" class="chips ia-chips-sm" role="group" aria-label="연도 선택"></div>
+      </div>
+      <div class="insta-chart-wrap"><canvas id="iaHist" class="insta-chart ia-hist" aria-label="723장의 12단계 등급 분포 히스토그램"></canvas></div>
+    </section>
+
+    <section class="ia-card" aria-label="상위 대표작">
+      <h3 class="ia-h3">상위 대표작 <span class="ia-h3-sub">전체 723장 중 최고점 12컷</span></h3>
+      <div id="iaTopWorks" class="ia-top-list"></div>
+    </section>
+
+    <section class="ia-card" aria-label="성장 스토리">
+      <h3 class="ia-h3">성장 스토리</h3>
+      <div id="iaStory" class="ia-story"></div>
+    </section>
+
+    <section class="ia-card" aria-label="강점과 보완점">
+      <h3 class="ia-h3">강점 · 보완점 · 다음 단계</h3>
+      <div id="iaSwi" class="ia-swi"></div>
+    </section>
+
+    <section class="ia-card" aria-label="월별 메모">
+      <details class="ia-months">
+        <summary><span>월별 메모 <span class="ia-h3-sub">33개월 · 달별 강점·보완·대표작</span></span><svg class="glyph chev" aria-hidden="true"><use href="#glyph-chevron-down"></use></svg></summary>
+        <div id="iaMonthNotes" class="ia-mn-list"></div>
+      </details>
+    </section>
+
+    <section class="ia-card" aria-label="@latioght 사진 목록">
+      <div class="ia-card-head">
+        <h3 class="ia-h3">@latioght 사진 목록 <span class="ia-h3-sub" id="iaListCount">0 / 723장</span></h3>
+        <div class="select-wrap">
+          <select id="iaSort" class="select" aria-label="사진 정렬">
+            <option value="date_desc">최신순</option>
+            <option value="date_asc">오래된순</option>
+            <option value="sc_desc">점수 높은순</option>
+            <option value="sc_asc">점수 낮은순</option>
+          </select>
+        </div>
+      </div>
+      <div id="iaYearChips" class="chips" role="group" aria-label="연도 필터"></div>
+      <div id="iaList" class="ia-photo-list"></div>
+      <button id="iaMore" type="button" class="btn btn-sm btn-block ia-more">사진 더 보기</button>
+    </section>
+
+    <!-- [B] 내가 가져온 인스타 사진 (기기 평가 · v5 0~100 채점) -->
+    <div class="insta-head insta-head-sub">
+      <h2>내가 가져온 인스타 사진</h2>
+      <p class="insta-sub">인스타 내보내기(.zip)나 직접 고른 사진을 <b>v5 엔진(0~100 · S/A/B/C/D)</b>으로 평가해 이 기기에 저장합니다. 동영상(.mp4/.mov)은 자동으로 제외됩니다.</p>
+    </div>
+
+    <section class="insta-stat" id="instaStat" aria-label="내 인스타 사진 평가">
       <div class="is-main">
         <div class="is-avg"><span class="is-lab">평균 점수</span><span class="is-big" id="instaAvg">—</span><span class="is-grade" id="instaGrade"></span></div>
         <div class="is-sub">
@@ -322,12 +405,12 @@
         </div>
       </div>
       <div class="is-counts" id="instaCounts"></div>
-      <p class="is-scale mono">전문가 100 · 하이 아마추어 80 · 잘 찍는다 50</p>
+      <p class="is-scale mono">v5 엔진 0~100 · S 90+ · A 80+ · B 70+ · C 60+ · D</p>
     </section>
 
-    <section class="insta-chart-sec" aria-label="실력 성장 그래프">
+    <section class="insta-chart-sec" aria-label="내 사진 성장 그래프">
       <div class="insta-chart-head">
-        <h3>실력 성장 그래프</h3>
+        <h3>내 사진 성장 그래프 <span class="ia-scale-tag mono">v5 0~100</span></h3>
         <div class="seg insta-gran" id="instaGran" role="tablist" aria-label="그래프 단위">
           <button type="button" class="seg-btn is-on" role="tab" data-gran="month" aria-selected="true">월별</button>
           <button type="button" class="seg-btn" role="tab" data-gran="year" aria-selected="false">연별</button>
@@ -370,7 +453,7 @@
 
     <section class="insta-list-sec" aria-label="평가한 사진">
       <div class="insta-list-head">
-        <h3>평가한 사진 <span id="instaListCount" class="cnt">0</span></h3>
+        <h3>평가한 사진 <span id="instaMyCount" class="cnt">0</span></h3>
         <div id="instaFilter" class="chips" role="group" aria-label="구분 필터">
           <button type="button" class="chip is-on" data-kindfilter="all" aria-pressed="true">모든 구분</button>
           <button type="button" class="chip" data-kindfilter="post" aria-pressed="false">게시물</button>
@@ -386,7 +469,7 @@
         </div>
       </div>
       <div id="instaList" class="insta-list"></div>
-      <p id="instaEmpty" class="rec-empty">아직 인스타 사진이 없어요 — 위에서 내보내기 ZIP을 가져오거나 사진을 직접 추가해 주세요. (가짜 데이터는 넣지 않았어요)</p>
+      <p id="instaEmpty" class="rec-empty">아직 직접 평가한 인스타 사진이 없어요 — 위에서 내보내기 ZIP을 가져오거나 사진을 직접 추가해 주세요.</p>
     </section>
 
     <div class="insta-refresh">
@@ -399,12 +482,44 @@
   <main id="viewRecords" hidden>
     <div class="records-head">
       <div class="records-top">
-        <h2>저장된 기록 (IndexedDB)</h2>
+        <h2>사진 기록 · @latioght</h2>
+        <span class="rec-pill mono" id="recPill">723장</span>
+      </div>
+      <p id="recTopSummary">@latioght 인스타 게시물 194개 · 사진 723장 전수 기록 (2023.06 ~ 2026.11) — 평균 44.4점 · 최고 132.2점 · 2026 평균 80.0점 (하이 아마추어 입문)</p>
+    </div>
+
+    <section class="ia-records" aria-label="@latioght 723장 기록">
+      <div class="ia-rec-bar">
+        <p id="iaRecCount" class="ia-rec-count mono">전체 723장</p>
+        <div class="select-wrap">
+          <select id="iaRecSort" class="select" aria-label="기록 정렬">
+            <option value="date_desc">최신순</option>
+            <option value="date_asc">오래된순</option>
+            <option value="sc_desc">점수 높은순</option>
+            <option value="sc_asc">점수 낮은순</option>
+          </select>
+        </div>
+      </div>
+      <div id="iaRecYears" class="chips" role="group" aria-label="연도 필터"></div>
+      <div id="iaRecList" class="ia-photo-list"></div>
+      <button id="iaRecMore" type="button" class="btn btn-sm btn-block ia-more">더 보기</button>
+    </section>
+
+    <div class="records-head records-sub">
+      <div class="records-top">
+        <h2>이 기기의 저장 기록</h2>
+        <span class="rec-pill mono" id="recDevicePill">0장</span>
       </div>
       <p id="recSummary">아직 저장된 기록이 없어요. 사진을 분석하면 점수·선택·메모가 기기에 남습니다.</p>
     </div>
     <div id="recordList" class="rec-list"></div>
-    <div id="recEmpty" class="rec-empty">기록이 여기에 쌓여요. 나갔다 와도 사진·점수·썸네일·메모가 그대로 남아 있어요.</div>
+    <div id="recEmpty" class="rec-empty">기록이 여기에 쌓여요. 사진을 고르면 점수·썸네일·메모가 기기(IndexedDB)에 저장되고, 점수·메모·픽·태그는 서버 DB에도 자동 저장돼 다른 기기에서도 보여요.</div>
+
+    <div id="cloudRecWrap" class="cloud-rec" hidden>
+      <h3 class="cloud-rec-h">☁️ 서버 DB에 저장된 내 기록 <span id="cloudRecCount" class="mono"></span></h3>
+      <p class="cloud-rec-sub">이 기기의 IndexedDB에 없는, 다른 기기에서 평가한 사진 기록이에요.</p>
+      <div id="cloudRecList" class="rec-list"></div>
+    </div>
   </main>
 </div>
 
@@ -421,21 +536,20 @@
       <div class="add-cards">
         <button id="addPickBtn" type="button" class="add-card is-primary">
           <span class="ac-ico"><svg class="glyph" aria-hidden="true"><use href="#glyph-gallery"></use></svg></span>
-          <span class="ac-body"><b>사진 고르기</b><small>선택기에서 <b>⋮ → 내 파일 / 갤러리</b> 또는 상단 <b>앨범</b> 탭 → 여러 장 체크 (최대 1,000장)</small></span>
+          <span class="ac-body"><b>사진 고르기</b><small>여러 장 골라 한 번에 불러오기 (최대 1,000장)</small></span>
           <svg class="glyph ac-chev" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg>
         </button>
         <button id="addFolderBtn" type="button" class="add-card">
           <span class="ac-ico"><svg class="glyph" aria-hidden="true"><use href="#glyph-folder"></use></svg></span>
-          <span class="ac-body"><b>앨범 폴더째</b><small>내 파일 → 내장 저장공간 → <b>DCIM</b> 또는 <b>Pictures → 앨범명</b></small></span>
+          <span class="ac-body"><b>앨범 폴더째</b><small>앨범 폴더를 통째로 불러오기</small></span>
           <svg class="glyph ac-chev" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg>
         </button>
         <button id="addZipBtn" type="button" class="add-card">
           <span class="ac-ico"><svg class="glyph" aria-hidden="true"><use href="#glyph-zip"></use></svg></span>
-          <span class="ac-body"><b>ZIP 폴더</b><small>갤러리·내 파일에서 앨범을 <b>.zip</b>으로 압축해 넣기</small></span>
+          <span class="ac-body"><b>ZIP 폴더</b><small>압축해 둔 <b>.zip</b>을 통째로 분석</small></span>
           <svg class="glyph ac-chev" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg>
         </button>
       </div>
-      <p class="add-tip">삼성 갤러리 앱 내부 앨범 DB는 웹/WebView 보안상 직접 열 수 없어요. 선택기에서 <b>⋮ → 내 파일 / 갤러리</b>로 바꾸거나, <b>앨범 폴더째</b>·<b>ZIP</b>으로 앨범을 통째로 가져오세요. 사진은 기기 밖으로 나가지 않고 IndexedDB에 저장됩니다.</p>
       <button id="clearBtn" type="button" class="btn btn-sm btn-quiet btn-block">목록 비우기 (IndexedDB 저장본까지 전부 삭제)</button>
     </div>
   </section>
@@ -656,7 +770,6 @@
         </div>
         <div id="dGenreChips" class="chips" role="group" aria-label="장면 장르 수동 변경"></div>
         <div id="dSubtags" class="subtag-row" aria-label="자동 감지 서브태그"></div>
-        <p class="genre-note">기기 내 고정밀 로컬 비전 분석 (외부 업로드 없음 · 클라우드 AI 아님). 장르를 바꾸면 즉시 재채점·저장돼요.</p>
         <p id="dWeights" class="mono weights-used">—</p>
       </section>
 
@@ -779,7 +892,9 @@
 <script src="idb.js"></script>
 <script src="engine.js"></script>
 <script src="studio.js"></script>
+<script src="insta-seed.js"></script>
 <script src="instagram.js"></script>
+<script src="insta-analysis.js"></script>
 <script src="app.js"></script>
 <script>
 /* PWA: 웹(GitHub Pages)에서만 서비스 워커 등록 — APK(WebView)는 에셋이 이미 내장이라 제외 */

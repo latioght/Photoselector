@@ -1,4 +1,4 @@
-/* PhotoInsta v5 — 인스타(@latioght) 탭: 게시물 + 보관 스토리(사진만) 평가 모음.
+/* PhotoInsta v5 — 인스타(@latioght) 탭 '내가 가져온 사진' 섹션 (v6: 내장 723장 분석은 insta-analysis.js): 게시물 + 보관 스토리(사진만) 평가 모음.
  * Honest limits: a web mini-app cannot reach Instagram in real time (no login /
  * API / Meta story access). Data comes from (1) the official Instagram export
  * .zip (posts / archived_posts / stories photo files + content JSON dates) or
@@ -523,7 +523,7 @@
         '<span class="is-cnt">게시물 <b>' + s.counts.post + '</b></span>' +
         '<span class="is-cnt">보관 스토리 <b>' + s.counts.archived + '</b></span>';
     }
-    if (st.dom.instaTabCount) st.dom.instaTabCount.textContent = String(s.n);
+    if (st.dom.instaMyCount) st.dom.instaMyCount.textContent = String(s.n);
     if (st.dom.instaListCount) st.dom.instaListCount.textContent = String(items.length);
   }
 
@@ -641,7 +641,7 @@
     ['viewInsta', 'instaAvg', 'instaGrade', 'instaMax', 'instaDelta', 'instaCounts', 'instaGran', 'instaChart',
       'instaZipBtn', 'instaAddBtn', 'instaAddForm', 'instaKindChips', 'instaDate', 'instaAddPick', 'instaZipInput', 'instaFileInput',
       'instaImportInfo', 'instaImportInfoLine', 'instaProgress', 'instaListCount', 'instaFilter', 'instaSort', 'instaList', 'instaEmpty',
-      'instaTabCount'].forEach(function (id) { st.dom[id] = $(id); });
+      'instaMyCount'].forEach(function (id) { st.dom[id] = $(id); });
   }
 
   async function loadPersisted() {

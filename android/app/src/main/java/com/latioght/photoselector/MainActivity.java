@@ -8,6 +8,8 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.Parcelable;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
@@ -48,12 +50,15 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 포토 셀렉터 v5 — Android WebView 래퍼
+ * 포토 셀렉터 v6 — Android WebView 래퍼
  *
  * - 앱 소스(index.html/*.js/*.css/manifest/icons)는 빌드 시 assets/ 로 복사되어
  *   https://photoselector.local/ 가상 출처로 서빙된다 → IndexedDB·localStorage 등
  *   보안 출처(secure origin) 기능이 정상 동작하고 오프라인에서도 즉시 실행된다.
- * - WebView 파일 선택기: 다중 선택(EXTRA_ALLOW_MULTIPLE), image/*, .zip 지원
+ * - WebView 파일 선택기 (v6): ACTION_GET_CONTENT + Intent.createChooser 로 열고,
+ *   삼성 갤러리(com.sec.android.gallery3d)가 설치돼 있으면 Chooser 최상단 우선 옵션
+ *   (EXTRA_INITIAL_INTENTS)으로 넣는다 → Google Photos가 강제 기본으로 뜨지 않음.
+ *   다중 선택(EXTRA_ALLOW_MULTIPLE), image/*, .zip 지원 유지.
  * - 폴더 선택(webkitdirectory): ACTION_OPEN_DOCUMENT_TREE 로 실제 폴더 통째로 불러오기
  * - 저장: blob:/data: 다운로드(PNG·CSV·TXT·JSON·OBJ·ZIP)를 Download/PhotoSelector/ 에 저장
  */
@@ -62,6 +67,7 @@ public class MainActivity extends Activity {
     private static final String VIRTUAL_HOST = "photoselector.local";
     private static final String START_URL = "https://photoselector.local/index.html";
     private static final String DOWNLOAD_SUBDIR = "PhotoSelector";
+    private static final String SAMSUNG_GALLERY_PKG = "com.sec.android.gallery3d";
 
     private static final int REQ_FILE_CHOOSER = 1001;
     private static final int REQ_FOLDER_TREE = 1002;
@@ -346,15 +352,20 @@ public class MainActivity extends Activity {
                 pendingFileChooser = null;
             }
             pendingFileChooser = filePathCallback;
-            Intent intent = buildChooserIntent(fileChooserParams);
             try {
-                startActivityForResult(intent, REQ_FILE_CHOOSER);
+                startActivityForResult(buildChooserIntent(fileChooserParams), REQ_FILE_CHOOSER);
                 return true;
-            } catch (ActivityNotFoundException e) {
-                pendingFileChooser = null;
-                try { filePathCallback.onReceiveValue(null); } catch (Exception e2) { }
-                toast("파일 선택기를 열 수 없어요");
-                return false;
+            } catch (ActivityNotFoundException e1) {
+                // ACTION_GET_CONTENT 를 받는 앱이 없으면 예전 방식(OPEN_DOCUMENT)으로 한 번 더
+                try {
+                    startActivityForResult(buildDocumentIntent(fileChooserParams), REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e2) {
+                    pendingFileChooser = null;
+                    try { filePathCallback.onReceiveValue(null); } catch (Exception e3) { }
+                    toast("파일 선택기를 열 수 없어요");
+                    return false;
+                }
             } catch (Exception e) {
                 pendingFileChooser = null;
                 try { filePathCallback.onReceiveValue(null); } catch (Exception e2) { }
@@ -364,31 +375,46 @@ public class MainActivity extends Activity {
         }
     }
 
-    private Intent buildChooserIntent(WebChromeClient.FileChooserParams params) {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
+    /** accept 목록 → MIME 목록 (image/*, application/zip 등) */
+    private static List<String> mimesOf(WebChromeClient.FileChooserParams params) {
         List<String> mimes = new ArrayList<>();
-        if (params != null) {
-            String[] accept = params.getAcceptTypes();
-            if (accept != null) {
-                for (String a : accept) {
-                    if (a == null) continue;
-                    String al = a.trim().toLowerCase(Locale.ROOT);
-                    if (al.isEmpty()) continue;
-                    if (al.startsWith(".")) {
-                        String m = extToMime(al);
-                        if (!mimes.contains(m)) mimes.add(m);
-                    } else {
-                        int semi = al.indexOf(';');
-                        if (semi > 0) al = al.substring(0, semi).trim();
-                        if (!al.isEmpty() && !mimes.contains(al)) mimes.add(al);
-                    }
-                }
+        if (params == null) return mimes;
+        String[] accept = params.getAcceptTypes();
+        if (accept == null) return mimes;
+        for (String a : accept) {
+            if (a == null) continue;
+            String al = a.trim().toLowerCase(Locale.ROOT);
+            if (al.isEmpty()) continue;
+            if (al.startsWith(".")) {
+                String m = extToMime(al);
+                if (!mimes.contains(m)) mimes.add(m);
+            } else {
+                int semi = al.indexOf(';');
+                if (semi > 0) al = al.substring(0, semi).trim();
+                if (!al.isEmpty() && !mimes.contains(al)) mimes.add(al);
             }
         }
+        return mimes;
+    }
 
+    private static boolean acceptsImages(List<String> mimes) {
+        if (mimes.isEmpty()) return true;
+        for (String m : mimes) {
+            if ("*/*".equals(m) || m.startsWith("image/")) return true;
+        }
+        return false;
+    }
+
+    private boolean isPackageInstalled(String pkg) {
+        try {
+            getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void applyMimes(Intent intent, List<String> mimes) {
         if (mimes.isEmpty() || mimes.contains("*/*")) {
             intent.setType("*/*");
         } else if (mimes.size() == 1) {
@@ -397,6 +423,48 @@ public class MainActivity extends Activity {
             intent.setType("*/*");
             intent.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toArray(new String[0]));
         }
+    }
+
+    /**
+     * v6 파일 선택기: ACTION_GET_CONTENT + Intent.createChooser.
+     * 삼성 갤러리(com.sec.android.gallery3d)가 설치돼 있고 image/* 요청을 받을 수 있으면
+     * Chooser 의 최상단 우선 옵션(EXTRA_INITIAL_INTENTS)으로 넣는다.
+     */
+    private Intent buildChooserIntent(WebChromeClient.FileChooserParams params) {
+        List<String> mimes = mimesOf(params);
+        Intent base = new Intent(Intent.ACTION_GET_CONTENT);
+        base.addCategory(Intent.CATEGORY_OPENABLE);
+        base.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        applyMimes(base, mimes);
+        boolean multiple = params != null && params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
+        if (multiple) base.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+
+        ArrayList<Intent> initial = new ArrayList<>();
+        if (acceptsImages(mimes)) {
+            try {
+                if (isPackageInstalled(SAMSUNG_GALLERY_PKG)) {
+                    Intent sg = new Intent(base);
+                    sg.setPackage(SAMSUNG_GALLERY_PKG);
+                    List<ResolveInfo> ris = getPackageManager().queryIntentActivities(sg, PackageManager.MATCH_DEFAULT_ONLY);
+                    if (ris != null && !ris.isEmpty()) initial.add(sg);
+                }
+            } catch (Exception e) { /* 갤러리 조회 실패해도 Chooser 는 그대로 연다 */ }
+        }
+        Intent chooser = Intent.createChooser(base, "사진 선택");
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (!initial.isEmpty()) {
+            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, initial.toArray(new Parcelable[0]));
+        }
+        return chooser;
+    }
+
+    /** ACTION_GET_CONTENT 를 받는 앱이 없을 때의 예전 방식 폴백 */
+    private Intent buildDocumentIntent(WebChromeClient.FileChooserParams params) {
+        List<String> mimes = mimesOf(params);
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        applyMimes(intent, mimes);
         if (params != null && params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
             intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         }

@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "포토 셀렉터 v5",
+  "name": "포토 셀렉터 v6",
   "short_name": "포토 셀렉터",
-  "description": "갤럭시 앨범 사진을 한 번에 셀렉·채점·EXIF·구도 30·캐논 피킹·스튜디오·인스타까지. 사진은 기기 밖으로 나가지 않아요.",
+  "description": "갤럭시 앨범 사진을 한 번에 셀렉·채점·EXIF·구도 30·캐논 피킹·스튜디오까지. @latioght 인스타 723장 실력 분석과 서버 DB 동기화를 내장했어요.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./",
@@ -11,7 +11,10 @@
   "orientation": "any",
   "background_color": "#0E0F12",
   "theme_color": "#0E0F12",
-  "categories": ["photo", "utilities"],
+  "categories": [
+    "photo",
+    "utilities"
+  ],
   "icons": [
     {
       "src": "icons/icon-192.png",

@@ -1,8 +1,8 @@
-/* 포토 셀렉터 v5 — Service Worker (오프라인 PWA 지원)
+/* 포토 셀렉터 v6 — Service Worker (오프라인 PWA 지원)
  * 전략: 같은 출처 GET 요청은 네트워크 우선(network-first) → 실패 시 캐시 폴백.
  * 온라인일 때는 항상 최신 파일을 받고, 오프라인일 때만 캐시를 사용합니다.
  * 앱 파일을 바꿀 때는 CACHE 버전을 올려 주세요(install 때 이전 캐시 정리). */
-var CACHE = 'photo-selector-v5-1';
+var CACHE = 'photo-selector-v6-1';
 var PRECACHE = [
   './',
   './index.html',
@@ -13,7 +13,9 @@ var PRECACHE = [
   './idb.js',
   './engine.js',
   './studio.js',
+  './insta-seed.js',
   './instagram.js',
+  './insta-analysis.js',
   './app.js',
   './manifest.json',
   './icons/icon-192.png',

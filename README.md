@@ -1,19 +1,18 @@
-# 📸 포토 셀렉터 v5
+# 📸 포토 셀렉터 v6
 
-갤럭시 앨범 사진을 한 번에 **셀렉 · 채점 · EXIF · 구도 30 · 캐논 피킹 · 스튜디오 · 인스타**까지 다루는 사진 셀렉 도구입니다.
-모든 사진 분석과 저장은 **기기 안에서만** 이루어지며, 사진이 서버로 전송되지 않습니다.
+갤럭시 앨범 사진을 한 번에 **셀렉 · 채점 · EXIF · 구도 30 · 캐논 피킹 · 스튜디오**까지 다루고,
+**@latioght 인스타 723장 실력 분석 그래프**와 **서버 DB 동기화**를 내장한 사진 셀렉 도구입니다.
 
-## 바로 쓰기
+## v6 새 기능
 
-| 방법 | 링크 | 설명 |
-|---|---|---|
-| 🌐 웹 (PWA) | https://latioght.github.io/photo-selector/ | 브라우저에서 바로 실행 · Chrome 메뉴 → **홈 화면에 추가**로 앱처럼 설치 · 오프라인 지원 |
-| 📦 Android APK | [Releases → v5](https://github.com/latioght/photo-selector/releases/tag/v5) | `PhotoSelector-v5.apk` 다운로드 → 설치 (debug 서명, 갤럭시에 바로 설치 가능) |
-| ⚙️ Actions 빌드 | [Actions](https://github.com/latioght/photo-selector/actions) | `Build Android APK` 실행 결과 Artifacts 에서도 받을 수 있음 |
+- **@latioght 인스타 723장 분석 내장** — 게시물 194개 · 사진 슬라이드 723장 전수 분석(2023.06 ~ 2026.11)을 앱을 열자마자 요약 카드로 보여 주고, `인스타` 탭에서 실력 성장 그래프(월별 42개월 곡선 / 연별 막대) · 연도별 평균 · 12단계 분포 히스토그램 · 상위 대표작 12컷 · 성장 스토리 · 강점/보완점/다음 단계 · 월별 메모 33개월 · 723장 사진 목록을 모두 보여 줍니다.
+- **확정 스케일 -100 ~ 200점 (25점 간격 12단계)** — 200 전문가·프로 / 140 하이 아마추어 / 50 잘 찍는다 / -100 촬영 실패. 그래프 축·기준선·배지·점수 표기가 모두 이 스케일입니다.
+- **사진 기록 탭** — 723장 기록을 연도별로 거르고 점수순·날짜순으로 정렬(보완 힌트·해상도·게시물 링크 포함), 아래에 이 기기 저장 기록과 **서버 DB에서 동기화된 다른 기기 기록**을 표시합니다.
+- **서버 DB 동기화** — 미니앱 state(localStorage)에 `ps:insta:seed:v6`(723장 분석)와 사진별 `ps:rec:<id>`(점수·등급·보완점·픽/제외·메모·태그·폴더·촬영일·EXIF)를 자동 디바운스 저장하고, 앱을 열면 서버 DB에서 자동으로 불러옵니다. 상단에 `☁️ 서버 저장됨` / `오프라인 로컬` 상태 표시. 단독 HTML·APK는 내장 시드 + localStorage/IndexedDB로 같은 화면을 제공합니다.
+- **안내 문구 정리** — `정직한 안내`, `솔직한 안내`, `갤러리에서 여는 팁`, `삼성 갤러리 여는 법` 배너/문구를 모두 삭제했습니다.
+- **갤러리에서 열기 개선(APK)** — WebView 파일 선택기가 `ACTION_GET_CONTENT` + `Intent.createChooser`로 열리고, 삼성 갤러리(`com.sec.android.gallery3d`)가 설치돼 있으면 Chooser 최상단 우선 옵션(`EXTRA_INITIAL_INTENTS`)으로 들어갑니다. 다중 선택(`EXTRA_ALLOW_MULTIPLE`), `image/*`, `.zip` 지원 유지.
 
-> APK 는 처음 설치 시 "출처를 알 수 없는 앱 설치"를 허용해야 할 수 있습니다.
-
-## v5 주요 기능
+## v5 기능 (그대로 유지)
 
 - **IndexedDB 영구 저장** — 앱을 나갔다 와도 사진·썸네일·점수·구도·EXIF·메모가 기기에 남아요 (`목록 비우기` 를 눌렀을 때만 삭제)
 - **초고속 대량 처리 (최대 1,000장)** — 3-레인 병렬 디코딩, 처리 속도·남은 시간(ETA) 표시
@@ -21,13 +20,13 @@
 - **구도 30가지 분석 + 크롭 사각형** — 황금비·황금나선·3분할·대칭·리딩라인·헤드룸 등
 - **EXIF 프레임 · 급별 ZIP 앨범** — 화이트/블랙/폴라로이드 프레임 PNG, `S급_앨범.zip` 폴더 묶기
 - **스튜디오** — 장노출 스태킹 · 파노라마 · 2.5D 릴리프(OBJ)
-- **인스타 탭** — 인스타그램 공식 내보내기 `.zip` 을 읽어 게시물/보관 스토리 사진 관리 (네트워크·로그인 없음)
+- **인스타 탭 (내가 가져온 사진)** — 인스타그램 공식 내보내기 `.zip` 을 읽어 게시물/보관 스토리 사진을 v5 엔진(0~100)으로 평가
 - **CSV · JSON · TXT 내보내기**
 
 ## APK 전용 기능 (Android WebView 래퍼)
 
 - 앱 소스 전체를 `assets/` 에 **내장** → 설치 후 **오프라인에서도 즉시 실행**
-- WebView 파일 선택기: **다중 사진 선택(`EXTRA_ALLOW_MULTIPLE`)**, `image/*`, `.zip` 지원
+- WebView 파일 선택기: **ACTION_GET_CONTENT + Chooser**, **삼성 갤러리 우선 옵션**, 다중 사진 선택(`EXTRA_ALLOW_MULTIPLE`), `image/*`, `.zip` 지원
 - **폴더 통째로 불러오기** — `ACTION_OPEN_DOCUMENT_TREE` 로 폴더를 고르면 하위 폴더 사진까지 불러옴
 - 다운로드(PNG·CSV·TXT·JSON·OBJ·ZIP)를 **`Download/PhotoSelector/`** 폴더에 실제 파일로 저장 + 토스트 안내
 - 뒤로가기 버튼: 열린 시트/상세 닫기 → WebView 히스토리 → 앱 종료
@@ -37,6 +36,8 @@
 
 ```
 ├── index.html, styles.css      # 앱 UI
+├── insta-seed.js               # @latioght 723장 분석 시드 (scores_summary.json 2026-12-30)
+├── insta-analysis.js           # 723장 분석 렌더 · 성장 그래프 · 사진 기록 리스트
 ├── exif.js, zip.js, zip-write.js, idb.js, engine.js, studio.js, instagram.js, app.js
 ├── manifest.json, sw.js        # PWA (홈 화면에 추가 · 오프라인)
 ├── icons/                      # PWA 아이콘 (192/512/maskable/apple-touch)
@@ -44,7 +45,7 @@
 │   ├── app/src/main/java/com/latioght/photoselector/MainActivity.java
 │   └── app/src/main/assets/ps-android-shim.js   # blob 저장 · 폴더 선택 브리지
 └── .github/workflows/
-    ├── build-apk.yml           # assembleDebug → PhotoSelector-v5.apk → Artifact + Release
+    ├── build-apk.yml           # assembleDebug → PhotoSelector-v6.apk → Artifact + Release
     └── deploy-pages.yml        # GitHub Pages (main) 자동 배포
 ```
 
@@ -57,16 +58,16 @@ cd android
 ```
 
 빌드 시 Gradle `copyWebApp` 태스크가 저장소 루트의 웹 앱 파일(`index.html`, `*.js`, `*.css`, `manifest.json`, `icons/`)을
-`android/app/build/generated/webappAssets/` 로 복사해 APK 에 넣습니다. 웹 앱 파일을 고친 뒤 다시 빌드하면 APK 도 함께 갱신됩니다.
+`android/app/build/generated/webappAssets/` 로 복사해 APK 에 넣습니다.
 
-- 요구 사항: JDK 17, Android SDK (compileSdk 34). GitHub Actions(`ubuntu-latest`)에서는 자동으로 설치됩니다.
-- CI: `main` 에 push 하면 `Build Android APK` 와 `Deploy GitHub Pages` 가 자동 실행됩니다.
+## 서버 DB(미니앱 state) 키
 
-## 개인정보
-
-- 사진은 기기 밖으로 나가지 않습니다. 외부 서버 요청·분석·추적 코드가 없습니다.
-- 웹 버전(GitHub Pages)은 정적 파일만 호스팅하며, 모든 데이터는 브라우저 IndexedDB 에 저장됩니다.
-- APK 는 `https://photoselector.local/` 가상 출처로 내장 에셋만 서빙합니다(외부 네트워크 미사용).
+| 키 | 내용 |
+|---|---|
+| `ps:insta:seed:v6` | @latioght 723장 분석 시드 JSON (약 140 KB) |
+| `ps:rec:<id>` | 사진별 평가 기록 (점수·등급·파트점수·보완점·픽/제외·메모·태그·폴더·촬영일·EXIF) |
+| `ps:cfg:*` | 프리셋·가중치·셀렉 규칙·보기 설정 |
+| `ps:item:<id>` | (v4 레거시) 이전 버전 평가 기록 — 기록 탭 '서버 DB에 저장된 내 기록'에 함께 표시 |
 
 ## 라이선스
 

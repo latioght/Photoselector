@@ -1,4 +1,4 @@
-/* 포토 셀렉터 v5 — Android WebView 브리지 셰임 (앱 APK 전용)
+/* 포토 셀렉터 v6 — Android WebView 브리지 셰임 (앱 APK 전용)
  * 1) blob:/data: 앵커 다운로드(a.download + a.click())를 네이티브 저장으로 연결
  *    (PNG·CSV·TXT·JSON·OBJ·급별 ZIP 앨범 → Download/PhotoSelector/)
  * 2) <input type="file" webkitdirectory> 클릭을 네이티브 폴더 선택기(ACTION_OPEN_DOCUMENT_TREE)로 연결

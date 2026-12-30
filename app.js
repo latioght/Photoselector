@@ -1,4 +1,7 @@
-/* 포토 셀렉터 — 앱 로직 v5
+/* 포토 셀렉터 — 앱 로직 v6
+ * v6: @latioght 723장 분석(insta-analysis.js) + 서버 DB(미니앱 state) 동기화 —
+ *     평가 기록(점수·등급·보완점·픽/제외·메모·태그·폴더·촬영일·EXIF)을 사진별 키 ps:rec:<id>로
+ *     자동 디바운스 저장, 앱 시작 시 서버 DB에서 로드(없으면 내장 시드) + 상단 동기화 상태 표시.
  * v5: IndexedDB 영속화(사진·점수·썸네일·메모·구도30·EXIF → 나가도 그대로), 1000장 대량
  *     고속 파이프라인(createImageBitmap resize 480px 분석 + 속도/ETA), 캐논 피킹(R/Y/B)·
  *     지브라·RGB 히스토그램, 구도 30지표·크롭 제안, 실루엣/하이키/로우키/고대비 보호,
@@ -76,7 +79,10 @@
     persistQueue: [],
     persistTimer: null,
     persistBusy: false,
-    persistFail: 0
+    persistFail: 0,
+    cloudRecords: [],
+    cloudOnly: [],
+    legacyLoaded: false
   };
 
   var detail = null;
@@ -158,6 +164,160 @@
   function shortFolder(f) {
     if (!f) return '';
     return f.length > 42 ? '…' + f.slice(-41) : f;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* 서버 DB 동기화 (미니앱 state = localStorage, 사진별 키 ps:rec:<id>)    */
+  /* ---------------------------------------------------------------- */
+
+  var CLOUD_PREFIX = 'ps:rec:';
+  var SYNC = { cloud: false, saving: false, timer: null, pending: {}, lastOk: 0, lastErr: '' };
+
+  function isCloudContext() {
+    try {
+      var p = location.protocol, h = location.host;
+      if (p === 'file:' || p === 'content:' || p === 'blob:') return false;
+      if (h === 'photoselector.local') return false;
+      if (window.AndroidDownload) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function setSyncChip(status) {
+    if (!dom.syncChip) return;
+    var c = dom.syncChip;
+    c.classList.remove('is-saving', 'is-local', 'is-off');
+    if (status === 'saving') { c.textContent = '☁️ 저장 중…'; c.classList.add('is-saving'); }
+    else if (status === 'saved') { c.textContent = '☁️ 서버 저장됨'; }
+    else if (status === 'local') { c.textContent = '오프라인 로컬'; c.classList.add('is-local'); c.title = '이 버전(단독 HTML·APK)은 이 기기의 로컬 저장소에만 저장돼요'; }
+    else if (status === 'off') { c.textContent = '저장 불가'; c.classList.add('is-off'); }
+  }
+
+  function cloudRecordOf(p) {
+    var g = genreOfPhoto(p);
+    var sc = p.scores || {};
+    var ex = (p.exif && p.exif.found) ? p.exif : ((p.raw && p.raw.exif && p.raw.exif.found) ? p.raw.exif : null);
+    var exif = null;
+    if (ex) {
+      exif = {
+        make: ex.make || '', model: ex.model || '', lens: ex.lens || '',
+        focal: ex.focalLength || 0, focal35: ex.focalLength35 || 0, f: ex.fNumber || 0,
+        shutter: ex.exposureTime || 0, iso: ex.iso || 0,
+        date: String(ex.dateTimeOriginal || ex.dateTime || '').replace(/^(\d{4}):(\d{2}):(\d{2}).*$/, '$1.$2.$3')
+      };
+    }
+    return {
+      v: 6, id: p.id, name: p.name, folder: p.folder || '', size: p.size || 0, w: p.w || 0, h: p.h || 0,
+      order: p.order || 0, savedAt: p.savedAt || Date.now(),
+      total: sc.total, grade: sc.grade,
+      parts: { sharp: sc.sharp, exposure: sc.exposure, composition: sc.composition, color: sc.color, wb: sc.wb, mood: sc.mood },
+      genre: g, genreManual: p.genreManual || null,
+      exif: exif,
+      warnings: ((p.diag && p.diag.warnings) || []).map(function (w) { return w.text; }).slice(0, 4),
+      recipe: (p.recipe || []).map(function (r) { return r.title + ': ' + r.action; }).slice(0, 2),
+      override: p.override || null, selected: isSelected(p),
+      note: { tags: ((p.note && p.note.tags) || []).slice(), text: (p.note && p.note.text) || '' }
+    };
+  }
+
+  function queueCloudSave(p) {
+    if (!p || !p.id) return;
+    if (!isCloudContext()) { setSyncChip('local'); return; }
+    SYNC.pending[p.id] = cloudRecordOf(p);
+    setSyncChip('saving');
+    if (SYNC.timer) clearTimeout(SYNC.timer);
+    SYNC.timer = setTimeout(function () { SYNC.timer = null; flushCloudSave(); }, 650);
+  }
+
+  function flushCloudSave() {
+    var keys = Object.keys(SYNC.pending);
+    if (!keys.length) return;
+    var any = false, ok = true;
+    keys.forEach(function (id) {
+      var rec = SYNC.pending[id];
+      delete SYNC.pending[id];
+      if (!rec) return;
+      try { localStorage.setItem(CLOUD_PREFIX + id, JSON.stringify(rec)); any = true; }
+      catch (e) { ok = false; SYNC.lastErr = String(e && e.name || e); }
+    });
+    if (!ok && !any) { setSyncChip('off'); return; }
+    SYNC.lastOk = Date.now();
+    setSyncChip(ok ? 'saved' : 'off');
+    // 목록 갱신 (기록 탭)
+    if (state.tab === 'records') renderRecords();
+  }
+
+  function cloudRemove(id) {
+    if (!id || !isCloudContext()) return;
+    delete SYNC.pending[id];
+    try { localStorage.removeItem(CLOUD_PREFIX + id); SYNC.lastOk = Date.now(); setSyncChip('saved'); }
+    catch (e) { setSyncChip('off'); }
+  }
+
+  function cloudReadAll(includeLegacy) {
+    var out = [], seen = {};
+    if (!isCloudContext()) return out;
+    try {
+      for (var k = 0; k < localStorage.length; k++) {
+        var key = localStorage.key(k);
+        if (!key) continue;
+        var isRec = key.indexOf(CLOUD_PREFIX) === 0;
+        var isLegacy = includeLegacy && key.indexOf('ps:item:') === 0;
+        if (!isRec && !isLegacy) continue;
+        try {
+          var rec = JSON.parse(localStorage.getItem(key) || 'null');
+          if (!rec || !rec.id || typeof rec.total !== 'number') continue;
+          if (seen[rec.id]) continue;
+          seen[rec.id] = true;
+          if (isLegacy) {
+            rec = {
+              v: 4, legacy: true, id: rec.id, name: rec.name || 'photo', folder: rec.folder || '',
+              w: rec.w || 0, h: rec.h || 0, savedAt: rec.savedAt || 0,
+              total: rec.total, grade: rec.grade || '', parts: null, genre: null, exif: null,
+              warnings: [], recipe: [], override: rec.override || null,
+              note: (rec.note && typeof rec.note === 'object') ? { tags: rec.note.tags || [], text: rec.note.text || '' } : { tags: [], text: '' }
+            };
+          }
+          out.push(rec);
+        } catch (e) { }
+      }
+    } catch (e2) { }
+    out.sort(function (a, b) { return (b.savedAt || 0) - (a.savedAt || 0); });
+    return out;
+  }
+
+  function renderCloudRecords() {
+    var wrap = dom.cloudRecWrap, box = dom.cloudRecList;
+    if (!wrap || !box) return;
+    var byId = {};
+    state.photos.forEach(function (p) { byId[p.id] = true; });
+    var only = state.cloudRecords.filter(function (r) { return !byId[r.id]; });
+    state.cloudOnly = only;
+    wrap.hidden = only.length === 0;
+    if (dom.cloudRecCount) dom.cloudRecCount.textContent = only.length + '장';
+    if (!only.length) { box.innerHTML = ''; return; }
+    var h = '';
+    only.slice(0, 80).forEach(function (r) {
+      var g = r.genre && GENRES[r.genre] ? GENRES[r.genre].name : '';
+      var bits = [];
+      if (g) bits.push(g);
+      if (r.folder) bits.push(shortFolder(r.folder));
+      if (r.override === 'pick') bits.push('수동 픽');
+      else if (r.override === 'exclude') bits.push('제외');
+      else if (r.selected) bits.push('추천');
+      if (r.note && r.note.tags && r.note.tags.length) bits.push('태그 ' + r.note.tags.length);
+      if (r.exif && (r.exif.model || r.exif.make)) bits.push([r.exif.make, r.exif.model].filter(Boolean).join(' '));
+      if (r.exif && r.exif.date) bits.push(String(r.exif.date).slice(0, 10));
+      h += '<div class="rec rec-cloud" data-id="' + esc(r.id) + '">' +
+        '<div class="rec-score grade-' + esc(r.grade || 'D') + '"><span class="sn">' + r.total + '</span><span class="gr">' + esc(r.grade || '') + '</span></div>' +
+        '<div class="rec-main"><p class="rec-name">' + esc(r.name) + '<span class="rec-cloud-badge">☁️ 동기화' + (r.legacy ? ' · v4' : '') + '</span></p>' +
+        '<p class="rec-sub">' + esc(fmtDate(r.savedAt || 0)) + (bits.length ? ' · ' + esc(bits.join(' · ')) : '') + '</p>' +
+        (r.note && r.note.text ? '<p class="rec-sub rec-cloud-note">' + esc(r.note.text) + '</p>' : '') +
+        ((r.warnings && r.warnings.length) || (r.recipe && r.recipe.length) ? '<p class="rec-sub">' + esc(((r.warnings || [])[0] || (r.recipe || [])[0] || '')) + '</p>' : '') +
+        '</div></div>';
+    });
+    if (only.length > 80) h += '<p class="rec-empty">최근 80장만 표시했어요 — 서버 DB에 ' + only.length + '장이 더 있어요.</p>';
+    box.innerHTML = h;
   }
 
   /* ---------------------------------------------------------------- */
@@ -291,6 +451,7 @@
   function persistPhoto(p, opts) {
     if (!p) return false;
     p.savedAt = p.savedAt || Date.now();
+    queueCloudSave(p);
     if (!state.dbAvailable) { return false; }
     var e = { id: p.id, rec: recordOf(p), thumb: null, view: null };
     if (p._pendingThumb) { e.thumb = p._pendingThumb; p._pendingThumb = null; }
@@ -326,13 +487,16 @@
   }
 
   async function deletePersisted(id) {
+    cloudRemove(id);
     if (state.dbAvailable) { try { await IDB.deletePhoto(id); } catch (e) {} }
   }
 
   async function clearStore() {
     state.persistQueue.length = 0;
+    state.photos.forEach(function (p) { cloudRemove(p.id); });
     if (state.dbAvailable) { try { await IDB.clearAll(); } catch (e) {} }
     saveLightSummary();
+    renderCloudRecords();
   }
 
   /* Restore the whole library from IndexedDB on app start (survives leaving the app). */
@@ -382,7 +546,10 @@
   }
 
   function updateRecCount() {
-    if (dom.recCount) dom.recCount.textContent = String(state.photos.length);
+    var base = (window.PSInstaAnalysis && window.PSInstaAnalysis.photoCount) ? window.PSInstaAnalysis.photoCount() : 0;
+    if (dom.recCount) dom.recCount.textContent = String(base + state.photos.length);
+    if (dom.recDevicePill) dom.recDevicePill.textContent = state.photos.length + '장';
+    if (dom.recPill && base) dom.recPill.textContent = base + '장';
   }
 
   /* ---------------------------------------------------------------- */
@@ -623,7 +790,7 @@
     var dedup = state.hideBurstDup ? ' · 연사 중복 제외' : '';
     dom.summaryLine.textContent = '전체 ' + n + '장 · 셀렉 ' + sel + '장 · 평균 ' + avg + '점 · 보완 필요 ' + needs + '장 · ' + ruleLabel() + gf + ff + grp + dedup;
     if (dom.headSummary) {
-      dom.headSummary.textContent = n ? ('총 ' + n + '장 · 셀렉 ' + sel + '장 · 평균 ' + avg + '점') : '갤럭시 앨범 → 셀렉 · EXIF · 히트맵 · 스튜디오';
+      dom.headSummary.textContent = n ? ('총 ' + n + '장 · 셀렉 ' + sel + '장 · 평균 ' + avg + '점') : '셀렉 · EXIF · 구도30 · 캐논피킹 · 스튜디오 · 인스타 723장';
     }
     if (dom.selTabCount) dom.selTabCount.textContent = String(n ? sel + '/' + n : 0);
     if (dom.filterDot) {
@@ -2171,6 +2338,10 @@
   /* ---------------------------------------------------------------- */
 
   function renderRecords() {
+    if (SYNC.cloud && !state.legacyLoaded) {
+      state.legacyLoaded = true;
+      try { state.cloudRecords = cloudReadAll(true); } catch (eL) { }
+    }
     var recs = state.photos.slice().sort(function (a, b) { return (b.savedAt || 0) - (a.savedAt || 0); });
     updateRecCount();
     dom.recEmpty.hidden = recs.length > 0;
@@ -2180,8 +2351,9 @@
       if (r.override === 'pick') pickN++;
     });
     dom.recSummary.textContent = recs.length
-      ? ('저장된 기록 ' + recs.length + '장 · 평균 ' + Math.round(sum / recs.length) + '점 · 수동 픽 ' + pickN + '장 — IndexedDB에 사진별로 저장되어 나갔다 와도 그대로 남아요.')
-      : '아직 저장된 기록이 없어요. 사진을 분석하면 점수·선택·메모가 기기에 남습니다.';
+      ? ('이 기기에 저장된 기록 ' + recs.length + '장 · 평균 ' + Math.round(sum / recs.length) + '점 · 수동 픽 ' + pickN + '장 — IndexedDB에 사진·썸네일이, 서버 DB에 점수·메모·픽·태그가 사진별로 저장돼요.')
+      : '이 기기에 아직 저장된 기록이 없어요. 사진을 분석하면 점수·선택·메모가 기기(IndexedDB)와 서버 DB에 남습니다.';
+    renderCloudRecords();
 
     dom.recordList.innerHTML = '';
     state.recordIds = recs.map(function (r) { return r.id; });
@@ -2687,9 +2859,9 @@
     if (dom.viewStudio) dom.viewStudio.hidden = !isStudio;
     if (dom.viewInsta) dom.viewInsta.hidden = !isInsta;
     dom.viewRecords.hidden = !isRecords;
-    if (isRecords) renderRecords();
+    if (isRecords) { renderRecords(); if (window.PSInstaAnalysis && window.PSInstaAnalysis.onShow) { try { window.PSInstaAnalysis.onShow(); } catch (e0) {} } }
     else if (isAnalyze) applyView();
-    else if (isInsta) { if (INSTA && INSTA.onShow) { try { INSTA.onShow(); } catch (e) {} } }
+    else if (isInsta) { if (INSTA && INSTA.onShow) { try { INSTA.onShow(); } catch (e) {} } if (window.PSInstaAnalysis && window.PSInstaAnalysis.onShow) { try { window.PSInstaAnalysis.onShow(); } catch (e1) {} } }
     else if (isStudio && window.PhotoStudio && window.PhotoStudio.onShow) {
       try { window.PhotoStudio.onShow(); } catch (e) {}
     }
@@ -3120,7 +3292,7 @@
 
   function cacheDom() {
     ['headSummary', 'tabAnalyze', 'tabStudio', 'tabInsta', 'tabRecords', 'recCount', 'selTabCount', 'viewAnalyze', 'viewStudio', 'viewInsta', 'viewRecords',
-      'emptyState', 'dropzone', 'folderBtn', 'zipBtn', 'guideBox',
+      'emptyState', 'dropzone', 'folderBtn', 'zipBtn',
       'importInfo', 'importInfoLine', 'importSkipDetails', 'importSkipList',
       'workspace', 'progressWrap', 'progressLabel', 'progressCount', 'progressSpeed', 'progressBar', 'progressPause', 'progressCurrent', 'progressCancel',
       'addBtn', 'addBackdrop', 'addClose', 'addPickBtn', 'addFolderBtn', 'addZipBtn',
@@ -3138,7 +3310,8 @@
       'dMetrics', 'metricsBox', 'metricsSummary', 'dDiag', 'diagBox', 'diagSummary', 'histBox', 'dTags', 'dNote', 'dSaved', 'dPick', 'dPickLbl', 'dExcl', 'dExclLbl', 'dPrev', 'dNext', 'toast',
       'dOvNone', 'dOvGrid', 'dOvHeat', 'dExifChip', 'dRotChip',
       'burstBackdrop', 'burstClose', 'burstBody', 'burstSub', 'burstGroups', 'burstDone',
-      'dGenreAuto', 'dGenreChips', 'dSubtags', 'dWeights'
+      'dGenreAuto', 'dGenreChips', 'dSubtags', 'dWeights',
+      'syncChip', 'recPill', 'recDevicePill', 'cloudRecWrap', 'cloudRecList', 'cloudRecCount'
     ].forEach(function (id) { dom[id] = $(id); });
   }
 
@@ -3180,9 +3353,22 @@
     loadSettings();
     buildStaticUI();
     bindEvents();
+    SYNC.cloud = isCloudContext();
+    setSyncChip(SYNC.cloud ? 'saved' : 'local');
+    if (window.PSInstaAnalysis && window.PSInstaAnalysis.init) { try { window.PSInstaAnalysis.init(); } catch (eA) { if (window.console) console.warn('insta analysis init failed', eA); } }
     updateRecCount();
     updateWorkspaceVisibility();
     applyView();
+    if (SYNC.cloud) { state.cloudRecords = cloudReadAll(); renderCloudRecords(); }
+    window.addEventListener('beforeunload', function () { if (SYNC.timer) { clearTimeout(SYNC.timer); SYNC.timer = null; flushCloudSave(); } });
+    document.addEventListener('visibilitychange', function () { if (document.hidden && SYNC.timer) { clearTimeout(SYNC.timer); SYNC.timer = null; flushCloudSave(); } });
+    window.PSSync = {
+      saving: function () { if (isCloudContext()) setSyncChip('saving'); },
+      saved: function (ok) { if (!isCloudContext()) { setSyncChip('local'); return; } setSyncChip(ok === false ? 'off' : 'saved'); if (ok !== false) SYNC.lastOk = Date.now(); },
+      isCloud: function () { return SYNC.cloud; },
+      cloudRecords: function () { return cloudReadAll(true); },
+      status: function () { return dom.syncChip ? dom.syncChip.textContent : ''; }
+    };
     window.PSApp = {
       toast: toast,
       switchTab: switchTab,
@@ -3197,6 +3383,7 @@
     if (INSTA && INSTA.init) { try { INSTA.init({ toast: toast }); } catch (e) {} }
     loadFromStore().then(function () {
       updateRecCount();
+      if (SYNC.cloud) { state.cloudRecords = cloudReadAll(); renderCloudRecords(); }
       updateWorkspaceVisibility();
       applyView();
       if (state.restoredCount) toast('이전 사진 ' + state.restoredCount + '장을 IndexedDB에서 복원했어요');
