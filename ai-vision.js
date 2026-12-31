@@ -36,7 +36,7 @@
   ];
 
   /* v17: ADE20K 150 클래스 한글 라벨 (SegFormer-B0 ADE20K) */
-  var ADE_KO = ['벽','건물','하늘','바닥','나무','천장','도로','침대','창문','잔디','장식장','인도','사람','흙','문','탁자','산','식물','커튼','의자','자동차','물','그림','소파','선반','집','바다','거울','카펫','들판','안락의자','좌석','울타리','책상','바위','옷장','조명','욕조','난간','쿠션','받침대','상자','기둥','간판','서랍장','카운터','모래','싱크대','고층빌딩','벽난로','냉장고','관람석','오솔길','계단','활주로','케이스','당구대','베개','문','계단','강','다리','책장','블라인드','커피테이블','변기','꽃','책','언덕','벤치','조리대','스토브','야자수','주방섬','컴퓨터','회전의자','배','바','오락기','오두막','버스','타월','조명','트럭','탑','샹들리에','차양','가로등','부스','TV','비행기','흙길','의류','기둥','대지','난간','에스컬레이터','발받침','병','뷔페','포스터','무대','밴','배','분수','컨베이어','캐노피','세탁기','장난감','수영장','스툴','배럴','바구니','폭포','텐트','가방','미니바이크','요람','오븐','공','음식','계단','탱크','간판','전자레인지','화분','동물','자전거','호수','식기세척기','스크린','담요','조각상','후드','벽등','화병','신호등','쟁반','쓰레기통','선풍기','부두','모니터','접시','모니터','게시판','샤워','라디에이터','유리','시계','깃발'];
+  var ADE_KO = ['벽', '건물', '하늘', '바닥', '나무', '천장', '도로', '침대', '창문', '잔디', '수납장', '인도', '사람', '흙', '문', '탁자', '산', '식물', '커튼', '의자', '자동차', '물', '그림', '소파', '선반', '집', '바다', '거울', '러그', '들판', '안락의자', '좌석', '울타리', '책상', '바위', '옷장', '조명', '욕조', '난간', '쿠션', '받침대', '상자', '기둥', '간판', '서랍장', '카운터', '모래', '싱크대', '고층빌딩', '벽난로', '냉장고', '관람석', '오솔길', '계단', '활주로', '케이스', '당구대', '베개', '스크린도어', '계단참', '강', '다리', '책장', '블라인드', '커피테이블', '변기', '꽃', '책', '언덕', '벤치', '조리대', '스토브', '야자수', '주방섬', '컴퓨터', '회전의자', '배', '바', '오락기', '오두막', '버스', '타월', '조명', '트럭', '탑', '샹들리에', '차양', '가로등', '부스', 'TV', '비행기', '흙길', '의류', '기둥', '대지', '난간', '에스컬레이터', '발받침', '병', '뷔페', '포스터', '무대', '밴', '배', '분수', '컨베이어', '캐노피', '세탁기', '장난감', '수영장', '스툴', '배럴', '바구니', '폭포', '텐트', '가방', '미니바이크', '요람', '오븐', '공', '음식', '계단', '탱크', '상호', '전자레인지', '화분', '동물', '자전거', '호수', '식기세척기', '스크린', '담요', '조각상', '후드', '벽등', '화병', '신호등', '쟁반', '쓰레기통', '선풍기', '부두', '모니터', '접시', '모니터', '게시판', '샤워', '라디에이터', '유리', '시계', '깃발'];
 
   var state = {
     inited: false, failed: false, reason: '',
@@ -344,12 +344,8 @@
   }
 
   /* v17: ADE20K 영문 라벨(점유율 상위 클래스 표시용 — 150개 중 자주 쓰는 것만, 나머지는 classN) */
-  var ADE_LABEL = (function () {
-    var a = new Array(150);
-    var names = { 0:'wall',1:'building',2:'sky',3:'floor',4:'tree',5:'ceiling',6:'road',7:'bed',8:'windowpane',9:'grass',11:'sidewalk',12:'person',13:'earth',14:'door',15:'table',16:'mountain',17:'plant',18:'curtain',19:'chair',20:'car',21:'water',24:'shelf',25:'house',26:'sea',29:'field',32:'fence',33:'desk',34:'rock',35:'wardrobe',36:'lamp',38:'railing',43:'signboard',45:'counter',46:'sand',48:'skyscraper',52:'path',53:'stairs',60:'river',61:'bridge',62:'bookcase',66:'flower',67:'book',68:'hill',69:'bench',72:'palm',74:'computer',76:'boat',80:'bus',83:'truck',84:'tower',87:'streetlight',89:'tv',90:'airplane',93:'pole',98:'bottle',100:'poster',101:'stage',103:'ship',104:'fountain',113:'waterfall',114:'tent',115:'bag',120:'food',125:'pot',126:'animal',127:'bicycle',128:'lake',135:'vase',136:'traffic light' };
-    for (var i = 0; i < 150; i++) a[i] = names[i] || ('class' + i);
-    return a;
-  })();
+  var ADE_LABEL = ['wall', 'building', 'sky', 'floor', 'tree', 'ceiling', 'road', 'bed ', 'windowpane', 'grass', 'cabinet', 'sidewalk', 'person', 'earth', 'door', 'table', 'mountain', 'plant', 'curtain', 'chair', 'car', 'water', 'painting', 'sofa', 'shelf', 'house', 'sea', 'mirror', 'rug', 'field', 'armchair', 'seat', 'fence', 'desk', 'rock', 'wardrobe', 'lamp', 'bathtub', 'railing', 'cushion', 'base', 'box', 'column', 'signboard', 'chest of drawers', 'counter', 'sand', 'sink', 'skyscraper', 'fireplace', 'refrigerator', 'grandstand', 'path', 'stairs', 'runway', 'case', 'pool table', 'pillow', 'screen door', 'stairway', 'river', 'bridge', 'bookcase', 'blind', 'coffee table', 'toilet', 'flower', 'book', 'hill', 'bench', 'countertop', 'stove', 'palm', 'kitchen island', 'computer', 'swivel chair', 'boat', 'bar', 'arcade machine', 'hovel', 'bus', 'towel', 'light', 'truck', 'tower', 'chandelier', 'awning', 'streetlight', 'booth', 'television receiver', 'airplane', 'dirt track', 'apparel', 'pole', 'land', 'bannister', 'escalator', 'ottoman', 'bottle', 'buffet', 'poster', 'stage', 'van', 'ship', 'fountain', 'conveyer belt', 'canopy', 'washer', 'plaything', 'swimming pool', 'stool', 'barrel', 'basket', 'waterfall', 'tent', 'bag', 'minibike', 'cradle', 'oven', 'ball', 'food', 'step', 'tank', 'trade name', 'microwave', 'pot', 'animal', 'bicycle', 'lake', 'dishwasher', 'screen', 'blanket', 'sculpture', 'hood', 'sconce', 'vase', 'traffic light', 'tray', 'ashcan', 'fan', 'pier', 'crt screen', 'plate', 'monitor', 'bulletin board', 'shower', 'radiator', 'glass', 'clock', 'flag'];
+  var ADE_EN = ADE_LABEL;
 
   root.PSAIVision = {
     analyze: analyze,
