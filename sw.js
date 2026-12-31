@@ -1,18 +1,20 @@
-/* Photoselector v17 — Service Worker (오프라인 PWA 지원)
+/* Photoselector v18 — Service Worker (오프라인 PWA 지원)
  * 전략: 같은 출처 GET 요청은 네트워크 우선(network-first) → 실패 시 캐시 폴백.
  * 온라인일 때는 항상 최신 파일을 받고, 오프라인일 때만 캐시를 사용합니다.
  * 앱 파일을 바꿀 때는 CACHE 버전을 올려 주세요(install 때 이전 캐시 정리). */
-var CACHE = 'photo-selector-v17';
+var CACHE = 'photo-selector-v18';
 var PRECACHE = [
   './',
   './index.html',
   './styles.css',
+  './ui-v18.css',
   './exif.js',
   './zip.js',
   './zip-write.js',
   './idb.js',
   './safe.js',
   './i18n.js',
+  './scoreScale.js',
   './engine.js',
   './engine-worker.js',
   './exif-frame.js',
@@ -51,8 +53,11 @@ var PRECACHE = [
   './assets/models/yunet_2023mar.onnx',
   './assets/models/nanodet_plus_1.5x_416.onnx',
   './assets/models/mobilenetv3_large_100.onnx',
-  './assets/models/segformer_b0_ade20k_quant.onnx',
+  './assets/models/pp_mobileseg_base_ade20k_128.onnx',
   './assets/models/u2netp.onnx',
+  './assets/models/depth_anything_v2_small_quant.onnx',
+  './assets/models/clip_vit_b32_vision_quant.onnx',
+  './assets/models/clip_text_embeddings.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',

@@ -1,26 +1,39 @@
-/* Photoselector v17 — 온디바이스 AI 추론 Worker (객체 검출 + 장면·객체 분류 + 세그멘테이션)
+/* Photoselector v18 — 온디바이스 AI 추론 Worker (객체·장면 + 세그멘테이션 + 단안 깊이 + CLIP 시맨틱)
  * - 모델 1: assets/models/nanodet_plus_1.5x_416.onnx (OpenCV Zoo NanoDet-Plus-m-1.5x_416 · Apache-2.0)
  *           COCO 80종 객체 검출 · 416×416 letterbox(BGR, ImageNet mean/std) · GFL(reg_max 7) 디코드 + NMS
  * - 모델 2: assets/models/mobilenetv3_large_100.onnx (timm mobilenetv3_large_100.ra_in1k · Apache-2.0)
  *           ImageNet-1k 1000종 분류 · 256 최단변 리사이즈 → 224 중앙 크롭 · softmax top-5
- * - 모델 3 (v17, 지연 로드): assets/models/segformer_b0_ade20k_quant.onnx
- *           (nvidia/segformer-b0-finetuned-ade-512-512 int8 양자화 변환 · NVIDIA Source Code License for SegFormer)
- *           ADE20K 150종 의미 세그멘테이션 · 512×512 · 출력 logits [1,150,128,128] → 128×128 라벨맵·하늘 확률 마스크
- * - 모델 4 (v17, 지연 로드): assets/models/u2netp.onnx (U-2-Net 저용량 salient object · Apache-2.0)
+ * - 모델 3 (지연 로드): assets/models/pp_mobileseg_base_ade20k_128.onnx
+ *           (PaddleSeg PP-MobileSeg-Base ADE20K 512×512 · Apache-2.0 · NVIDIA 라이선스 SegFormer-B0 대체)
+ *           출력 로짓 [1,150,128,128] (AveragePool 4×4 후처리를 그래프에 추가) → 128² 라벨맵·하늘 확률 마스크
+ * - 모델 4 (지연 로드): assets/models/u2netp.onnx (U-2-Net 저용량 salient object · Apache-2.0)
  *           320×320 · 출력 d0 [1,1,320,320] → 128×128 주 피사체(살리언시) 확률 마스크
+ * - 모델 5 (v18, 지연 로드): assets/models/depth_anything_v2_small_quant.onnx
+ *           (Depth Anything V2 Small int8 동적 양자화 · Apache-2.0 · 27.3MB)
+ *           단안 상대 깊이(역깊이, 클수록 가까움) · 입력 [1,3,h,w] (h,w 14의 배수, 긴 변 392) → predicted_depth [1,h,w]
+ *           → 64×64 깊이맵(near=255) + 레이어 비율·중심 근접도·상하 원근·초점 위치 지표
+ * - 모델 6 (v18, 지연 로드): assets/models/clip_vit_b32_vision_quant.onnx
+ *           (Xenova/clip-vit-base-patch32 vision_model int8 · MIT · 89.1MB) · 224×224 중앙 크롭 → image_embeds 512
+ *           + assets/models/clip_text_embeddings.json (빌드 타임 CLIP text_model fp32 로 사전 계산한 78개 프롬프트 × 10그룹)
+ *           → 코사인 유사도 ×100 → 그룹별 softmax (전문가 인상·빛·구도·색감·감정·이야기·장르·공간감·화질·독창성)
  * - 런타임: assets/ort/ort.min.js + ort-wasm-simd-threaded.* (ONNX Runtime Web 1.19.2 · MIT) — 로컬 번들, 외부 요청 0
- * - 메시지: { __psai:1, id, buf(ArrayBuffer RGBA, transferable), w, h, kind?:'seg' }
+ * - 메시지: { __psai:1, id, buf(ArrayBuffer RGBA, transferable), w, h, kind?:''|'seg'|'deep' }
  *   응답(기본): { __psai_r:1, id, ok:true, dets:[[cls,score,x1,y1,x2,y2]...], top5:[[idx,prob]...], ms }
  *   응답(seg) : { __psai_r:1, id, ok:true, kind:'seg', label(Uint8Array 128²), sky(Uint8Array 128² 0~255),
  *               subject(Uint8Array 128² 0~255), counts:[[classId,cellCount]...], ms:{seg,u2,total,load} }
+ *   응답(deep): { __psai_r:1, id, ok:true, kind:'deep', depth:{ map(Uint8Array 64² 0~255), w:64, h:64, metrics, ms },
+ *               clip:{ groups:{gid:[[promptId,prob]...top3]}, top:{gid:{id,prob}}, ms }, ms:{depth,clip,total,load} }
  *           | { __psai_r:1, id, ok:false, error }
  * - 좌표는 원본 프레임 기준 0~1 정규화 값. 워커는 OffscreenCanvas 로만 픽셀을 다룬다(문서 DOM 접근 없음). */
 importScripts('assets/ort/ort.min.js');
 
 var OBJ_MODEL = 'assets/models/nanodet_plus_1.5x_416.onnx';
 var CLS_MODEL = 'assets/models/mobilenetv3_large_100.onnx';
-var SEG_MODEL = 'assets/models/segformer_b0_ade20k_quant.onnx';
+var SEG_MODEL = 'assets/models/pp_mobileseg_base_ade20k_128.onnx';
 var U2_MODEL = 'assets/models/u2netp.onnx';
+var DEPTH_MODEL = 'assets/models/depth_anything_v2_small_quant.onnx';
+var CLIP_MODEL = 'assets/models/clip_vit_b32_vision_quant.onnx';
+var CLIP_TEXT = 'assets/models/clip_text_embeddings.json';
 var ORT_DIR = 'assets/ort/';
 var OBJ_SIZE = 416;
 var CLS_SIZE = 224;
@@ -33,11 +46,16 @@ var OBJ_MEAN = [103.53, 116.28, 123.675];   // BGR 순서 (cv2.dnn.blobFromImage
 var OBJ_STD = [57.375, 57.12, 58.395];
 var CLS_MEAN = [0.485, 0.456, 0.406];
 var CLS_STD = [0.229, 0.224, 0.225];
-var SEG_SIZE = 512;    // SegFormer 입력 512×512
+var SEG_SIZE = 512;    // PP-MobileSeg 입력 512×512
 var U2_SIZE = 320;     // U2NetP 입력 320×320
-var MASK_SIZE = 128;   // 출력 마스크 해상도 (SegFormer logits 격자와 동일)
+var MASK_SIZE = 128;   // 출력 마스크 해상도 (PP-MobileSeg AveragePool 격자와 동일)
 var SEG_SKY = 2;       // ADE20K class id 2 = sky
 var SEG_CLASSES = 150;
+var DEPTH_SIDE = 392;  // 14의 배수 (Depth Anything V2 패치 스트라이드 14)
+var DEPTH_MAP = 64;    // 깊이맵 출력 해상도
+var CLIP_SIZE = 224;
+var CLIP_MEAN = [0.48145466, 0.4578275, 0.40821073];
+var CLIP_STD = [0.26862954, 0.26130258, 0.27577711];
 
 var objSession = null, clsSession = null;
 var loadPromise = null;
@@ -45,9 +63,12 @@ var loadMs = 0;
 var objInput = 'input.1', clsInput = 'pixel_values';
 var clsOut = 'logits';
 
-/* v17: 세그멘테이션은 필요할 때만 1회 순차 로드(메모리 절약) — 실패해도 다른 추론은 계속 동작 */
+/* 지연 로드 세션 — 실패해도 다른 추론은 계속 동작 */
 var segSession = null, u2Session = null, segLoadPromise = null, segLoadMs = 0;
 var segInput = 'pixel_values', segOut = 'logits', u2Input = 'input.1', u2Out = '';
+var depthSession = null, depthLoadPromise = null, depthLoadMs = 0, depthInput = 'pixel_values';
+var clipSession = null, clipLoadPromise = null, clipLoadMs = 0, clipInput = 'pixel_values';
+var clipText = null, clipTextPromise = null;
 
 function ortSetup() {
   if (!self.ort || !self.ort.InferenceSession) throw new Error('ort missing in worker');
@@ -100,6 +121,58 @@ function loadSeg() {
   return segLoadPromise;
 }
 
+/* v18: 깊이 모델(Depth Anything V2 Small quant) 지연 로드 — 동적 입력 [1,3,h,w] */
+function loadDepth() {
+  if (depthLoadPromise) return depthLoadPromise;
+  depthLoadPromise = (async function () {
+    try {
+      ortSetup();
+      var t0 = performance.now();
+      depthSession = await ort.InferenceSession.create(DEPTH_MODEL, { executionProviders: ['wasm'] });
+      depthLoadMs = Math.round(performance.now() - t0);
+      depthInput = depthSession.inputNames[0];
+      return true;
+    } catch (e) { depthLoadPromise = null; throw e; }
+  })();
+  return depthLoadPromise;
+}
+
+/* v18: CLIP vision encoder + 사전 계산 텍스트 임베딩(JSON) 지연 로드 */
+function loadClip() {
+  if (clipLoadPromise) return clipLoadPromise;
+  clipLoadPromise = (async function () {
+    try {
+      ortSetup();
+      var t0 = performance.now();
+      clipSession = await ort.InferenceSession.create(CLIP_MODEL, { executionProviders: ['wasm'] });
+      clipLoadMs = Math.round(performance.now() - t0);
+      clipInput = clipSession.inputNames[0];
+      if (!clipText) {
+        var res = await fetch(new URL(CLIP_TEXT, self.location.href).href);
+        clipText = await res.json();
+      }
+      return true;
+    } catch (e) { clipLoadPromise = null; throw e; }
+  })();
+  return clipLoadPromise;
+}
+
+/* v18: 메모리 안전 — 무거운 모델군(세그 29MB ↔ 깊이·CLIP 116MB)을 한 워커에 동시에 올리면
+ *   WASM 힙 피크가 겹쳐 OrtRun 이 실패(OOM)한다. 무거운 작업이 바뀔 때 반대쪽 세션을 release() 로 내려
+ *   한 시점에 한 모델군만 상주시킨다(상주 최대 ~116MB). 다시 쓸 때 지연 재로드. */
+async function releaseSegModels() {
+  try { if (segSession && segSession.release) await segSession.release(); } catch (e0) {}
+  try { if (u2Session && u2Session.release) await u2Session.release(); } catch (e1) {}
+  segSession = null; u2Session = null; segLoadPromise = null; segLoadMs = 0;
+}
+async function releaseDeepModels(keepText) {
+  try { if (depthSession && depthSession.release) await depthSession.release(); } catch (e0) {}
+  try { if (clipSession && clipSession.release) await clipSession.release(); } catch (e1) {}
+  depthSession = null; clipSession = null; depthLoadPromise = null; clipLoadPromise = null;
+  depthLoadMs = 0; clipLoadMs = 0;
+  if (!keepText) clipText = null;
+}
+
 /* 416×416 letterbox(회색 114 배경)로 그려 BGR float32 평면을 만든다. 원본 좌표 복원용 r·ox·oy 도 돌려준다. */
 function makeObjTensor(bmp, w, h) {
   var sc = Math.min(OBJ_SIZE / w, OBJ_SIZE / h);
@@ -142,7 +215,7 @@ function makeClsTensor(bmp, w, h) {
   return buf;
 }
 
-/* v17: 512×512 정사각 리사이즈(비율 유지 아님 — SegFormer 는 squash 리사이즈로 학습) + ImageNet 정규화 RGB */
+/* v18: PP-MobileSeg 512×512 정사각 리사이즈(학습과 동일한 squash) + ImageNet 정규화 RGB */
 function makeSegTensor(bmp) {
   var oc = new OffscreenCanvas(SEG_SIZE, SEG_SIZE);
   var cx = oc.getContext('2d', { willReadFrequently: true });
@@ -159,7 +232,7 @@ function makeSegTensor(bmp) {
   return buf;
 }
 
-/* v17: U2NetP 320×320 입력 (RGB, ImageNet mean/std) */
+/* U2NetP 320×320 입력 (RGB, ImageNet mean/std) */
 function makeU2Tensor(bmp) {
   var oc = new OffscreenCanvas(U2_SIZE, U2_SIZE);
   var cx = oc.getContext('2d', { willReadFrequently: true });
@@ -172,6 +245,86 @@ function makeU2Tensor(bmp) {
     buf[i] = (px[p] / 255 - CLS_MEAN[0]) / CLS_STD[0];
     buf[N + i] = (px[p + 1] / 255 - CLS_MEAN[1]) / CLS_STD[1];
     buf[2 * N + i] = (px[p + 2] / 255 - CLS_MEAN[2]) / CLS_STD[2];
+  }
+  return buf;
+}
+
+/* v18: Depth Anything V2 — 긴 변을 392(14의 배수)로 맞추고 비율 유지, RGB ImageNet 정규화 */
+function makeDepthTensor(bmp, w, h) {
+  var sc = DEPTH_SIDE / Math.max(w, h);
+  var tw = Math.max(14, Math.min(DEPTH_SIDE, Math.round(w * sc / 14) * 14));
+  var th = Math.max(14, Math.min(DEPTH_SIDE, Math.round(h * sc / 14) * 14));
+  var oc = new OffscreenCanvas(tw, th);
+  var cx = oc.getContext('2d', { willReadFrequently: true });
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+  cx.drawImage(bmp, 0, 0, tw, th);
+  var px = cx.getImageData(0, 0, tw, th).data;
+  var N = tw * th;
+  var buf = new Float32Array(3 * N);
+  for (var i = 0, p = 0; i < N; i++, p += 4) {
+    buf[i] = (px[p] / 255 - CLS_MEAN[0]) / CLS_STD[0];
+    buf[N + i] = (px[p + 1] / 255 - CLS_MEAN[1]) / CLS_STD[1];
+    buf[2 * N + i] = (px[p + 2] / 255 - CLS_MEAN[2]) / CLS_STD[2];
+  }
+  return { data: buf, w: tw, h: th };
+}
+
+/* v18: CLIP vision 입력 — 소스의 가운데 정사각형(min(w,h))을 224×224 로 Catmull-Rom 바이큐빅 리샘플 + CLIP mean/std.
+ * (canvas drawImage 의 큰 축소는 사실상 bilinear 라서 양자화 CLIP 결과가 크게 흔들렸다 — PIL/ torchvision bicubic 과 같은 필터로 고정) */
+function cubicW(t) {
+  var a = -0.5, at = Math.abs(t);
+  if (at <= 1) return (a + 2) * at * at * at - (a + 3) * at * at + 1;
+  if (at < 2) return a * at * at * at - 5 * a * at * at + 8 * a * at - 4 * a;
+  return 0;
+}
+function makeClipTensor(bmp, w, h) {
+  // 1) 큰 사진은 절반 크기로 한 번 부드럽게 줄여 에일리어싱을 줄인다 (≤ 448 → 바로 리샘플)
+  var smin = Math.min(w, h);
+  var sw = w, sh = h, src = bmp;
+  if (smin > 448) {
+    var k = Math.max(1, Math.floor(smin / 336));   /* 512 → 2배 축소, 1080 → 3배 */
+    sw = Math.max(1, Math.round(w / k)); sh = Math.max(1, Math.round(h / k));
+    var pre = new OffscreenCanvas(sw, sh);
+    var pc = pre.getContext('2d', { willReadFrequently: true });
+    pc.imageSmoothingEnabled = true; pc.imageSmoothingQuality = 'high';
+    pc.drawImage(bmp, 0, 0, sw, sh);
+    src = pre;
+  } else {
+    var base = new OffscreenCanvas(sw, sh);
+    var bc = base.getContext('2d', { willReadFrequently: true });
+    bc.drawImage(bmp, 0, 0, sw, sh);
+    src = base;
+  }
+  var sc2 = src.getContext('2d', { willReadFrequently: true });
+  var sp = sc2.getImageData(0, 0, sw, sh).data;
+  var sq = Math.min(sw, sh);
+  var ox = (sw - sq) / 2, oy = (sh - sq) / 2;
+  var scale = sq / CLIP_SIZE;
+  var N = CLIP_SIZE * CLIP_SIZE;
+  var buf = new Float32Array(3 * N);
+  for (var dy = 0; dy < CLIP_SIZE; dy++) {
+    var fy = oy + (dy + 0.5) * scale - 0.5;
+    var y0 = Math.floor(fy), ty = fy - y0;
+    for (var dx = 0; dx < CLIP_SIZE; dx++) {
+      var fx = ox + (dx + 0.5) * scale - 0.5;
+      var x0 = Math.floor(fx), tx = fx - x0;
+      var r = 0, g = 0, b = 0;
+      for (var j = -1; j <= 2; j++) {
+        var wy = cubicW(ty - j);
+        var yy = Math.max(0, Math.min(sh - 1, y0 + j));
+        var row = yy * sw;
+        for (var i = -1; i <= 2; i++) {
+          var wx = cubicW(tx - i);
+          var xx = Math.max(0, Math.min(sw - 1, x0 + i));
+          var pp = (row + xx) * 4, ww = wx * wy;
+          r += sp[pp] * ww; g += sp[pp + 1] * ww; b += sp[pp + 2] * ww;
+        }
+      }
+      var di = dy * CLIP_SIZE + dx;
+      buf[di] = (Math.max(0, Math.min(255, r)) / 255 - CLIP_MEAN[0]) / CLIP_STD[0];
+      buf[N + di] = (Math.max(0, Math.min(255, g)) / 255 - CLIP_MEAN[1]) / CLIP_STD[1];
+      buf[2 * N + di] = (Math.max(0, Math.min(255, b)) / 255 - CLIP_MEAN[2]) / CLIP_STD[2];
+    }
   }
   return buf;
 }
@@ -250,19 +403,20 @@ function decodeDetections(outs, geo, w, h) {
   return keep;
 }
 
-/* v17: 세그멘테이션 추론 — SegFormer-B0(ADE20K 150종) + U2NetP(살리언시 주 피사체)
+/* v18: 세그멘테이션 추론 — PP-MobileSeg-Base(ADE20K 150종 · Apache-2.0) + U2NetP(살리언시 주 피사체)
  * 반환 마스크 3종은 모두 128×128:
  *   label  : 픽셀별 최고 확률 ADE20K 클래스 id
  *   sky    : 하늘(class 2) 소프트 확률 0~255 (softmax 기반)
  *   subject: U2NetP d0 정규화 확률 0~255 (주 피사체 살리언시) */
 async function runSeg(bmp) {
   var t0 = performance.now();
-  // 1) SegFormer-B0 ADE20K
+  // 1) PP-MobileSeg-Base ADE20K — 출력은 그래프에 넣은 AveragePool(4×4) 덕분에 [1,150,128,128]
   var segData = makeSegTensor(bmp);
-  var o1 = await segSession.run((function () { var o = {}; o[segInput] = new ort.Tensor('float32', segData, [1, 3, SEG_SIZE, SEG_SIZE]); return o; })());
+  var o1;
+  try { o1 = await segSession.run((function () { var o = {}; o[segInput] = new ort.Tensor('float32', segData, [1, 3, SEG_SIZE, SEG_SIZE]); return o; })()); }
+  catch (eS1) { throw new Error('ppseg-run:' + String((eS1 && eS1.message) || eS1)); }
   var logits = o1[segOut].data;
   var N = MASK_SIZE * MASK_SIZE;
-  // logits shape [1,150,H,W] — H·W 가 128² 이 아닐 수 있어 실제 격자 크기를 데이터 길이에서 구한다
   var cells = logits.length / SEG_CLASSES;
   var label = new Uint8Array(N), sky = new Uint8Array(N);
   var counts = new Uint32Array(SEG_CLASSES);
@@ -290,7 +444,9 @@ async function runSeg(bmp) {
   countList = countList.slice(0, 12);
   // 2) U2NetP 살리언시
   var u2Data = makeU2Tensor(bmp);
-  var o2 = await u2Session.run((function () { var o = {}; o[u2Input] = new ort.Tensor('float32', u2Data, [1, 3, U2_SIZE, U2_SIZE]); return o; })());
+  var o2;
+  try { o2 = await u2Session.run((function () { var o = {}; o[u2Input] = new ort.Tensor('float32', u2Data, [1, 3, U2_SIZE, U2_SIZE]); return o; })()); }
+  catch (eS2) { throw new Error('u2-run:' + String((eS2 && eS2.message) || eS2)); }
   var d0 = o2[u2Out].data;   // [1,1,320,320]
   var dN = U2_SIZE * U2_SIZE;
   var mn = 1e9, mx2 = -1e9;
@@ -316,6 +472,123 @@ async function runSeg(bmp) {
   };
 }
 
+/* v18: 단안 깊이 추정 — Depth Anything V2 Small (상대 역깊이: 클수록 가깝다)
+ * 반환: 64×64 깊이맵(near=255) + 레이어/원근/초점 위치 지표 (모두 실제 모델 출력에서 계산) */
+async function runDepth(bmp, w, h) {
+  var t0 = performance.now();
+  var dt = makeDepthTensor(bmp, w, h);
+  var out = await depthSession.run((function () { var o = {}; o[depthInput] = new ort.Tensor('float32', dt.data, [1, 3, dt.h, dt.w]); return o; })());
+  var raw = out[depthSession.outputNames[0]].data;   // [1, H, W] (H,W = 14의 배수)
+  var W = dt.w, H = dt.h;
+  // 출력 해상도가 입력과 다르면(다운샘플) 비율로 읽는다
+  var total = raw.length;
+  var oh = H, ow = W;
+  if (total !== W * H) { ow = Math.round(Math.sqrt(total * W / H)); oh = Math.round(total / ow); if (ow * oh !== total) { ow = W; oh = H; } }
+  // p2 / p98 (샘플링) 로 정규화 범위 결정
+  var samp = [];
+  var stepP = Math.max(1, Math.floor(total / 4096));
+  for (var i = 0; i < total; i += stepP) samp.push(raw[i]);
+  samp.sort(function (a, b) { return a - b; });
+  var pLo = samp[Math.floor(samp.length * 0.02)] || 0;
+  var pHi = samp[Math.floor(samp.length * 0.98)] || (samp[samp.length - 1] || 1);
+  var range = pHi - pLo;
+  if (!(range > 1e-6)) range = 1;
+  // 64×64 깊이맵 + 지표
+  var map = new Uint8Array(DEPTH_MAP * DEPTH_MAP);
+  var sum = 0, sum2 = 0, n = 0;
+  var near = 0, mid = 0, far = 0, zeroArea = 0;
+  var topSum = 0, topN = 0, botSum = 0, botN = 0, ctrSum = 0, ctrN = 0, edgeSum = 0, edgeN = 0;
+  var hotX = 0, hotY = 0, hotN = 0;
+  var rows = new Float32Array(DEPTH_MAP);
+  for (var my = 0; my < DEPTH_MAP; my++) {
+    var sy0 = Math.floor(my * oh / DEPTH_MAP), sy1 = Math.max(sy0 + 1, Math.floor((my + 1) * oh / DEPTH_MAP));
+    for (var mx = 0; mx < DEPTH_MAP; mx++) {
+      var sx0 = Math.floor(mx * ow / DEPTH_MAP), sx1 = Math.max(sx0 + 1, Math.floor((mx + 1) * ow / DEPTH_MAP));
+      var acc = 0, cnt = 0, rawAcc = 0;
+      for (var yy = sy0; yy < sy1; yy++) {
+        var rowBase = yy * ow;
+        for (var xx = sx0; xx < sx1; xx++) { var rv = raw[rowBase + xx]; rawAcc += rv; acc += Math.max(0, Math.min(1, (rv - pLo) / range)); cnt++; }
+      }
+      var v = cnt ? acc / cnt : 0;
+      var rAvg = cnt ? rawAcc / cnt : 0;
+      map[my * DEPTH_MAP + mx] = Math.max(0, Math.min(255, Math.round(v * 255)));
+      sum += v; sum2 += v * v; n++;
+      if (v >= 0.66) near++; else if (v >= 0.33) mid++; else far++;
+      if (rAvg <= pLo + range * 0.05) zeroArea++;
+      var fx = (mx + 0.5) / DEPTH_MAP, fy = (my + 0.5) / DEPTH_MAP;
+      if (fy < 0.25) { topSum += v; topN++; }
+      if (fy > 0.75) { botSum += v; botN++; }
+      if (fx > 0.35 && fx < 0.65 && fy > 0.35 && fy < 0.65) { ctrSum += v; ctrN++; } else { edgeSum += v; edgeN++; }
+      if (v >= 0.8) { hotX += fx; hotY += fy; hotN++; }
+      rows[my] += v;
+    }
+    rows[my] /= DEPTH_MAP;
+  }
+  var mean = sum / n, variance = Math.max(0, sum2 / n - mean * mean);
+  // 깊이 경계(불연속) 강도 — 레이어 분리감 지표: 인접 셀 평균 절대차
+  var edgeAcc = 0, edgeCnt = 0;
+  for (var ey = 0; ey < DEPTH_MAP - 1; ey++) {
+    for (var ex = 0; ex < DEPTH_MAP - 1; ex++) {
+      var c0 = map[ey * DEPTH_MAP + ex] / 255;
+      edgeAcc += Math.abs(c0 - map[ey * DEPTH_MAP + ex + 1] / 255) + Math.abs(c0 - map[(ey + 1) * DEPTH_MAP + ex] / 255);
+      edgeCnt += 2;
+    }
+  }
+  // 상단(하늘/먼 곳) vs 하단(가까운 지면) 기울기 — 원근/시점 지표
+  var topMean = topN ? topSum / topN : 0, botMean = botN ? botSum / botN : 0;
+  var ctrMean = ctrN ? ctrSum / ctrN : 0, edgeMean = edgeN ? edgeSum / edgeN : 0;
+  var t1 = performance.now();
+  return {
+    map: map, w: DEPTH_MAP, h: DEPTH_MAP,
+    metrics: {
+      nearPct: Math.round(near / n * 1000) / 10, midPct: Math.round(mid / n * 1000) / 10, farPct: Math.round(far / n * 1000) / 10,
+      contrast: Math.round(Math.sqrt(variance) * 1000) / 1000,
+      centerDelta: Math.round((ctrMean - edgeMean) * 1000) / 1000,
+      topFar: Math.round(topMean * 1000) / 1000, bottomNear: Math.round(botMean * 1000) / 1000,
+      perspective: Math.round((botMean - topMean) * 1000) / 1000,
+      seam: Math.round(edgeAcc / edgeCnt * 1000) / 1000,
+      farZeroPct: Math.round(zeroArea / n * 1000) / 10,
+      hotspot: hotN ? { x: Math.round(hotX / hotN * 1000) / 1000, y: Math.round(hotY / hotN * 1000) / 1000, areaPct: Math.round(hotN / n * 1000) / 10 } : null,
+      shape: [oh, ow]
+    },
+    ms: Math.round(t1 - t0)
+  };
+}
+
+/* v18: CLIP ViT-B/32 시맨틱 — 이미지 임베딩 × 사전 계산 텍스트 임베딩 → 그룹별 softmax */
+async function runClip(bmp, w, h) {
+  var t0 = performance.now();
+  var cd = makeClipTensor(bmp, w, h);
+  var out = await clipSession.run((function () { var o = {}; o[clipInput] = new ort.Tensor('float32', cd, [1, 3, CLIP_SIZE, CLIP_SIZE]); return o; })());
+  var emb = out[clipSession.outputNames[0]].data;
+  var norm = 0;
+  for (var i = 0; i < emb.length; i++) norm += emb[i] * emb[i];
+  norm = Math.sqrt(norm) || 1;
+  var groups = {}, top = {};
+  var scale = clipText.logitScale || 100;
+  for (var gi = 0; gi < clipText.groups.length; gi++) {
+    var g = clipText.groups[gi];
+    var probs = new Array(g.prompts.length), best = 0, bestI = 0;
+    for (var pi = 0; pi < g.prompts.length; pi++) {
+      var e = g.prompts[pi].emb, dot = 0;
+      for (var k = 0; k < e.length; k++) dot += emb[k] * e[k];
+      var cos = dot / norm;
+      probs[pi] = cos * scale;
+    }
+    var mx = -1e9;
+    for (var q = 0; q < probs.length; q++) if (probs[q] > mx) mx = probs[q];
+    var exps = 0;
+    for (var q2 = 0; q2 < probs.length; q2++) { probs[q2] = Math.exp(probs[q2] - mx); exps += probs[q2]; }
+    var arr = [];
+    for (var q3 = 0; q3 < probs.length; q3++) { probs[q3] /= exps; arr.push({ id: g.prompts[q3].id, p: probs[q3] }); }
+    arr.sort(function (a, b) { return b.p - a.p; });
+    groups[g.id] = arr.map(function (x) { return [x.id, Math.round(x.p * 1000) / 1000]; });
+    top[g.id] = { id: arr[0].id, p: Math.round(arr[0].p * 1000) / 1000 };
+  }
+  var t1 = performance.now();
+  return { groups: groups, top: top, ms: Math.round(t1 - t0) };
+}
+
 self.onmessage = async function (ev) {
   var d = ev.data;
   if (!d || !d.__psai) return;
@@ -325,13 +598,49 @@ self.onmessage = async function (ev) {
     var rgba = new Uint8ClampedArray(d.buf);
     var bmp = await createImageBitmap(new ImageData(rgba, w, h));
     if (d.kind === 'seg') {
-      await loadSeg();
-      var r = await runSeg(bmp);
-      try { if (bmp && bmp.close) bmp.close(); } catch (eC1) {}
-      self.postMessage({
-        __psai_r: 1, id: d.id, ok: true, kind: 'seg',
-        label: r.label, sky: r.sky, subject: r.subject, counts: r.counts, ms: r.ms
-      }, [r.label.buffer, r.sky.buffer, r.subject.buffer]);
+      try {
+        await loadSeg();
+        var r = await runSeg(bmp);
+        try { if (bmp && bmp.close) bmp.close(); } catch (eC1) {}
+        self.postMessage({
+          __psai_r: 1, id: d.id, ok: true, kind: 'seg',
+          label: r.label, sky: r.sky, subject: r.subject, counts: r.counts, ms: r.ms
+        }, [r.label.buffer, r.sky.buffer, r.subject.buffer]);
+      } catch (eSeg) {
+        self.postMessage({ __psai_r: 1, id: d.id, ok: false, error: 'seg: ' + String((eSeg && (eSeg.stack || eSeg.message)) || eSeg).slice(0, 300) });
+      }
+      return;
+    }
+    if (d.kind === 'depth') {
+      /* v18: 깊이 전용 잡 — 이 워커는 depth 모델만 올린다(잡이 끝나면 메인 스레드가 워커를 종료해 WASM 힙 회수) */
+      try {
+        await loadDepth();
+        var dep = await runDepth(bmp, w, h);
+        try { if (bmp && bmp.close) bmp.close(); } catch (eC2) {}
+        self.postMessage({
+          __psai_r: 1, id: d.id, ok: true, kind: 'depth',
+          depth: { map: dep.map, w: dep.w, h: dep.h, metrics: dep.metrics },
+          ms: { depth: dep.ms, load: depthLoadMs }
+        }, [dep.map.buffer]);
+      } catch (eDep) {
+        self.postMessage({ __psai_r: 1, id: d.id, ok: false, error: 'depth: ' + String((eDep && (eDep.stack || eDep.message)) || eDep).slice(0, 300) });
+      }
+      return;
+    }
+    if (d.kind === 'clip') {
+      /* v18: CLIP 시맨틱 전용 잡 — 이 워커는 CLIP vision 모델만 올린다 */
+      try {
+        await loadClip();
+        var clp = await runClip(bmp, w, h);
+        try { if (bmp && bmp.close) bmp.close(); } catch (eC3) {}
+        self.postMessage({
+          __psai_r: 1, id: d.id, ok: true, kind: 'clip',
+          clip: { groups: clp.groups, top: clp.top, ms: clp.ms },
+          ms: { clip: clp.ms, load: clipLoadMs }
+        });
+      } catch (eClp) {
+        self.postMessage({ __psai_r: 1, id: d.id, ok: false, error: 'clip: ' + String((eClp && (eClp.stack || eClp.message)) || eClp).slice(0, 300) });
+      }
       return;
     }
     await load();

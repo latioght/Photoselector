@@ -32,6 +32,11 @@
   'use strict';
 
   var E = window.PhotoEngine;
+  /* v18: 사용자에게 보이는 점수는 전부 -100~200 단일 체계(PSScoreScale) — 원시 0~100 지표는 내부 계산용 */
+  var SS = window.PSScoreScale;
+  function SD(v) { return SS ? SS.toDisplay(v) : Math.round((Number(v) || 0) * 3 - 100); }
+  function SD1(v) { return SS ? SS.toDisplay1(v) : Math.round(((Number(v) || 0) * 3 - 100) * 10) / 10; }
+  function dSD(d) { return Math.round((Number(d) || 0) * 3 * 10) / 10; }
   var Z = window.ZipReader;
   var X = window.PhotoExif;
   var IDB = window.PhotoStore;
@@ -64,12 +69,12 @@
   var GENRE_ORDER = E.GENRE_ORDER;
   var TAGS = ['흔들림', '초점 나감', '노출 과다', '노출 부족', '색온도 차가움', '색온도 따뜻함', '구도 아쉬움', '배경 정리', '과포화', '삼분할 OK', '구도 좋음', '셀렉 확정', '보정 필요', '재촬영'];
   var RULE_MODES = [
-    { id: 'threshold', label: '기준 점수', unit: '점 이상', def: 50, min: 30, max: 95 },
+    { id: 'threshold', label: '기준 점수', unit: '점 이상', def: 50, min: -100, max: 200 },
     { id: 'percent', label: '상위 %', unit: '%', def: 20, min: 1, max: 100 },
     { id: 'count', label: '상위 N장', unit: '장', def: 10, min: 1, max: 999 },
     { id: 'manual', label: '수동', unit: '', def: 0, min: 0, max: 0 }
   ];
-  var RULE_QUICK = [50, 75, 80, 90];
+  var RULE_QUICK = [50, 100, 125, 170];   // v18: -100~200 표시 점수 기준 (50 잘 찍는다 · 100 · 125 하이 아마추어 · 170 S)
   var SORTS = [
     { id: 'total', label: '종합 점수순' },
     { id: 'sharp', label: '초점순' },
@@ -433,7 +438,7 @@
       if (r.exif && (r.exif.model || r.exif.make)) bits.push([r.exif.make, r.exif.model].filter(Boolean).join(' '));
       if (r.exif && r.exif.date) bits.push(String(r.exif.date).slice(0, 10));
       h += '<div class="rec rec-cloud" data-id="' + esc(r.id) + '">' +
-        '<div class="rec-score grade-' + esc(r.grade || 'D') + '"><span class="sn">' + r.total + '</span><span class="gr">' + esc(r.grade || '') + '</span></div>' +
+        '<div class="rec-score grade-' + esc(r.grade || 'D') + '"><span class="sn">' + SD(r.total) + '</span><span class="gr">' + esc(r.grade || '') + '</span></div>' +
         '<div class="rec-main"><p class="rec-name">' + esc(r.name) + '<span class="rec-cloud-badge"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg>동기화' + (r.legacy ? ' · v4' : '') + '</span></p>' +
         '<p class="rec-sub">' + esc(fmtDate(r.savedAt || 0)) + (bits.length ? ' · ' + esc(bits.join(' · ')) : '') + '</p>' +
         (r.note && r.note.text ? '<p class="rec-sub rec-cloud-note">' + esc(r.note.text) + '</p>' : '') +
@@ -510,6 +515,14 @@
       if (state.rule.mode === 'threshold' && state.rule.value === 70) state.rule = { mode: 'threshold', value: 50 };
       lsSet('cfg:v5', true);
       saveRule();
+    }
+    // v18 migration: 기준 점수를 0~100 원시값에서 -100~200 표시 점수로 1회 변환 (50점은 그대로 50)
+    if (!lsGet('cfg:v18', false)) {
+      if (state.rule.mode === 'threshold' && state.rule.value >= 0 && state.rule.value <= 100) {
+        state.rule.value = SD(state.rule.value);
+        saveRule();
+      }
+      lsSet('cfg:v18', true);
     }
   }
 
@@ -770,7 +783,7 @@
     if (p.override === 'pick') return true;
     if (p.override === 'exclude') return false;
     var r = state.rule;
-    if (r.mode === 'threshold') return p.scores.total >= r.value;
+    if (r.mode === 'threshold') return SD(p.scores.total) >= r.value;
     if (r.mode === 'percent') return p.rank < Math.max(1, Math.ceil(state.photos.length * r.value / 100));
     if (r.mode === 'count') return p.rank < r.value;
     return false;
@@ -1045,7 +1058,7 @@
       var k = photoAlbumKey(p);
       var it = map.get(k);
       if (!it) { it = { key: k, count: 0, sum: 0, cover: null }; map.set(k, it); }
-      it.count++; it.sum += (p.scores ? p.scores.total : 0);
+      it.count++; it.sum += (p.scores ? SD(p.scores.total) : -100);
       if (!it.cover && p.thumb) it.cover = p.thumb;
     });
     var keys = Array.from(map.keys()).sort(function (a, b) {
@@ -1055,7 +1068,7 @@
     var items = [];
     (function () {
       var n = state.photos.length, sum = 0;
-      state.photos.forEach(function (p) { sum += (p.scores ? p.scores.total : 0); });
+      state.photos.forEach(function (p) { sum += (p.scores ? SD(p.scores.total) : -100); });
       var top = state.photos.slice().sort(function (a, b) { return (b.scores ? b.scores.total : 0) - (a.scores ? a.scores.total : 0); })[0];
       items.push({ key: 'all', label: '전체 사진', sub: '모든 앨범', count: n, avg: n ? sum / n : 0, cover: top ? top.thumb : null });
     })();
@@ -1070,7 +1083,7 @@
     return state.albums.map(function (a) {
       var list = albumPhotos(a.id);
       var sum = 0, cover = null;
-      list.forEach(function (p) { sum += (p.scores ? p.scores.total : 0); if (!cover && p.thumb) cover = p.thumb; });
+      list.forEach(function (p) { sum += (p.scores ? SD(p.scores.total) : -100); if (!cover && p.thumb) cover = p.thumb; });
       return { key: 'al:' + a.id, id: a.id, custom: true, label: a.name, sub: '내 앨범 · ' + list.length + '장', count: list.length, avg: list.length ? sum / list.length : 0, cover: cover };
     });
   }
@@ -1425,7 +1438,7 @@
   /* v7: 데스크톱 인스펙터 (점수 · 히스토그램 · EXIF · 보완점)              */
   /* ---------------------------------------------------------------- */
 
-  function fmtScore(v) { return (Math.round((Number(v) || 0) * 10) / 10).toFixed(1); }
+  function fmtScore(v) { return SD1(v).toFixed(1); }
 
   function inspectorPhoto() {
     if (state.inspectId) { var p0 = photoById(state.inspectId); if (p0) return p0; }
@@ -1457,7 +1470,7 @@
     h += '<p class="insp-sub mono">' + esc(genreLabel(g)) + (p.folder ? ' · ' + esc(shortFolder(p.folder)) : '') + (p.w ? ' · ' + p.w + '×' + p.h : '') + '</p>';
     h += '<div class="insp-parts">' + parts.map(function (pr) {
       var v = Math.max(0, Math.min(100, Number(pr[1]) || 0));
-      return '<div class="insp-part"><span class="ip-name">' + pr[0] + '</span><span class="ip-track"><i style="width:' + v.toFixed(0) + '%"></i></span><span class="ip-val mono">' + Math.round(v) + '</span></div>';
+      return '<div class="insp-part"><span class="ip-name">' + pr[0] + '</span><span class="ip-track"><i style="width:' + v.toFixed(0) + '%"></i></span><span class="ip-val mono">' + SD(pr[1]) + '</span></div>';
     }).join('') + '</div>';
     /* v17: 우측 인스펙터 — AI 비평 요약 (구조화 비평 카드와 같은 진단식) */
     if (window.PSCritique && window.PSCritique.build && p.scores) {
@@ -1569,8 +1582,8 @@
     var sel = countFilter('selected');
     var needs = countFilter('needs');
     var sum = 0;
-    state.photos.forEach(function (p) { sum += p.scores.total; });
-    var avg = n ? Math.round(sum / n) : 0;
+    state.photos.forEach(function (p) { sum += SD(p.scores.total); });
+    var avg = n ? Math.round(sum / n) : -100;
     var gf = state.genreFilter === 'all' ? '' : ' · 장면 ' + genreLabel(state.genreFilter);
     var ff = (state.folderFilter !== 'all' && dom.folderRow && !dom.folderRow.hidden)
       ? ' · 앨범 ' + (state.folderFilter === '__none__' ? '개별 선택' : albumLabel(state.folderFilter)) : '';
@@ -1705,7 +1718,7 @@
     if (!p || !p.el || !p.scores) return;
     var s = p.scores;
     var g = genreOfPhoto(p);
-    p.els.num.textContent = String(s.total);
+    p.els.num.textContent = String(SD(s.total));
     p.els.grade.textContent = s.grade;
     p.els.badge.className = 'score-badge grade-' + s.grade;
     p.els.genreTag.textContent = genreLabel(g) + (p.genreManual ? ' · 수동' : '');
@@ -1744,9 +1757,9 @@
     if (sel && p.override !== 'pick') flags += '<span class="flag-sel">셀렉</span>';
     if (warnN) flags += '<span class="flag-warn">보완 ' + warnN + '</span>';
     if (hasNote) flags += '<span class="flag-note">메모</span>';
-    if (!flags) flags = '<span>초점 ' + s.sharp + ' · 색감 ' + s.color + '</span>';
+    if (!flags) flags = '<span>초점 ' + SD(s.sharp) + ' · 색감 ' + SD(s.color) + '</span>';
     p.els.flags.innerHTML = flags;
-    p.el.setAttribute('aria-label', p.name + ' · ' + s.total + '점 ' + s.grade + ' · ' + genreLabel(g) + (p.folder ? ' · 폴더 ' + p.folder : '') + (inBurst ? (p.burstBest ? ' · 연사 추천 1등' : ' · 연사 ' + p.burstSize + '장 중 ' + p.burstRankInGroup + '위') : '') + (sel ? ' · 셀렉됨' : '') + (p.override === 'exclude' ? ' · 제외됨' : ''));
+    p.el.setAttribute('aria-label', p.name + ' · ' + SD(s.total) + '점 ' + s.grade + ' · ' + genreLabel(g) + (p.folder ? ' · 폴더 ' + p.folder : '') + (inBurst ? (p.burstBest ? ' · 연사 추천 1등' : ' · 연사 ' + p.burstSize + '장 중 ' + p.burstRankInGroup + '위') : '') + (sel ? ' · 셀렉됨' : '') + (p.override === 'exclude' ? ' · 제외됨' : ''));
   }
 
   function toggleOverride(p, mode) {
@@ -3415,7 +3428,7 @@
     }
     var st = c30.strengths || [], im = c30.improvements || [];
     function li(it, cls) {
-      return '<li class="comp-top-item ' + cls + '"><span class="ct-label">' + esc(it.label) + '</span><span class="ct-score mono">' + it.score + '</span><span class="ct-note">' + esc(it.note) + '</span></li>';
+      return '<li class="comp-top-item ' + cls + '"><span class="ct-label">' + esc(it.label) + '</span><span class="ct-score mono">' + SD(it.score) + '</span><span class="ct-note">' + esc(it.note) + '</span></li>';
     }
     var sh = '<div class="comp-tops">';
     sh += '<div class="comp-col"><h4 class="comp-h good">구도 강점 TOP 3</h4><ul>' + (st.length ? st.map(function (it) { return li(it, 'good'); }).join('') : '<li class="comp-top-item">—</li>') + '</ul></div>';
@@ -3428,14 +3441,14 @@
     c30.items.forEach(function (it, i) {
       var cls = subFillClass(it.score);
       lh += '<li class="sub comp-item">' +
-        '<div class="sub-top"><span class="sub-label"><span class="ci-num mono">' + (i + 1) + '</span>' + esc(it.label) + '</span><span class="sub-val ' + cls + '">' + it.score + '</span></div>' +
+        '<div class="sub-top"><span class="sub-label"><span class="ci-num mono">' + (i + 1) + '</span>' + esc(it.label) + '</span><span class="sub-val ' + cls + '">' + SD(it.score) + '</span></div>' +
         '<div class="sub-bar"><div class="sub-fill' + cls + '" style="width:' + Math.max(2, it.score) + '%"></div></div>' +
         '<p class="sub-raw mono">' + esc(it.raw) + '</p>' +
         '<p class="sub-note">' + esc(it.note) + '</p>' +
         '</li>';
     });
     listBox.innerHTML = lh;
-    if (dom.compSummary) dom.compSummary.textContent = '30지표 · 구조 ' + c30.structure + ' · 균형 ' + c30.balance + ' · 정리 ' + c30.hygiene + ' · 공간 ' + c30.space;
+    if (dom.compSummary) dom.compSummary.textContent = '30지표 · 구조 ' + SD(c30.structure) + ' · 균형 ' + SD(c30.balance) + ' · 정리 ' + SD(c30.hygiene) + ' · 공간 ' + SD(c30.space);
     if (dom.compCount) dom.compCount.textContent = c30.items.length + '개';
   }
 
@@ -3449,9 +3462,91 @@
       id: id, name: (photo && photo.name) || (rec && rec.name) || '', w: photo ? photo.w : rec && rec.w, h: photo ? photo.h : rec && rec.h,
       raw: raw, scores: scores, recipe: recipe, expert: expert, diag: diag,
       exif: exif, genre: genre, genreName: genreLabel(genre),
-      aiVision: raw && raw.aiVision, aiSeg: raw && raw.aiSeg, photo: photo
+      aiVision: raw && raw.aiVision, aiSeg: raw && raw.aiSeg,
+      aiDepth: raw && raw.aiDepth, aiClip: raw && raw.aiClip, photo: photo
     };
     try { window.PSCritique.render(dom.dCritiqueCard, ctx); } catch (eC) { if (window.console) console.warn('critique render', eC); }
+    renderDetailAiDeep(photo, rec, raw);
+  }
+
+  /* v18: 깊이(Depth Anything V2) 64×64 맵 + 레이어 · CLIP 시맨틱을 상세 화면 카드에 그린다 */
+  function renderDetailAiDeep(photo, rec, raw) {
+    var box = document.getElementById('dDeepCard');
+    if (!box) return;
+    var id = photo ? photo.id : (rec && rec.id);
+    var depth = raw && raw.aiDepth && raw.aiDepth.ok ? raw.aiDepth : null;
+    var clip = raw && raw.aiClip && raw.aiClip.ok ? raw.aiClip : null;
+    var cached = (id && window.PSAIVision && window.PSAIVision.cachedDeep) ? window.PSAIVision.cachedDeep(id) : null;
+    countAIDeep();
+    if (!depth && !clip) {
+      box.hidden = false;
+      box.innerHTML = '<div class="ai-deep-head"><span class="ai-deep-title">깊이 · 시맨틱 AI</span><span class="ai-deep-sub mono">Depth Anything V2 · CLIP ViT-B/32</span></div>' +
+        '<p class="ai-deep-wait">이 미러의 깊이·시맨틱을 계산하는 중… (온디바이스 · 첫 분석은 모델 로드로 몇 초 걸려요)</p>';
+      return;
+    }
+    box.hidden = false;
+    var h = '<div class="ai-deep-head"><span class="ai-deep-title">깊이 · 시맨틱 AI</span><span class="ai-deep-sub mono">' +
+      (depth ? 'Depth Anything V2 Small' : '') + (depth && clip ? ' · ' : '') + (clip ? 'CLIP ViT-B/32' : '') + '</span></div>';
+    if (depth) {
+      h += '<div class="ai-depth-wrap">';
+      h += '<div class="ai-depth-map"><canvas id="dDepthCanvas" width="64" height="64" aria-label="단안 깊이 맵 (밝을수록 가까움)"></canvas><span class="ai-depth-leg"><i>가까움</i><i>멂</i></span></div>';
+      h += '<div class="ai-depth-stats">';
+      h += '<div class="ai-layer-bar" aria-label="깊이 레이어 비율"><span class="ai-lay near" style="width:' + depth.nearPct + '%" title="근경 ' + depth.nearPct + '%"></span><span class="ai-lay mid" style="width:' + depth.midPct + '%" title="중경 ' + depth.midPct + '%"></span><span class="ai-lay far" style="width:' + depth.farPct + '%" title="원경·하늘 ' + depth.farPct + '%"></span></div>';
+      h += '<ul class="ai-depth-list">' +
+        '<li><b>근경</b> ' + depth.nearPct + '% · <b>중경</b> ' + depth.midPct + '% · <b>원경</b> ' + depth.farPct + '%</li>' +
+        '<li><b>원근 기울기</b> ' + (depth.perspective >= 0 ? '+' : '') + depth.perspective + ' · <b>깊이 대비</b> ' + depth.contrast + '</li>' +
+        '<li><b>중심 근접도</b> ' + (depth.centerDelta >= 0 ? '+' : '') + depth.centerDelta + ' · <b>레이어 경계</b> ' + depth.seam + '</li>' +
+        (depth.hotspot ? '<li><b>가까운 영역 무게중심</b> (' + Math.round(depth.hotspot.x * 100) + '%, ' + Math.round(depth.hotspot.y * 100) + '%) · ' + depth.hotspot.areaPct + '%</li>' : '') +
+        (depth.subjectLift != null ? '<li><b>피사체 깊이 분리</b> ' + (depth.subjectLift >= 0 ? '+' : '') + depth.subjectLift + ' (피사체가 배경보다 ' + (depth.subjectLift >= 0 ? '가까움' : '멂') + ')</li>' : '') +
+        '<li class="mono">' + (depth.ms || 0) + 'ms' + (depth.loadMs ? ' · 로드 ' + depth.loadMs + 'ms' : '') + '</li></ul>';
+      h += '</div></div>';
+    }
+    if (clip) {
+      h += '<div class="ai-sem">';
+      h += '<p class="ai-sem-impr"><b>인상</b> — ' + esc(clip.imp.light ? clip.imp.light.ko : '—') + ' 빛 · ' + esc(clip.imp.comp ? clip.imp.comp.ko : '—') + ' · ' + esc(clip.imp.color ? clip.imp.color.ko : '—') + ' 색감</p>';
+      h += '<p class="ai-sem-mood"><b>분위기</b> — ' + (clip.moods || []).map(function (m) { return esc(m.ko) + ' ' + Math.round(m.p * 100) + '%'; }).join(' · ') + '</p>';
+      h += '<p class="ai-sem-row"><span class="ai-sem-chip">전문가 인상 ' + Math.round(clip.pro * 100) + '%</span><span class="ai-sem-chip">스냅 느낌 ' + Math.round(clip.amateur * 100) + '%</span>' +
+        '<span class="ai-sem-chip">빛 ' + Math.round(clip.lightGood * 100) + '%</span><span class="ai-sem-chip">구도 ' + Math.round(clip.compGood * 100) + '%</span>' +
+        '<span class="ai-sem-chip">장르 ' + esc(clip.imp.genre ? clip.imp.genre.ko : '—') + ' ' + Math.round((clip.imp.genre ? clip.imp.genre.p : 0) * 100) + '%</span>' +
+        '<span class="ai-sem-chip">독창성 ' + esc(clip.imp.original ? clip.imp.original.ko : '—') + '</span></div>';
+      h += '<p class="ai-sem-note">CLIP zero-shot(사전 계산 텍스트 프롬프트 78개 · 그룹별 softmax)의 의미 해석 — 미학 점수의 정답이 아니라 참고 신호입니다.</p>';
+      h += '</div>';
+    }
+    box.innerHTML = h;
+    if (depth && cached && cached.map) {
+      var cv = document.getElementById('dDepthCanvas');
+      if (cv) {
+        var cx = cv.getContext('2d');
+        var img = cx.createImageData(64, 64);
+        for (var i = 0; i < 64 * 64; i++) {
+          var v = cached.map[i];
+          // 가까울수록 밝고 따뜻하게(amber), 멀수록 어둡고 파랗게
+          img.data[i * 4] = Math.min(255, 40 + v * 0.95);
+          img.data[i * 4 + 1] = Math.min(255, 30 + v * 0.72);
+          img.data[i * 4 + 2] = Math.min(255, 60 + (255 - v) * 0.55);
+          img.data[i * 4 + 3] = 255;
+        }
+        cx.putImageData(img, 0, 0);
+      }
+    }
+  }
+  function countAIDeep() {
+    /* 상세 카드의 깊이·시맨틱 준비 상태 표시(간단 카운트) */
+  }
+
+  /* v18: 깊이 + CLIP 시맨틱을 상세를 열 때 백그라운드 계산 (캐시 LRU 8 · heavy 워커 직렬) */
+  function maybeDeep(id, raw) {
+    if (!window.PSAIVision || !window.PSAIVision.deepFor || !id) return;
+    if (detail) { if (detail._deepFor === id) return; detail._deepFor = id; }
+    if (window.PSAIVision.cachedDeep && window.PSAIVision.cachedDeep(id)) { try { renderDetailAiDeep(detail && detail.id === id ? photoById(id) : null, null, raw); } catch (e0) {} return; }
+    if (raw && raw.aiDepth && raw.aiDepth.ok && raw.aiClip && raw.aiClip.ok) return;   // 이미 저장된 요약 있음(맵은 캐시에 없음)
+    setTimeout(function () {
+      if (!detail || detail.id !== id) return;
+      window.PSAIVision.deepFor(id).then(function (r) {
+        if (!r || !r.ok) return;
+        if (detail && detail.id === id) { try { renderDetail(); } catch (e1) {} }
+      }).catch(function () {});
+    }, 120);
   }
 
   /* 상세를 열 때 사진 1장만 세그멘테이션 요약을 백그라운드 계산 (마스크·비평에 활용, 캐시됨) */
@@ -3583,7 +3678,7 @@
   function renderDetailHero(photo, rec, raw, scores, recipe, expert, genre, diag) {
     if (!dom.dHeroScore) return;
     var id = photo ? photo.id : (rec && rec.id);
-    var total = scores.total;
+    var total = SD(scores.total);
     dom.dHeroScore.textContent = String(total);
     dom.dHeroScore.className = 'd-hero-score mono grade-' + scores.grade;
     dom.dHeroGrade.textContent = scores.grade + '등급';
@@ -3815,13 +3910,13 @@
 
     dom.dTitle.textContent = name;
     dom.dDims.textContent = (w && h) ? (w + '×' + h + (size ? ' · ' + fmtBytes(size) : '')) : '';
-    dom.dTotal.textContent = String(scores.total);
+    dom.dTotal.textContent = String(SD(scores.total));
     dom.dGrade.textContent = scores.grade;
     dom.dBigScore.className = 'big-score grade-' + scores.grade;
 
     var gi = E.gradeInfo(scores.grade);
     var giTxt = gi.range + ' ' + gi.title + ' — ' + gi.desc;
-    if (scores.appliedCap != null) giTxt += ' · 상한 ' + scores.appliedCap + '점 적용';
+    if (scores.appliedCap != null) giTxt += ' · 상한 ' + SD(scores.appliedCap) + '점 적용';
     dom.dGradeInfo.textContent = giTxt;
 
     var isSel;
@@ -3912,9 +4007,9 @@
       var btxt = '연사 그룹 ' + (photo.burstGroup + 1) + ' · ' + photo.burstSize + '장 중 <b>' + photo.burstRankInGroup + '위</b>' +
         (photo.burstBest ? ' — <b>추천 1등</b>' : ' · 추천 1등: ' + esc(grp.bestName || ''));
       if (bestP && !photo.burstBest) {
-        var dT = photo.scores.total - bestP.scores.total;
-        var dS = photo.scores.sharp - bestP.scores.sharp;
-        var dE = photo.scores.exposure - bestP.scores.exposure;
+        var dT = dSD(photo.scores.total - bestP.scores.total);
+        var dS = dSD(photo.scores.sharp - bestP.scores.sharp);
+        var dE = dSD(photo.scores.exposure - bestP.scores.exposure);
         btxt += '<br><span class="diff">베스트 대비 종합 ' + (dT > 0 ? '+' : '') + dT + ' · 초점 ' + (dS > 0 ? '+' : '') + dS + ' · 노출 ' + (dE > 0 ? '+' : '') + dE + '</span>';
       } else if (bestP) {
         btxt += '<br><span class="diff">그룹 안에서 종합점수·초점·노출 기준 가장 좋은 컷</span>';
@@ -3957,7 +4052,7 @@
         '<div class="metric">' +
         '<span class="m-name">' + LABELS[m] + '</span>' +
         '<div class="m-bar"><div class="m-fill' + cls + '" style="width:' + Math.max(2, v) + '%"></div></div>' +
-        '<span class="m-val">' + v + '</span>' +
+        '<span class="m-val">' + SD(v) + '</span>' +
         '<span class="m-detail">가중치 ' + wtxt + ' · 세부 ' + sub.length + '항목</span>' +
         '</div>';
       if (sub.length) {
@@ -3965,7 +4060,7 @@
         sub.forEach(function (it) {
           var icls = subFillClass(it.score);
           mh += '<li class="sub">' +
-            '<div class="sub-top"><span class="sub-label">' + esc(it.label) + '</span><span class="sub-val ' + icls + '">' + it.score + '</span></div>' +
+            '<div class="sub-top"><span class="sub-label">' + esc(it.label) + '</span><span class="sub-val ' + icls + '">' + SD(it.score) + '</span></div>' +
             '<div class="sub-bar"><div class="sub-fill' + icls + '" style="width:' + Math.max(2, it.score) + '%"></div></div>' +
             '<p class="sub-raw mono">' + esc(it.raw) + '</p>' +
             '<p class="sub-note">' + esc(it.note) + '</p>' +
@@ -4018,6 +4113,8 @@
     try { renderRatingUI(photo); } catch (eRt) {}
     try { renderFilmstrip(); } catch (eFs) {}
     try { if (photo) maybeSegment(photo.id, raw); } catch (eSg) {}
+    try { if (photo) maybeDeep(photo.id, raw); } catch (eDp) {}
+    try { if (photo) renderDetailAiDeep(photo, rec, raw); } catch (eDp2) {}
     if (detail._zoomFor !== detail.id) { detail._zoomFor = detail.id; detail.zoom = 1; detail.zx = 0; detail.zy = 0; try { detailZoomApply(); } catch (eZ) {} }
 
     // v9: 내 앨범 칩 (담기/빼기 토글 + 새 앨범)
@@ -4065,7 +4162,7 @@
     dom.recEmpty.hidden = recs.length > 0;
     var sum = 0, pickN = 0;
     recs.forEach(function (r) {
-      sum += r.scores ? r.scores.total : 0;
+      sum += r.scores ? SD(r.scores.total) : 0;
       if (r.override === 'pick') pickN++;
     });
     var ts = thumbStatsNow();
@@ -4100,7 +4197,7 @@
       row.dataset.id = rec.id;
       row.setAttribute('role', 'button');
       row.innerHTML =
-        '<div class="rec-score grade-' + sc.grade + '"><span class="sn">' + sc.total + '</span><span class="gr">' + sc.grade + '</span></div>' +
+        '<div class="rec-score grade-' + sc.grade + '"><span class="sn">' + SD(sc.total) + '</span><span class="gr">' + sc.grade + '</span></div>' +
         '<div class="rec-main"><p class="rec-name">' + esc(rec.name) + '</p>' +
         '<p class="rec-sub">' + esc(fmtDate(rec.savedAt || 0)) + (bits.length ? ' · ' + esc(bits.join(' · ')) : '') + '</p></div>' +
         '<button type="button" class="rec-del" data-del="' + esc(rec.id) + '">삭제</button>';
@@ -4139,8 +4236,8 @@
         p.name, p.folder || '', sel ? 'Y' : 'N', p.override === 'pick' ? '픽' : (p.override === 'exclude' ? '제외' : ''),
         genreLabel(g) + (p.genreManual ? ' (수동)' : ''),
         genreLabel(autoGenreOf(p.raw)), autoConfOf(p.raw),
-        sc.total, sc.grade, gradeLine(sc.grade),
-        sc.sharp, sc.exposure, sc.composition, sc.color, sc.wb, sc.mood != null ? sc.mood : '',
+        SD(sc.total), sc.grade, gradeLine(sc.grade),
+        SD(sc.sharp), SD(sc.exposure), SD(sc.composition), SD(sc.color), SD(sc.wb), sc.mood != null ? SD(sc.mood) : '',
         (X && X.fullChip) ? X.fullChip(exP) : '',
         (exP && (exP.dateTimeText || exP.dateIso)) || (p.takenMs ? (fmtDayTime(p.takenMs) + (p.takenSrc === 'exif' ? ' (EXIF)' : p.takenSrc === 'mtime' ? ' (파일 수정일)' : ' (가져온 시각)')) : ''),
         gpsTxt, envTxt, albTxt,
@@ -4174,12 +4271,12 @@
       lines.push('━━ ' + g.name + ' ' + g.items.length + '장 ━━');
       g.items.forEach(function (p) {
         var gid = genreOfPhoto(p);
-        lines.push('[' + p.scores.total + '점 ' + p.scores.grade + '] ' + p.name + ' — ' + genreLabel(gid) + (p.genreManual ? ' (수동)' : '') + ' · 자동 ' + genreLabel(autoGenreOf(p.raw)) + ' ' + autoConfOf(p.raw) + '%');
+        lines.push('[' + SD(p.scores.total) + '점 ' + p.scores.grade + '] ' + p.name + ' — ' + genreLabel(gid) + (p.genreManual ? ' (수동)' : '') + ' · 자동 ' + genreLabel(autoGenreOf(p.raw)) + ' ' + autoConfOf(p.raw) + '%');
         if (p.folder) lines.push('  폴더: ' + p.folder);
         if (p.raw && p.raw.subtags && p.raw.subtags.length) lines.push('  자동 서브태그: ' + p.raw.subtags.join(', '));
         if (p.burstGroup != null) lines.push('  연사 그룹: ' + (p.burstGroup + 1) + '번 · ' + p.burstSize + '장 중 ' + p.burstRankInGroup + '위' + (p.burstBest ? ' (추천 1등)' : ''));
         lines.push('  등급기준: ' + gradeLine(p.scores.grade));
-        lines.push('  세부점수: 초점 ' + p.scores.sharp + ' · 노출 ' + p.scores.exposure + ' · 구도 ' + p.scores.composition + ' · 색감 ' + p.scores.color + ' · 색온도 ' + p.scores.wb + ' · 감성 ' + (p.scores.mood != null ? p.scores.mood : '—'));
+        lines.push('  세부점수: 초점 ' + SD(p.scores.sharp) + ' · 노출 ' + SD(p.scores.exposure) + ' · 구도 ' + SD(p.scores.composition) + ' · 색감 ' + SD(p.scores.color) + ' · 색온도 ' + SD(p.scores.wb) + ' · 감성 ' + (p.scores.mood != null ? SD(p.scores.mood) : '—'));
         var ex1 = p.exif || (p.raw && p.raw.exif);
         if (ex1 && ex1.found && X && X.fullChip) lines.push('  EXIF: ' + X.fullChip(ex1));
         if (ex1 && ex1.found) {
@@ -4190,7 +4287,7 @@
         if (p.albums && p.albums.length) { var pabN = p.albums.map(function (aid) { var a = albumById(aid); return a ? a.name : ''; }).filter(Boolean); if (pabN.length) lines.push('  내 앨범: ' + pabN.join(', ')); }
         var c30 = p.raw && p.raw.comp30;
         if (c30 && c30.items) {
-          lines.push('  구도 30지표 — 강점: ' + (c30.strengths || []).map(function (it) { return it.label + ' ' + it.score; }).join(', ') + ' / 개선: ' + ((c30.improvements && c30.improvements.length) ? c30.improvements.map(function (it) { return it.label + ' ' + it.score; }).join(', ') : '없음'));
+          lines.push('  구도 30지표 — 강점: ' + (c30.strengths || []).map(function (it) { return it.label + ' ' + SD(it.score); }).join(', ') + ' / 개선: ' + ((c30.improvements && c30.improvements.length) ? c30.improvements.map(function (it) { return it.label + ' ' + SD(it.score); }).join(', ') : '없음'));
           if (c30.crop && c30.crop.text) lines.push('  크롭 제안: ' + c30.crop.text);
         }
         if (p.raw && p.raw.style && p.raw.style.tags && p.raw.style.tags.length) lines.push('  스타일: ' + p.raw.style.tags.join(' · '));
@@ -4312,18 +4409,18 @@
       g.members.forEach(function (id) {
         var p = photoById(id);
         if (!p) return;
-        var dT = best ? p.scores.total - best.scores.total : 0;
-        var dS = best ? p.scores.sharp - best.scores.sharp : 0;
-        var dE = best ? p.scores.exposure - best.scores.exposure : 0;
+        var dT = best ? dSD(p.scores.total - best.scores.total) : 0;
+        var dS = best ? dSD(p.scores.sharp - best.scores.sharp) : 0;
+        var dE = best ? dSD(p.scores.exposure - best.scores.exposure) : 0;
         var delta = p.burstBest ? '그룹 베스트' :
           ('종합 ' + (dT > 0 ? '+' : '') + dT + ' · 초점 ' + (dS > 0 ? '+' : '') + dS + ' · 노출 ' + (dE > 0 ? '+' : '') + dE);
-        h += '<div class="bcard' + (p.burstBest ? ' is-best' : '') + '" role="button" tabindex="0" data-id="' + esc(p.id) + '" data-group="' + x.i + '" aria-label="' + esc(p.name + ' · ' + p.scores.total + '점 ' + p.scores.grade + (p.burstBest ? ' · 추천 1등' : '')) + '">' +
+        h += '<div class="bcard' + (p.burstBest ? ' is-best' : '') + '" role="button" tabindex="0" data-id="' + esc(p.id) + '" data-group="' + x.i + '" aria-label="' + esc(p.name + ' · ' + SD(p.scores.total) + '점 ' + p.scores.grade + (p.burstBest ? ' · 추천 1등' : '')) + '">' +
           '<div class="bthumb"><img src="' + p.thumb + '" alt="" loading="lazy" decoding="async" draggable="false">' +
-          '<span class="bscore">' + p.scores.total + ' ' + p.scores.grade + '</span>' +
+          '<span class="bscore">' + SD(p.scores.total) + ' ' + p.scores.grade + '</span>' +
           (p.burstBest ? '<span class="bbest">추천 1등</span>' : '') + '</div>' +
           '<div class="bbody"><p class="bname">' + esc(p.name) + '</p>' +
           '<p class="bdelta">' + delta + '</p>' +
-          '<p class="bmeta">초점 ' + p.scores.sharp + ' · 노출 ' + p.scores.exposure + ' · 구도 ' + p.scores.composition + ' · 색감 ' + p.scores.color + '</p></div></div>';
+          '<p class="bmeta">초점 ' + SD(p.scores.sharp) + ' · 노출 ' + SD(p.scores.exposure) + ' · 구도 ' + SD(p.scores.composition) + ' · 색감 ' + SD(p.scores.color) + '</p></div></div>';
       });
       h += '</div></section>';
     });
@@ -4400,8 +4497,8 @@
       var isThr = state.rule.mode === 'threshold';
       dom.ruleSlider.hidden = !isThr;
       if (isThr) {
-        dom.ruleSlider.min = String(mode && mode.min != null ? mode.min : 60);
-        dom.ruleSlider.max = String(mode && mode.max != null ? mode.max : 95);
+        dom.ruleSlider.min = String(mode && mode.min != null ? mode.min : -100);
+        dom.ruleSlider.max = String(mode && mode.max != null ? mode.max : 200);
         dom.ruleSlider.value = String(state.rule.value);
       }
     }
@@ -4594,6 +4691,7 @@
   }
 
   function switchTab(tab) {
+    if (tab === 'editor') { return openEditorTab(); }
     state.tab = tab;
     var isAnalyze = tab === 'analyze', isStudio = tab === 'studio', isRecords = tab === 'records', isInsta = tab === 'insta';
     var isReport = tab === 'report', isSettings = tab === 'settings', isInsights = tab === 'insights';
@@ -4745,6 +4843,7 @@
       if (dom.libMenu && !dom.libMenu.hidden && !(ev.target.closest && ev.target.closest('#libActions'))) dom.libMenu.hidden = true;
     });
     if (dom.libDupBtn) dom.libDupBtn.addEventListener('click', function () {
+      closeFilterSheet();
       var panel = document.getElementById('stPanelDup');
       if (!panel) return;
       panel.hidden = !panel.hidden;
@@ -4754,6 +4853,7 @@
       }
     });
     if (dom.libSearchBtn) dom.libSearchBtn.addEventListener('click', function () {
+      closeFilterSheet();
       switchTab('insights');
       var card = document.getElementById('searchCard');
       if (card && card.scrollIntoView) { try { card.scrollIntoView({ block: 'start' }); } catch (eC) {} }
@@ -4765,6 +4865,10 @@
       var b = dom.dToolStrip ? dom.dToolStrip.querySelector('[data-dstrip="develop"]') : null;
       if (b) b.click();
       if (dom.lrTonePanel) { try { dom.lrTonePanel.scrollIntoView({ block: 'center' }); } catch (eE) {} }
+    });
+    if (dom.dHeroCritique) dom.dHeroCritique.addEventListener('click', function () {
+      var c = document.getElementById('dCritiqueCard');
+      if (c && c.scrollIntoView) { try { c.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (eC0) { try { c.scrollIntoView(); } catch (eC1) {} } }
     });
     if (dom.dHeroFrame) dom.dHeroFrame.addEventListener('click', function () {
       var b = dom.dToolStrip ? dom.dToolStrip.querySelector('[data-dstrip="frame"]') : null;
@@ -5241,6 +5345,11 @@
         try { refreshDetailCritique(); } catch (eR) {}
       }
     });
+    window.addEventListener('ps-aideep', function (ev) {
+      if (detail && ev && ev.detail && ev.detail.photoId === detail.id) {
+        try { renderDetail(); } catch (eD1) {}
+      }
+    });
     dom.dPick.addEventListener('click', function () { detailOverride('pick'); });
     dom.dExcl.addEventListener('click', function () { detailOverride('exclude'); });
     dom.dPrev.addEventListener('click', function () { detailGo(-1); });
@@ -5379,7 +5488,7 @@
       'albumBackdrop', 'albumSheetTitle', 'albumSheetNote', 'albumSheetList', 'albumNewName', 'albumNewCreate', 'albumSheetClose', 'albumSheetDone',
       'dExpertBox', 'dExpertWhy', 'dExpertGood', 'dExpertFixes', 'dAlbumBox', 'dAlbums', 'dAlbumCount',
       'viewInsights', 'libAddBtn', 'libFolderZipBtn', 'libMenu', 'libMenuFolder', 'libMenuZip', 'libDupBtn', 'libSearchBtn',
-      'dHeroScore', 'dHeroGrade', 'dHeroGenre', 'dHeroScene', 'dHeroLine', 'dHeroDetail', 'dHeroFixes', 'dHeroEdit', 'dHeroFrame', 'dHeroBurst',
+      'dHeroScore', 'dHeroGrade', 'dHeroGenre', 'dHeroScene', 'dHeroLine', 'dHeroDetail', 'dHeroFixes', 'dHeroCritique', 'dHeroEdit', 'dHeroFrame', 'dHeroBurst',
       'dCritiqueCard', 'dHeroRating', 'dFilmstrip', 'dZoomBtn', 'dCompareLine',
       'dExtMeta', 'dExtMetrics', 'dExtRel', 'lrTonePanel',
       'storUsageTag', 'storPhotos', 'storThumbs', 'storViews', 'storEstimate', 'storRefresh', 'storCleanViews', 'storCleanAll', 'storLog'
@@ -5691,6 +5800,18 @@
         if (!p || !summary) return false;
         p.raw = p.raw || {};
         p.raw.aiSeg = summary;
+        persistPhoto(p, { silent: true, bulk: true });
+        return true;
+      },
+      /* v18: 깊이·CLIP 요약을 사진 raw 에 저장(64×64 깊이맵 픽셀은 메모리 캐시에만) */
+      setAiDeep: function (photoId, summary) {
+        var p = photoById(photoId);
+        if (!p || !summary) return false;
+        p.raw = p.raw || {};
+        var changed = false;
+        if (summary.depth && summary.depth.ok) { p.raw.aiDepth = summary.depth; changed = true; }
+        if (summary.clip && summary.clip.ok) { p.raw.aiClip = summary.clip; changed = true; }
+        if (!changed) return false;
         persistPhoto(p, { silent: true, bulk: true });
         return true;
       },

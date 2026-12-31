@@ -97,11 +97,11 @@
   /* v5 honest grading: 전문가 100 · 하이 아마추어 80 · 잘 찍는다 50 */
   var GRADE_CUTS = { S: 90, A: 75, B: 50, C: 30 };
   var GRADE_INFO = {
-    S: { id: 'S', range: '90–100', title: '전문가·작가·공모전 대상급', desc: '기술·감성·구도가 모두 최상급 — 프로 작가·공모전 수상 후보' },
-    A: { id: 'A', range: '75–89', title: '하이 아마추어 (80점 기준)', desc: '포트폴리오·상업 납품 가능 — 프로가 다듬으면 바로 쓸 수준' },
-    B: { id: 'B', range: '50–74', title: '잘 찍는다 (50점 기준)', desc: 'SNS·일상 베스트, 감각 있음 — 조금만 다듬으면 훌륭해요' },
-    C: { id: 'C', range: '30–49', title: '보통 스냅', desc: '구도·노출·보정 개선 필요' },
-    D: { id: 'D', range: '0–29', title: '결함 명확', desc: '초점 미스·심한 흔들림·복구 어려움 — 제외 권장' }
+    S: { id: 'S', range: '170–200', title: '전문가·작가·공모전 대상급', desc: '기술·감성·구도가 모두 최상급 — 프로 작가·공모전 수상 후보' },
+    A: { id: 'A', range: '125–169', title: '하이 아마추어 (140 기준)', desc: '포트폴리오·상업 납품 가능 — 프로가 다듬으면 바로 쓸 수준' },
+    B: { id: 'B', range: '50–124', title: '잘 찍는다 (50 기준)', desc: 'SNS·일상 베스트, 감각 있음 — 조금만 다듬으면 훌륭해요' },
+    C: { id: 'C', range: '−10–49', title: '보통 스냅', desc: '구도·노출·보정 개선 필요' },
+    D: { id: 'D', range: '−100–−11', title: '결함 명확', desc: '초점 미스·심한 흔들림·복구 어려움 — 제외 권장' }
   };
   var GRADE_ORDER = ['S', 'A', 'B', 'C', 'D'];
 
@@ -114,6 +114,13 @@
   ];
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  /* v18: 화면·코멘트에 보이는 점수는 -100~200 단일 체계(PSScoreScale.toDisplay)로만 표기한다.
+   * 원시 0~100 지표는 내부 계산용으로 그대로 두고, 문자열에 넣을 때만 SD( ) 를 거친다. */
+  function SD(v) {
+    var sc = (typeof globalThis !== 'undefined' && globalThis.PSScoreScale) ? globalThis.PSScoreScale : null;
+    if (sc && sc.toDisplay) return sc.toDisplay(v);
+    return Math.round(clamp(Number(v) || 0, 0, 100) * 3 - 100);
+  }
   function ramp(v, lo, hi) { if (hi === lo) return v >= hi ? 1 : 0; return clamp((v - lo) / (hi - lo), 0, 1); }
   function logMap(v, lo, hi) {
     var lv = Math.log10(Math.max(0, v) + 1);
@@ -123,7 +130,11 @@
   function gradeOf(total) {
     return total >= GRADE_CUTS.S ? 'S' : total >= GRADE_CUTS.A ? 'A' : total >= GRADE_CUTS.B ? 'B' : total >= GRADE_CUTS.C ? 'C' : 'D';
   }
-  function gradeInfo(g) { return GRADE_INFO[g] || GRADE_INFO.D; }
+  function gradeInfo(g) {
+    var sc = (typeof globalThis !== 'undefined' && globalThis.PSScoreScale) ? globalThis.PSScoreScale : null;
+    if (sc && sc.gradeInfo) return sc.gradeInfo(g);
+    return GRADE_INFO[g] || GRADE_INFO.D;
+  }
   function fmtInt(n) {
     var s = String(Math.round(n));
     return s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -3747,9 +3758,9 @@
     var ex = raw.exposure, cp = raw.composition, sh = raw.sharp;
     var protHi = Math.max(st.silhouette || 0, st.highContrast || 0, (st.highKey || 0) * 0.85);
     var protLo = Math.max(st.silhouette || 0, st.highContrast || 0, (st.lowKey || 0) * 0.85);
-    if (ms.sharp < 26) caps.push({ cap: 29, reason: '심각한 초점 나감·흔들림 (초점 ' + Math.round(ms.sharp) + '점)' });
-    else if (ms.sharp < 38) caps.push({ cap: 42, reason: '초점·흔들림 결함 (초점 ' + Math.round(ms.sharp) + '점)' });
-    else if (ms.sharp < 48 && (st.silhouette || 0) < 0.5) caps.push({ cap: 58, reason: '선명도 부족 (초점 ' + Math.round(ms.sharp) + '점)' });
+    if (ms.sharp < 26) caps.push({ cap: 29, reason: '심각한 초점 나감·흔들림 (초점 ' + SD(ms.sharp) + '점)' });
+    else if (ms.sharp < 38) caps.push({ cap: 42, reason: '초점·흔들림 결함 (초점 ' + SD(ms.sharp) + '점)' });
+    else if (ms.sharp < 48 && (st.silhouette || 0) < 0.5) caps.push({ cap: 58, reason: '선명도 부족 (초점 ' + SD(ms.sharp) + '점)' });
     /* v7: high-ISO noise tolerance — a deliberate ISO 3200+ low-light exposure may keep more grain */
     var exifCap = (raw.exif && raw.exif.found) ? raw.exif : null;
     var isoTolCap = 0;
@@ -3823,8 +3834,8 @@
       if (v < 72 && strengths.length >= 1) continue;
       var sub = (scores.subs && scores.subs[m] && scores.subs[m].items) ? scores.subs[m].items.slice() : [];
       var bestSub = sub.sort(function (a, b) { return b.score - a.score; })[0];
-      var line = names[m] + ' ' + Math.round(v) + '점';
-      if (bestSub) line += ' — ' + bestSub.label + ' ' + bestSub.score + '점 (' + bestSub.raw + ')';
+      var line = names[m] + ' ' + SD(v) + '점';
+      if (bestSub) line += ' — ' + bestSub.label + ' ' + SD(bestSub.score) + '점 (' + bestSub.raw + ')';
       else line += ' — ' + metricDetail(raw, m);
       if (m === 'sharp' && raw.exif && raw.exif.found) {
         var exb = [];
@@ -3838,7 +3849,7 @@
     var rec = buildRecipe(raw, scores) || [];
     var fixes = [];
     for (var k = 0; k < rec.length && k < 3; k++) fixes.push((k + 1) + '. ' + rec[k].title + ': ' + rec[k].action + ' — ' + rec[k].why);
-    var why = '종합 ' + scores.total + '점(' + scores.grade + ') = 지표 가중 ' + scores.weighted + '점 − 약점 감점 ' + scores.penalty + ' + 보너스 ' + scores.bonus + (scores.appliedCap != null ? ' → 상한 ' + scores.appliedCap + '점 적용' : '');
+    var why = '종합 ' + SD(scores.total) + '점(' + scores.grade + ') = 지표 가중 ' + SD(scores.weighted) + '점 − 약점 감점 ' + Math.round(scores.penalty * 3) + ' + 보너스 ' + Math.round(scores.bonus * 3) + (scores.appliedCap != null ? ' → 상한 ' + SD(scores.appliedCap) + '점 적용' : '');
     return { why: why, strengths: strengths, fixes: fixes };
   }
 
@@ -3867,16 +3878,16 @@
     // ---- sharpness ----
     if (scores.sharp < 55) {
       if (ex.clipHi > 0.08 || ex.mean > 200) {
-        warnings.push({ m: 'sharp', text: '하이라이트 날림/안개로 디테일이 사라졌어요 (선명도 ' + scores.sharp + '점 · 분산 ' + fmtInt(sh.lapBlend) + ') → 노출을 낮춘 뒤 초점 재확인' });
+        warnings.push({ m: 'sharp', text: '하이라이트 날림/안개로 디테일이 사라졌어요 (선명도 ' + SD(scores.sharp) + '점 · 분산 ' + fmtInt(sh.lapBlend) + ') → 노출을 낮춘 뒤 초점 재확인' });
       } else if (sh.noiseSigma > 4.5) {
-        warnings.push({ m: 'sharp', text: '노이즈가 섞여 디테일이 흐려요 (노이즈 σ ' + f1(sh.noiseSigma) + ' · 선명도 ' + scores.sharp + '점) → ISO를 낮추고 노이즈 리덕션을 조정하세요' });
+        warnings.push({ m: 'sharp', text: '노이즈가 섞여 디테일이 흐려요 (노이즈 σ ' + f1(sh.noiseSigma) + ' · 선명도 ' + SD(scores.sharp) + '점) → ISO를 낮추고 노이즈 리덕션을 조정하세요' });
       } else if (sh.shake > 0.55) {
-        warnings.push({ m: 'sharp', text: '한 방향 흔들림이 의심돼요 (에지 편향 ' + Math.round(sh.shake * 100) + '% · 선명도 ' + scores.sharp + '점) → 셔터속도를 1/초점거리 이상, 손떨림 보정 확인' });
+        warnings.push({ m: 'sharp', text: '한 방향 흔들림이 의심돼요 (에지 편향 ' + Math.round(sh.shake * 100) + '% · 선명도 ' + SD(scores.sharp) + '점) → 셔터속도를 1/초점거리 이상, 손떨림 보정 확인' });
       } else {
-        warnings.push({ m: 'sharp', text: '흔들림·초점 문제: 선명도 ' + scores.sharp + '점 (라플라시안 분산 ' + fmtInt(sh.lapBlend) + ') → 셔터속도를 1/초점거리 이상으로, 초점 영역(중앙 ' + fmtInt(sh.centerVar) + ') 다시 확인' });
+        warnings.push({ m: 'sharp', text: '흔들림·초점 문제: 선명도 ' + SD(scores.sharp) + '점 (라플라시안 분산 ' + fmtInt(sh.lapBlend) + ') → 셔터속도를 1/초점거리 이상으로, 초점 영역(중앙 ' + fmtInt(sh.centerVar) + ') 다시 확인' });
       }
     } else if (scores.sharp < 72) {
-      warnings.push({ m: 'sharp', text: '선명도가 조금 아쉬워요 (' + scores.sharp + '점 · 분산 ' + fmtInt(sh.lapBlend) + ') → 흔들림 보정 켜기, 조리개를 한 단계 조이기' });
+      warnings.push({ m: 'sharp', text: '선명도가 조금 아쉬워요 (' + SD(scores.sharp) + '점 · 분산 ' + fmtInt(sh.lapBlend) + ') → 흔들림 보정 켜기, 조리개를 한 단계 조이기' });
     }
     if (scores.genre === 'portrait' && subScore('sharp', 'sep') < 55) {
       warnings.push({ m: 'sharp', text: '인물 주변 배경 분리가 약해요 (중앙/외곽 선명도비 ' + f1(sh.bokeh) + ') → 조리개를 열거나 피사체에 더 가까이' });
@@ -3941,12 +3952,12 @@
     // v5: composition 30 detail improvements + crop suggestion
     if (raw.comp30 && raw.comp30.improvements && raw.comp30.improvements.length) {
       var imps = raw.comp30.improvements;
-      warnings.push({ m: 'composition', text: '구도 30지표 개선: ' + imps.map(function (it) { return it.label + ' ' + it.score + '점'; }).join(' · ') + ' → ' + imps[0].note });
+      warnings.push({ m: 'composition', text: '구도 30지표 개선: ' + imps.map(function (it) { return it.label + ' ' + SD(it.score) + '점'; }).join(' · ') + ' → ' + imps[0].note });
       if (raw.comp30.crop && raw.comp30.crop.text) {
         infos.push({ m: 'composition', text: '크롭 제안: ' + raw.comp30.crop.text });
       }
       var strg = raw.comp30.strengths || [];
-      if (strg.length) strengths.push({ m: 'composition', text: '구도 강점: ' + strg.map(function (it) { return it.label + ' ' + it.score + '점'; }).join(' · ') });
+      if (strg.length) strengths.push({ m: 'composition', text: '구도 강점: ' + strg.map(function (it) { return it.label + ' ' + SD(it.score) + '점'; }).join(' · ') });
     }
     // v5: intentional style protection note
     var sty = raw.style || {};
@@ -4063,7 +4074,7 @@
     if (scores.caps && scores.caps.length) {
       scores.caps.forEach(function (c) {
         if (scores.appliedCap !== null && c.cap === scores.appliedCap) {
-          warnings.push({ m: 'all', text: '등급 상한 적용: ' + c.reason + ' → 종합 ' + c.cap + '점 초과 불가' });
+          warnings.push({ m: 'all', text: '등급 상한 적용: ' + c.reason + ' → 종합 ' + SD(c.cap) + '점 초과 불가' });
         }
       });
     }
@@ -4134,10 +4145,10 @@
       var sharpAdd = clamp(r5((80 - shD) * 0.7), 10, 40);
       if (shakeSc != null && shakeSc < 60) {
         add('흔들림·초점', '셔터속도 1/초점거리 이상 · 흔들림 보정 ON · 샤프닝 +' + sharpAdd,
-          '초점 ' + shD + '점 — 방향성 흔들림 징후', (80 - shD) * 1.6 + 10);
+          '초점 ' + SD(shD) + '점 — 방향성 흔들림 징후', (80 - shD) * 1.6 + 10);
       } else {
         add('선명도', '샤프닝 +' + sharpAdd + ' (반경 1.0 · 마스킹 40)' + (shD < 45 ? ' · 초점 재확인' : ''),
-          '초점 점수 ' + shD + '점', (80 - shD) * 1.4);
+          '초점 점수 ' + SD(shD) + '점', (80 - shD) * 1.4);
       }
     }
 
@@ -4217,7 +4228,7 @@
       }
       if (spR.gazeScore < 58) {
         add('시선 유도·주체 강조', '주피사체 밝기 +' + clamp(r5((50 - spR.subjectContrast) * 0.5), 5, 25) + ' · 배경 단순화 · 도로·난간·빛줄기 같은 유도선을 프레임에 함께',
-          '주피사체–배경 밝기차 ' + f1(spR.subjectContrast) + ' · 유도선 정렬 ' + pct(spR.leadingShare, 0) + ' · 시선 유도 ' + spR.gazeScore + '점', 40 + (60 - spR.gazeScore) * 0.45);
+          '주피사체–배경 밝기차 ' + f1(spR.subjectContrast) + ' · 유도선 정렬 ' + pct(spR.leadingShare, 0) + ' · 시선 유도 ' + SD(spR.gazeScore) + '점', 40 + (60 - spR.gazeScore) * 0.45);
       }
       if (humR.percep && humR.percep.hdrArtif >= 0.45) {
         add('인위적 HDR·과채도 완화', '채도 -' + clamp(r5((humR.percep.hdrArtif - 0.3) * 40), 5, 20) + ' · 그림자 +10~15 완화 · 하이라이트 -10 (자연 롤오프)',
@@ -4261,7 +4272,7 @@
     // 11) composition crop (v5: detailed crop + rotation suggestion from comp30)
     if (raw.comp30 && raw.comp30.crop && !raw.comp30.crop.none) {
       var c30c = raw.comp30.crop;
-      add('디테일 크롭', c30c.text, '구도 30지표 구조 정렬 ' + raw.comp30.structure + '점 · 피사체 중심 (' + Math.round(raw.comp30.subject.cx * 100) + '%, ' + Math.round(raw.comp30.subject.cy * 100) + '%)', 40 + (100 - raw.comp30.structure) * 0.45);
+      add('디테일 크롭', c30c.text, '구도 30지표 구조 정렬 ' + SD(raw.comp30.structure) + '점 · 피사체 중심 (' + Math.round(raw.comp30.subject.cx * 100) + '%, ' + Math.round(raw.comp30.subject.cy * 100) + '%)', 40 + (100 - raw.comp30.structure) * 0.45);
     } else if (cp.anchorRatio < 0.95) {
       var cropHow = cp.centerRatio >= cp.thirdRatio ? '중앙 집중' : '1/3 교점 배치';
       add('구도 크롭', '크롭: ' + cropHow,
@@ -4297,7 +4308,7 @@
         var needDen = Math.max(foc > 0 ? Math.round(foc * 2) : 60, 60);
         var curTxt = expT >= 0.5 ? (Math.round(expT * 10) / 10 + 's') : ('1/' + Math.round(1 / expT) + 's');
         add('핸드헬드 셔터', '셔터 ' + curTxt + ' → 1/' + needDen + 's 이상 (ISO 2배 또는 조리개 1~2스톱 개방)' + (foc ? ' · ' + Math.round(foc) + 'mm' : ''),
-          'EXIF 셔터 ' + curTxt + ' < 1/30s · 선명도 ' + scores.sharp + '점 — 손떨림 위험', 62 + (shakeSc2 != null ? (100 - shakeSc2) * 0.2 : 0));
+          'EXIF 셔터 ' + curTxt + ' < 1/30s · 선명도 ' + SD(scores.sharp) + '점 — 손떨림 위험', 62 + (shakeSc2 != null ? (100 - shakeSc2) * 0.2 : 0));
       }
       if (iso >= 1600) {
         var lowIso = iso >= 3200 ? 800 : 1600;
@@ -4305,7 +4316,7 @@
           'EXIF ISO ' + iso + (ex.darkNoise >= 2.4 ? ' · 암부 노이즈 σ ' + f1(ex.darkNoise) : ''), 46 + Math.min(30, (iso - 1600) / 80));
       }
       if (exif.fNumber >= 16 && scores.sharp < 78) {
-        add('조리개 회절', 'f/' + exif.fNumber + ' → f/8~f/11로 열기 · 초점거리 2배에서 재점검', 'EXIF 조리개 f/' + exif.fNumber + ' · 선명도 ' + scores.sharp + '점', 47);
+        add('조리개 회절', 'f/' + exif.fNumber + ' → f/8~f/11로 열기 · 초점거리 2배에서 재점검', 'EXIF 조리개 f/' + exif.fNumber + ' · 선명도 ' + SD(scores.sharp) + '점', 47);
       }
     }
 
@@ -4320,19 +4331,19 @@
       var polish = [];
       if (scores.sharp < 93 && !hasTitle['선명도'] && !hasTitle['흔들림·초점']) {
         var spN = clamp(r5((93 - scores.sharp) * 0.5), 5, 15);
-        polish.push({ title: '마무리 선명도', action: '샤프닝 +' + spN + ' (반경 0.8 · 마스킹 30)', why: '초점 ' + scores.sharp + '점 — 이미 양호, 마무리 여지', severity: 10 - scores.sharp / 20 });
+        polish.push({ title: '마무리 선명도', action: '샤프닝 +' + spN + ' (반경 0.8 · 마스킹 30)', why: '초점 ' + SD(scores.sharp) + '점 — 이미 양호, 마무리 여지', severity: 10 - scores.sharp / 20 });
       }
       if (scores.composition < 93 && !hasTitle['구도 크롭'] && !hasTitle['가장자리'] && !hasTitle['수평·수직']) {
-        polish.push({ title: '구도 마무리', action: '크롭 미세 조정: ' + (cp.anchorWhere === 'thirds' ? '1/3 교점' : '중앙') + ' 유지 · 수평 확인', why: '구도 ' + scores.composition + '점', severity: 9.5 - scores.composition / 20 });
+        polish.push({ title: '구도 마무리', action: '크롭 미세 조정: ' + (cp.anchorWhere === 'thirds' ? '1/3 교점' : '중앙') + ' 유지 · 수평 확인', why: '구도 ' + SD(scores.composition) + '점', severity: 9.5 - scores.composition / 20 });
       }
       if (scores.color < 93 && !hasTitle['과포화'] && !hasTitle['채도'] && !hasTitle['생동감'] && !hasTitle['피부톤']) {
-        polish.push({ title: '색감 마무리', action: '생동감 +5 · 채도 미세 조정', why: '색감 ' + scores.color + '점', severity: 9 - scores.color / 20 });
+        polish.push({ title: '색감 마무리', action: '생동감 +5 · 채도 미세 조정', why: '색감 ' + SD(scores.color) + '점', severity: 9 - scores.color / 20 });
       }
       if (scores.wb < 93 && !hasTitle['화이트밸런스'] && !hasTitle['틴트']) {
-        polish.push({ title: '색온도 마무리', action: '색온도 ±100K 미세 확인 · 틴트 0 유지', why: '색온도 ' + scores.wb + '점', severity: 8.5 - scores.wb / 20 });
+        polish.push({ title: '색온도 마무리', action: '색온도 ±100K 미세 확인 · 틴트 0 유지', why: '색온도 ' + SD(scores.wb) + '점', severity: 8.5 - scores.wb / 20 });
       }
       if (scores.exposure < 93 && !hasTitle['노출 부족'] && !hasTitle['노출 과다'] && !hasTitle['역광 보정'] && !hasTitle['하이라이트'] && !hasTitle['섀도우'] && !hasTitle['대비']) {
-        polish.push({ title: '노출 마무리', action: '하이라이트 -5 · 그림자 +5 (미세 균형)', why: '노출 ' + scores.exposure + '점', severity: 8 - scores.exposure / 20 });
+        polish.push({ title: '노출 마무리', action: '하이라이트 -5 · 그림자 +5 (미세 균형)', why: '노출 ' + SD(scores.exposure) + '점', severity: 8 - scores.exposure / 20 });
       }
       polish.sort(function (a, b) { return b.severity - a.severity; });
       for (var pi = 0; pi < polish.length && out.length < 3; pi++) {

@@ -12,13 +12,28 @@ android {
         applicationId 'com.latioght.photoselector'
         minSdk 24
         targetSdk 34
-        versionCode 17
-        versionName '17.0'
+        versionCode 18
+        versionName '18.0'
+    }
+
+    // v18: 컨테이너처럼 user.home 이 비정상('?')인 환경에서도 표준 debug keystore 를 찾도록 명시
+    //   (GitHub Actions·일반 PC 에서는 user.home/.android/debug.keystore, 없으면 PS_DEBUG_KEYSTORE 또는 /workspace/.android)
+    def _uh = System.getProperty('user.home') ?: ''
+    def _stdKey = new File(_uh, '.android/debug.keystore')
+    def _dbgKey = System.getenv('PS_DEBUG_KEYSTORE') ? new File(System.getenv('PS_DEBUG_KEYSTORE')) : (_stdKey.exists() ? _stdKey : new File('/workspace/.android/debug.keystore'))
+    signingConfigs {
+        debug {
+            storeFile _dbgKey
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
     }
 
     buildTypes {
         debug {
             // GitHub Actions 산출물: debug 서명 APK → 갤럭시에 바로 설치 가능
+            signingConfig signingConfigs.debug
         }
         release {
             minifyEnabled false

@@ -12,6 +12,8 @@
  * - 외부 라이브러리 없음 · 이 기기 안에서만 계산. */
 (function (root) {
   'use strict';
+  /* v18: 예상 점수 칩·저장값도 -100~200 단일 체계(PSScoreScale) — 원시 0~100 재채점 값을 여기서 변환 */
+  function SD(v) { var sc = root.PSScoreScale; return sc ? sc.toDisplay(v) : Math.round((Number(v) || 0) * 3 - 100); }
 
   var S = root.PSSafe || { escHtml: function (x) { return String(x).replace(/[<>&"]/g, ''); }, clampNum: function (v, lo, hi, d) { v = Number(v); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; } };
   var esc = S.escHtml;
@@ -601,7 +603,7 @@
       ev = clamp(ev, lowKey ? -0.8 : -1.5, lowKey ? 1.0 : 1.5);
       if (Math.abs(ev) < 0.12) ev = 0;
     }
-    if (ev !== 0) { params.ev = round2(ev); items.push({ key: 'exposure', label: '노출', on: true, value: (ev > 0 ? '+' : '') + ev.toFixed(2) + ' EV', reason: '평균 밝기 ' + Math.round(mean) + ' (목표 ' + targetMean + ') · 노출 ' + Math.round(evScore) + '점' }); }
+    if (ev !== 0) { params.ev = round2(ev); items.push({ key: 'exposure', label: '노출', on: true, value: (ev > 0 ? '+' : '') + ev.toFixed(2) + ' EV', reason: '평균 밝기 ' + Math.round(mean) + ' (목표 ' + targetMean + ') · 노출 ' + SD(evScore) + '점' }); }
 
     /* 2) 하이라이트 회수 / 섀도우 살리기 / 화이트·블랙 포인트 */
     var hlV = 0, shV = 0, whV = 0, blV = 0;
@@ -640,7 +642,7 @@
     }
     if (tV !== 0 || tnV !== 0) {
       params.temp = tV; params.tint = tnV;
-      items.push({ key: 'wb', label: '색온도·틴트', on: true, value: (tV > 0 ? '+' : '') + tV + ' / ' + (tnV > 0 ? '+' : '') + tnV, reason: (rbDev > 0 ? '따뜻한 캐스트' : '차가운 캐스트') + ' ' + rbDev.toFixed(3) + ' · WB ' + Math.round(wbScore) + '점' });
+      items.push({ key: 'wb', label: '색온도·틴트', on: true, value: (tV > 0 ? '+' : '') + tV + ' / ' + (tnV > 0 ? '+' : '') + tnV, reason: (rbDev > 0 ? '따뜻한 캐스트' : '차가운 캐스트') + ' ' + rbDev.toFixed(3) + ' · WB ' + SD(wbScore) + '점' });
     }
 
     /* 5) 채도·생동감 — 과포화면 낮추고, 색감 점수가 낮으면 올린다 */
@@ -650,7 +652,7 @@
     else if (cScore < 80) { sV = clamp(Math.round((80 - cScore) * 0.9), 0, 26); vV = clamp(Math.round((80 - cScore) * 0.8), 0, 24); }
     if (sV || vV) {
       params.sat = sV; params.vibrance = vV;
-      items.push({ key: 'sat', label: '채도·생동감', on: true, value: (sV > 0 ? '+' : '') + sV + ' / ' + (vV > 0 ? '+' : '') + vV, reason: oversat > 0.03 ? '과포화 픽셀 ' + (oversat * 100).toFixed(1) + '%' : '색감 ' + Math.round(cScore) + '점' });
+      items.push({ key: 'sat', label: '채도·생동감', on: true, value: (sV > 0 ? '+' : '') + sV + ' / ' + (vV > 0 ? '+' : '') + vV, reason: oversat > 0.03 ? '과포화 픽셀 ' + (oversat * 100).toFixed(1) + '%' : '색감 ' + SD(cScore) + '점' });
     }
 
     /* 6) 선명도 — 초점 점수가 낮을 때만 약하게 언샤프 (과보정 방지) */
@@ -658,7 +660,7 @@
     if (!isFinite(shScore)) shScore = 70;
     var shVn = 0;
     if (shScore < 62) shVn = clamp(Math.round((62 - shScore) * 0.7), 8, 32);
-    if (shVn > 0) { params.sharp = shVn; items.push({ key: 'sharp', label: '선명도', on: true, value: '+' + shVn, reason: '초점 ' + Math.round(shScore) + '점' }); }
+    if (shVn > 0) { params.sharp = shVn; items.push({ key: 'sharp', label: '선명도', on: true, value: '+' + shVn, reason: '초점 ' + SD(shScore) + '점' }); }
 
     /* 7) 추천 LUT — 장르·밝기·색온도에 맞는 필름/시네마 프리셋 */
     var lutId = '', lutStrength = 0;
@@ -912,9 +914,9 @@
       try { sc2 = root.PhotoEngine.scoreRaw(raw2, weights ? { genre: genre, weights: weights } : { genre: genre }); } catch (e) { sc2 = null; }
       if (!sc2) return null;
       return {
-        before: photo.scores ? photo.scores.total : 0, after: sc2.total,
-        gradeBefore: photo.scores ? photo.scores.grade : '', gradeAfter: sc2.grade, delta: sc2.total - (photo.scores ? photo.scores.total : 0),
-        metrics: { sharp: sc2.sharp, exposure: sc2.exposure, color: sc2.color, wb: sc2.wb, composition: sc2.composition }
+        before: photo.scores ? SD(photo.scores.total) : -100, after: SD(sc2.total),
+        gradeBefore: photo.scores ? photo.scores.grade : '', gradeAfter: sc2.grade, delta: SD(sc2.total) - (photo.scores ? SD(photo.scores.total) : -100),
+        metrics: { sharp: SD(sc2.sharp), exposure: SD(sc2.exposure), color: SD(sc2.color), wb: SD(sc2.wb), composition: SD(sc2.composition) }
       };
     }).catch(function () { return null; });
   }
@@ -1126,7 +1128,7 @@
     var A = diagnose(photo);
     state.auto = A;
     state.items = A.items.map(function (it) { return Object.assign({}, it); });
-    state.beforeScore = photo.scores ? photo.scores.total : null;
+    state.beforeScore = photo.scores ? SD(photo.scores.total) : null;
     state.afterScore = null;
     applyItemsToPsi();
     syncSliders(); renderItems(); renderHsl(); drawCurve(); updateScoreChip();
@@ -1458,7 +1460,7 @@
     state.auto = A;
     state.items = A.items.map(function (it) { return Object.assign({}, it); });
     if (A.items.length) {
-      state.beforeScore = photo.scores ? photo.scores.total : null;
+      state.beforeScore = photo.scores ? SD(photo.scores.total) : null;
       applyItemsToPsi();
     } else {
       // 진단상 고칠 것이 없으면 현재 값 유지
@@ -1509,7 +1511,7 @@
       ensureBase(id, 900).then(function () { render(); });
     } else {
       var photo = root.PSApp && root.PSApp.getPhoto ? root.PSApp.getPhoto(id) : null;
-      state.beforeScore = photo && photo.scores ? photo.scores.total : null;
+      state.beforeScore = photo && photo.scores ? SD(photo.scores.total) : null;
       updateScoreChip();
       syncSliders(); renderItems(); renderHsl(); drawCurve(); renderLutSelect(); syncLutUI(); renderMasks();
       ensureBase(id, 900).then(function () { render(); });
@@ -1528,7 +1530,7 @@
     syncSliders(); renderItems(); renderHsl(); setTab('light'); renderLutSelect(); syncLutUI(); renderMasks();
     if (id) {
       var p = root.PSApp && root.PSApp.getPhoto ? root.PSApp.getPhoto(id) : null;
-      state.beforeScore = p && p.scores ? p.scores.total : null;
+      state.beforeScore = p && p.scores ? SD(p.scores.total) : null;
       updateScoreChip();
     }
   }

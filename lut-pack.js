@@ -364,7 +364,7 @@
     if (!sel) return;
     var ps = photos().slice().sort(function (a, b) { return (b.total || 0) - (a.total || 0); });
     if (!ps.length) { sel.innerHTML = '<option value="">사진 없음 — 먼저 사진을 추가하세요</option>'; return; }
-    sel.innerHTML = ps.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' · ' + Math.round(p.total || 0) + '점</option>'; }).join('');
+    sel.innerHTML = ps.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' · ' + (root.PSScoreScale ? root.PSScoreScale.toDisplay(p.total || 0) : Math.round((p.total || 0) * 3 - 100)) + '점</option>'; }).join('');
     if (state.photoId && photoById(state.photoId)) sel.value = state.photoId;
     else { state.photoId = ps[0].id; sel.value = ps[0].id; }
   }

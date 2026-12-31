@@ -48,6 +48,8 @@
   var state = { inited: false, data: null };
 
   function $(id) { return document.getElementById(id); }
+  /* v18: 장비별 평균 점수도 -100~200 표시 체계(PSScoreScale)로 변환해 표시 */
+  function SD(v) { var sc = root.PSScoreScale; return sc ? sc.toDisplay(v) : Math.round((Number(v) || 0) * 3 - 100); }
   function toast(msg) { try { if (root.PSApp && root.PSApp.toast) root.PSApp.toast(msg); } catch (e) {} }
 
   /* 사진에서 EXIF 객체를 꺼낸다 (없으면 null) */
@@ -132,7 +134,7 @@
       var fm = p.filmMeta && typeof p.filmMeta === 'object' ? p.filmMeta : null;
       if (ex) withExif++;
       var c = cameraOf(p), l = lensOf(p);
-      var total = (p.scores && p.scores.total != null) ? p.scores.total : (p.total || 0);
+      var total = SD((p.scores && p.scores.total != null) ? p.scores.total : (p.total != null ? p.total : 50));
       if (c) {
         withGear++;
         cam.set(c, (cam.get(c) || 0) + 1);
@@ -183,7 +185,7 @@
     var H = padT + padB + n * rowH;
     // 항목은 {label, value} 또는 {label, count} 둘 다 받는다 (구간 분포는 count 사용)
     function valOf(it) { var v = (it.value != null) ? it.value : it.count; return Number(v) || 0; }
-    var max = 0;
+    var max = 0, minV = opts.minVal || 0;
     items.forEach(function (it) { var v = valOf(it); if (v > max) max = v; });
     if (opts.maxScale) max = Math.max(max, opts.maxScale);
     if (!max) max = 1;
@@ -193,9 +195,9 @@
     items.forEach(function (it, i) {
       var v = valOf(it);
       var y = padT + i * rowH;
-      var w = Math.max(2, Math.round(Math.min(1, v / max) * bw * 10) / 10);
+      var w = Math.max(2, Math.round(Math.min(1, Math.max(0, (v - minV) / (max - minV))) * bw * 10) / 10);
       var col = '#378EF0';
-      if (opts.scoreColors) col = v >= 80 ? '#378EF0' : (v >= 65 ? '#31A8FF' : (v >= 50 ? '#8A8A8A' : '#6E6E6E'));
+      if (opts.scoreColors) col = v >= 170 ? '#378EF0' : (v >= 125 ? '#31A8FF' : (v >= 50 ? '#8A8A8A' : '#6E6E6E'));   // -100~200 기준 (170 S · 125 A · 50 B)
       else if (it.highlight) col = '#31A8FF';
       h += '<text x="0" y="' + (y + rowH / 2 + 4) + '" font-size="10.5" fill="#C8C8C8" font-family="Inter, sans-serif">' + esc(String(it.label).slice(0, 18)) + '</text>';
       h += '<rect x="' + bx + '" y="' + (y + 5) + '" width="' + bw + '" height="' + (rowH - 12) + '" rx="2" fill="#232323"/>';
@@ -233,7 +235,7 @@
     var lensBox = $('gsLenses');
     if (lensBox) lensBox.innerHTML = d.lenses.length ? barSvg(toItems(d.lenses), { aria: '렌즈별 사용량', labelW: 122, fmt: function (it) { return it.value + '장'; } }) : '<p class="gs-empty">아직 렌즈 정보가 있는 사진이 없어요.</p>';
     var scBox = $('gsScores');
-    if (scBox) scBox.innerHTML = d.scoresByCamera.length ? barSvg(d.scoresByCamera, { aria: '장비별 평균 점수', labelW: 78, maxScale: 100, scoreColors: true, fmt: function (it) { return it.value.toFixed(1) + '점'; } }) : '<p class="gs-empty">장비별 점수가 없어요.</p>';
+    if (scBox) scBox.innerHTML = d.scoresByCamera.length ? barSvg(d.scoresByCamera, { aria: '장비별 평균 점수', labelW: 78, maxScale: 200, minVal: -100, scoreColors: true, fmt: function (it) { return it.value.toFixed(1) + '점'; } }) : '<p class="gs-empty">장비별 점수가 없어요.</p>';
     var fBox = $('gsFocal');
     if (fBox) fBox.innerHTML = d.focalCount ? barSvg(d.focal, { aria: '초점거리 구간 분포', labelW: 84, rowH: 22, fmt: function (it) { return it.value + '장'; } }) : '<p class="gs-empty">초점거리 정보가 없어요.</p>';
     var aBox = $('gsAperture');

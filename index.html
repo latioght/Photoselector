@@ -10,13 +10,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="color-scheme" content="dark">
 <title>Photoselector</title>
-<meta name="description" content="Photoselector v17 — 갤럭시 앨범 사진을 최대 10,000장까지 한 번에 셀렉·채점·EXIF·구도 30지표·커스텀 앨범. 온디바이스 AI 6종(YuNet 얼굴 · NanoDet 객체 · MobileNetV3 장면 · SegFormer-B0 ADE20K · U2NetP 주 피사체 · ADE20K 하늘 마스크) · 비파괴 현상 12슬라이더·톤 커브·8색 HSL·부분 보정 마스크(방사형·선형·피사체·배경·하늘)·Auto-Develop·3D LUT 24종·커스텀 LUT 프리셋·비포/애프터 분할·수평 교정·컬러 매칭·클리핑 경고 · AI 전문가 비평 카드 · 종합 성장 보고서(추정 상위 %·화각·구도·색감 다양성·학습 로드맵) · EXIF 프레임 22종 · 파노라마·캐러셀 분할·장노출 스태킹·콜라주·포트폴리오 PDF/웹북·.CR2 뷰어·EXIF/SHA-256 내보내기 · 5개국어 · Firebase 동기화.">
+<meta name="description" content="Photoselector v18 — 갤럭시 앨범 사진을 최대 10,000장까지 한 번에 셀렉·채점. 점수는 -100~200 단일 체계(25점 간격 12단계 · 200점 만점). 온디바이스 AI 8모델(YuNet 얼굴 · NanoDet-Plus 객체 · MobileNetV3 장면 · PP-MobileSeg-Base ADE20K 세그멘테이션 · U2NetP 피사체 · Depth Anything V2 Small 깊이 · CLIP ViT-B/32 시맨틱) · 인간 전문가 수준 AI 비평(빛·구도·깊이·감정·이야기·다음 촬영 팁) · 비파괴 현상·마스크 6종·Auto-Develop·3D LUT 24종·비포/애프터 · EXIF 프레임 22종 · 파노라마·캐러셀 분할·장노출 스태킹·콜라주·포트폴리오 PDF·.CR2 뷰어 · Adobe Photoshop Ps 아이콘 · 5개국어.">
 <meta name="application-name" content="Photoselector">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="ui-v18.css">
 </head>
 <body>
 <div id="app">
@@ -24,14 +25,14 @@
   <header class="topbar v4-top lr-top">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 32 32" role="img" aria-label="Photoselector"><rect width="32" height="32" rx="7.04" fill="#001E36"/><text x="16" y="24.3" text-anchor="middle" font-family="'Inter', 'Noto Sans KR', system-ui, sans-serif" font-size="22.9" font-weight="700" letter-spacing="-0.92" fill="#31A8FF">Lr</text></svg>
+        <svg viewBox="0 0 32 32" role="img" aria-label="Photoselector"><rect width="32" height="32" rx="7.04" fill="#001E36"/><text x="15.19" y="24.19" text-anchor="middle" font-family="'Inter', 'Noto Sans KR', system-ui, sans-serif" font-size="22.79" font-weight="700" letter-spacing="-0.91" fill="#31A8FF">Ps</text></svg>
       </span>
       <div class="brand-text">
         <div class="brand-row">
-          <h1>Photoselector <span class="ver">v17</span></h1>
+          <h1>Photoselector <span class="ver">v18</span></h1>
           <span id="syncChip" class="sync-chip mono" role="status" aria-live="polite"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg><span class="sync-txt">서버 저장됨</span></span>
         </div>
-        <p class="sub" id="headSummary">온디바이스 AI 6종(얼굴 YuNet · 객체 NanoDet · 장면 MobileNetV3 · 세그멘테이션 SegFormer-B0 ADE20K · 주 피사체 U2NetP) · 최대 10,000장 · v17: Lr 아이콘 · 부분 보정 마스크 · AI 비평 카드 · 종합 성장 보고서 · 적응형 3단 UI</p>
+        <p class="sub" id="headSummary">온디바이스 AI 8모델(얼굴·객체·장면·세그·깊이·CLIP) · 사진을 추가하면 바로 채점과 전문가 비평</p>
       </div>
     </div>
     <div class="top-actions">
@@ -106,7 +107,7 @@
       <div id="dropzone" class="dropzone hero-cta" tabindex="0" role="button" aria-label="갤러리에서 사진 고르기">
         <span class="hero-ico"><svg class="glyph" aria-hidden="true"><use href="#glyph-gallery"></use></svg></span>
         <p class="dz-title">갤러리에서 사진 가져오기</p>
-        <p class="dz-sub">한 번에 <b>최대 10,000장</b>까지 · 앨범 통째로도 OK<br>분석 중에도 사진이 <b>실시간으로</b> 나타나고, 기기 밖으로 나가지 않고 <b>기기·서버 DB에 저장</b>돼요</p>
+        <p class="dz-sub">최대 10,000장 · 앨범 통째로 · 분석 중에도 실시간으로 나타나요</p>
       </div>
       <div class="import-grid two">
         <button id="folderBtn" class="import-btn" type="button">
@@ -121,6 +122,7 @@
         </button>
       </div>
 
+      <details class="empty-more"><summary>앱 기능 자세히 보기</summary>
       <ul class="empty-points">
         <li><b>2단 캐시 저장</b> — 카드용 360px 초경량 썸네일 + 화면별 미리보기(세로 1080×2340 · 가로 2340×1080, WebP q0.84)로 IndexedDB에 보관하고 점수·메모·설정은 서버 DB에 동기화돼요</li>
         <li><b>EXIF 풀 판독 + 촬영 환경</b> — 바디·렌즈·f값·셔터·ISO·노출보정에 <b>촬영 일시·GPS 좌표(지도 링크)·촬영 환경 태그</b>(저조도·야간, 역광 보정, 대낮·강광, 망원 압축, 삼각대 장노출…)까지 읽어 채점에 반영</li>
@@ -131,11 +133,12 @@
         <li><b>클라우드 동기화</b> — 설정에서 Firebase를 연결해 점수·EXIF·앨범·리포트 요약을 Firestore에 저장(기본 메타데이터만, 무료 플랜 절약)</li>
         <li><b>백그라운드 분석</b> — 화면을 내려도 분석이 이어지고, 진행률이 페이지 타이틀·Android 알림바에 표시돼요</li>
         <li><b>캐논 라이브뷰</b> — 초점 피킹(R/Y/B)·지브라 패턴·RGB+휘도 히스토그램</li>
-        <li><b>온디바이스 AI</b> — YuNet 얼굴 검출(90°/270° 회전 폴백) · NanoDet-Plus 객체 검출(COCO 80종 · 인물 수 · 화면 점유율 · 구도 균형) · MobileNetV3 장면 분류(ImageNet 1k 다중 라벨) — 모두 기기 안에서 추론, 외부 요청 0</li>
+        <li><b>온디바이스 AI 8모델</b> — YuNet 얼굴 · NanoDet-Plus 객체(COCO 80종) · MobileNetV3 장면 · PP-MobileSeg-Base ADE20K + U2NetP 세그멘테이션 · Depth Anything V2 Small 단안 깊이 · CLIP ViT-B/32 시맨틱 — 모두 기기 안에서 추론, 외부 요청 0 · 점수는 -100~200 단일 체계</li>
         <li><b>도구 8종</b> — EXIF 프레임(22종 템플릿+13로고) · 상하좌우 파노라마 · 캐러셀 분할 · 장노출 스태킹 · 콜라주(2×2/3×3/매거진) · 포트폴리오 PDF/웹북 · .CR2 RAW 뷰어 · EXIF/SHA-256 내보내기</li>
         <li><b>편집</b> — 비파괴 현상 12슬라이더·톤 커브·8색 HSL·Auto-Develop · 3D LUT 24종·.cube·비포/애프터 · 수평 교정 · 컬러 매칭 · 클리핑 경고</li>
         <li><b>큐 Append · 실시간 스트리밍</b> — 분석 중에도 사진·폴더·ZIP을 큐 뒤에 이어 붙이고, 완료된 사진부터 그리드에 바로 나타나며, 사진을 한 번 탭하면 첫 화면에 점수·코멘트·보완점 TOP 3가 바로 보여요</li>
       </ul>
+      </details>
     </section>
 
     <div id="importInfo" class="import-info" hidden>
@@ -168,10 +171,6 @@
         <button id="selectModeBtn" type="button" class="btn btn-sm filter-btn" aria-pressed="false" aria-label="여러 장 선택해서 앨범에 담기">
           <span>선택</span>
         </button>
-      </div>
-      <div class="lib-chips-row" role="group" aria-label="정리와 검색">
-        <button id="libDupBtn" type="button" class="chip lib-chip"><svg class="glyph" aria-hidden="true"><use href="#glyph-copy"></use></svg>중복·연사 정리</button>
-        <button id="libSearchBtn" type="button" class="chip lib-chip"><svg class="glyph" aria-hidden="true"><use href="#glyph-search"></use></svg>스마트 검색</button>
       </div>
 
       <div id="selectBar" class="select-bar" hidden role="region" aria-label="선택한 사진">
@@ -776,7 +775,7 @@
           <span id="pbEndDay" class="pb-day">—</span>
           <input id="pbEndTime" type="time" class="txt-input mono" value="23:59" aria-label="끝 시간">
         </div>
-        <label class="sl-row"><span class="sl-name">최소 점수</span><input id="pbMinScore" type="range" min="0" max="100" step="1" value="75"><span id="pbMinScoreVal" class="sl-val mono">75점 이상</span></label>
+        <label class="sl-row"><span class="sl-name">최소 점수</span><input id="pbMinScore" type="range" min="-100" max="200" step="5" value="125"><span id="pbMinScoreVal" class="sl-val mono">125점 이상</span></label>
         <label class="chk-row"><input id="pbSaOnly" type="checkbox" checked><span>S/A급만 셀렉</span></label>
         <div class="pb-fields">
           <label class="ex-field"><span>표지 제목</span><input id="pbTitle" type="text" maxlength="60" class="txt-input" value="여수, 빛과 순간"></label>
@@ -933,10 +932,10 @@
       <button id="iaMore" type="button" class="btn btn-sm btn-block ia-more">사진 더 보기</button>
     </section>
 
-    <!-- [B] 내가 가져온 인스타 사진 (기기 평가 · v5 0~100 채점) -->
+    <!-- [B] 내가 가져온 인스타 사진 (기기 평가 · -100~200 채점) -->
     <div class="insta-head insta-head-sub">
       <h2>내가 가져온 인스타 사진</h2>
-      <p class="insta-sub">인스타 내보내기(.zip)나 직접 고른 사진을 <b>v5 엔진(0~100 · S/A/B/C/D)</b>으로 평가해 이 기기에 저장합니다. 동영상(.mp4/.mov)은 자동으로 제외됩니다.</p>
+      <p class="insta-sub">인스타 내보내기(.zip)나 직접 고른 사진을 <b>평가 엔진(-100~200 · 12단계 · S/A/B/C/D)</b>으로 평가해 이 기기에 저장합니다. 동영상(.mp4/.mov)은 자동으로 제외됩니다.</p>
     </div>
 
     <section class="insta-stat" id="instaStat" aria-label="내 인스타 사진 평가">
@@ -948,12 +947,12 @@
         </div>
       </div>
       <div class="is-counts" id="instaCounts"></div>
-      <p class="is-scale mono">v5 엔진 0~100 · S 90+ · A 80+ · B 70+ · C 60+ · D</p>
+      <p class="is-scale mono">-100~200 · 200점 만점 · S 170+ · A 125+ · B 50+ · C −10+ · D</p>
     </section>
 
     <section class="insta-chart-sec" aria-label="내 사진 성장 그래프">
       <div class="insta-chart-head">
-        <h3>내 사진 성장 그래프 <span class="ia-scale-tag mono">v5 0~100</span></h3>
+        <h3>내 사진 성장 그래프 <span class="ia-scale-tag mono">-100~200</span></h3>
         <div class="seg insta-gran" id="instaGran" role="tablist" aria-label="그래프 단위">
           <button type="button" class="seg-btn is-on" role="tab" data-gran="month" aria-selected="true">월별</button>
           <button type="button" class="seg-btn" role="tab" data-gran="year" aria-selected="false">연별</button>
@@ -1138,7 +1137,7 @@
           <select id="ibType" class="select" aria-label="검색 유형">
             <option value="all">전체</option><option value="tag">태그·메모</option><option value="gear">장비</option><option value="place">장소</option><option value="score">점수</option><option value="date">날짜</option>
           </select>
-          <label class="sl-row"><span class="sl-name">최소 점수</span><input id="ibMinScore" type="range" min="0" max="100" step="1" value="0"><span id="ibMinScoreVal" class="sl-val mono">0점</span></label>
+          <label class="sl-row"><span class="sl-name">최소 점수</span><input id="ibMinScore" type="range" min="-100" max="200" step="5" value="-100"><span id="ibMinScoreVal" class="sl-val mono">-100점</span></label>
           <label class="ex-field"><span>촬영일 시작</span><input id="ibFrom" type="date" class="txt-input mono"></label>
           <label class="ex-field"><span>촬영일 끝</span><input id="ibTo" type="date" class="txt-input mono"></label>
           <div class="ib-smart-save"><input id="ibSmartName" type="text" class="txt-input" maxlength="30" placeholder="스마트 컬렉션 이름"><button id="ibSmartSave" type="button" class="btn btn-sm">현재 조건 저장</button></div>
@@ -1192,51 +1191,6 @@
       <h2>설정</h2>
       <p class="lr-sub">언어 · 보유 장비 · Firebase 동기화 · 저장소 관리</p>
     </div>
-    <section class="lr-card" id="fbCard" aria-label="클라우드 동기화 (Firebase)">
-      <div class="lr-card-head">
-        <h3>클라우드 동기화 (Firebase)</h3>
-        <span id="fbStatus" class="lr-tag">미연결</span>
-      </div>
-      <p class="lr-help">Firebase 콘솔의 웹 앱 설정(firebaseConfig)을 붙여 넣으면 됩니다. SDK는 <b>연결 테스트·동기화를 누를 때만</b> 동적으로 불러오고, 평소에는 오프라인으로 동작합니다(초기 로드 외부 요청 0건).</p>
-      <label class="lr-field">
-        <span>firebaseConfig (JSON 또는 개별 항목)</span>
-        <textarea id="fbConfigJson" class="note-text lr-code" rows="8" spellcheck="false" autocomplete="off" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "storageBucket": "...", "appId": "..." }'></textarea>
-      </label>
-      <details class="lr-details">
-        <summary>개별 항목으로 입력</summary>
-        <div class="lr-grid2">
-          <label class="lr-field"><span>apiKey</span><input id="fbApiKey" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
-          <label class="lr-field"><span>authDomain</span><input id="fbAuthDomain" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
-          <label class="lr-field"><span>projectId</span><input id="fbProjectId" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
-          <label class="lr-field"><span>storageBucket</span><input id="fbStorageBucket" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
-          <label class="lr-field"><span>appId</span><input id="fbAppId" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
-          <label class="lr-field"><span>messagingSenderId (선택)</span><input id="fbSenderId" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
-        </div>
-      </details>
-      <div class="lr-row lr-actions">
-        <button id="fbSaveBtn" class="btn btn-sm btn-primary" type="button">저장</button>
-        <button id="fbTestBtn" class="btn btn-sm" type="button">연결 테스트</button>
-        <button id="fbUploadBtn" class="btn btn-sm" type="button">업로드 동기화</button>
-        <button id="fbDownloadBtn" class="btn btn-sm" type="button">다운로드 동기화</button>
-        <button id="fbResetBtn" class="btn btn-sm btn-quiet" type="button">초기화</button>
-      </div>
-      <section class="lr-subsec" aria-label="동기화 옵션">
-        <h4>동기화 옵션</h4>
-        <label class="lr-check"><input id="fbMetaOnly" type="checkbox" checked><span><b>메타데이터만</b> (점수·EXIF·앨범·보완점·리포트 요약) <em>— 기본값 · Firestore만 사용</em></span></label>
-        <label class="lr-check"><input id="fbIncludePreview" type="checkbox"><span><b>미리보기 포함 (Storage)</b> — WebP 미리보기를 Firebase Storage <code>photoSelector_previews/{id}.webp</code>에 올림</span></label>
-        <label class="lr-check"><input id="fbAutoSync" type="checkbox"><span><b>자동 동기화</b> — 새 사진을 분석·수정할 때마다 백그라운드 업로드</span></label>
-        <p class="lr-note">무료 플랜(Spark) 기준: 메타데이터만 저장 시 장당 ~1~2KB → 무료 1GB에 수십만 장 여유 / Storage는 별도 과금·카드 등록 안내가 뜰 수 있습니다.</p>
-      </section>
-      <p id="fbLog" class="lr-log mono" role="status" aria-live="polite">저장된 설정 없음 — 기본 프리셋(photoselector-e64b0)이 입력되어 있습니다.</p>
-      <details class="lr-details" id="fbRulesBox">
-        <summary>보안 규칙 예시 (Firestore · Storage)</summary>
-        <p class="lr-help">Firebase 콘솔 → Firestore Database / Storage → 규칙 탭에 붙여 넣으세요. 아래는 개인용 프로젝트(photoselector-e64b0)를 위한 최소 예시입니다.</p>
-        <div class="lr-rule-head"><h5>Firestore Rules</h5><button class="btn btn-sm btn-quiet" type="button" data-copy="fbRulesFirestore">복사</button></div>
-        <pre id="fbRulesFirestore" class="lr-pre"></pre>
-        <div class="lr-rule-head"><h5>Storage Rules</h5><button class="btn btn-sm btn-quiet" type="button" data-copy="fbRulesStorage">복사</button></div>
-        <pre id="fbRulesStorage" class="lr-pre"></pre>
-      </details>
-    </section>
     <section class="lr-card" id="gearCard" aria-label="보유 장비">
       <div class="lr-card-head"><h3>보유 장비</h3><span class="lr-tag mono">5D4 · 80D · AE-1 · 렌즈 3종</span></div>
 <div id="gearActiveChips" class="gear-chips"></div>
@@ -1302,12 +1256,63 @@
     <section class="lr-card" aria-label="앱 정보">
       <h3>앱 정보</h3>
       <dl class="lr-kv">
-        <dt>버전</dt><dd>v16 · 인간 시각 평가 엔진 v8 · 온디바이스 AI(YuNet 얼굴 · NanoDet 객체 검출 · MobileNetV3 장면 분류) · 비파괴 현상 12·톤 커브·8색 HSL·Auto-Develop · 3D LUT 24·비포/애프터 · 수평 교정·컬러 매칭·클리핑 경고 · EXIF 프레임 22종 · 파노라마·캐러셀 분할·장노출 스태킹·콜라주·포트폴리오 PDF/웹북·.CR2 뷰어·EXIF/SHA-256 내보내기 · 5개국어</dd>
+        <dt>버전</dt><dd>v18 · 점수 -100~200 단일 체계(25점 간격 12단계 · 200점 만점) · 인간 시각 평가 엔진 v8 · 온디바이스 AI 8모델(YuNet 얼굴 · NanoDet 객체 · MobileNetV3 장면 · PP-MobileSeg-Base ADE20K · U2NetP 피사체 · Depth Anything V2 Small 깊이 · CLIP ViT-B/32 시맨틱) · 인간 전문가 비평 · 비파괴 현상·마스크 6종·Auto-Develop·LUT 24·비포/애프터 · EXIF 프레임 22종 · 파노라마·캐러셀 분할·스태킹·콜라주·포트폴리오 PDF·.CR2 뷰어 · 5개국어</dd>
         <dt>분석 한도</dt><dd>1회 최대 10,000장</dd>
         <dt>저장 위치</dt><dd>기기(IndexedDB) + 서버 DB(ps:rec:*) · Firebase는 설정한 경우만</dd>
         <dt>오프라인</dt><dd>기본 상태에서 외부 요청 0건 (Firebase SDK는 연결 테스트·동기화 때만 로드)</dd>
       </dl>
     </section>
+    <section class="lr-card" id="fbCard" aria-label="클라우드 동기화 (Firebase)">
+      <div class="lr-card-head">
+        <h3>클라우드 동기화 (Firebase)</h3>
+        <span id="fbStatus" class="lr-tag">미연결</span>
+      </div>
+      <details class="lr-details fb-details">
+        <summary>Firebase 설정 열기 (연결한 적 없으면 닫혀 있어요)</summary>
+
+      <p class="lr-help">Firebase 콘솔의 웹 앱 설정(firebaseConfig)을 붙여 넣으면 됩니다. SDK는 <b>연결 테스트·동기화를 누를 때만</b> 동적으로 불러오고, 평소에는 오프라인으로 동작합니다(초기 로드 외부 요청 0건).</p>
+      <label class="lr-field">
+        <span>firebaseConfig (JSON 또는 개별 항목)</span>
+        <textarea id="fbConfigJson" class="note-text lr-code" rows="8" spellcheck="false" autocomplete="off" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "storageBucket": "...", "appId": "..." }'></textarea>
+      </label>
+      <details class="lr-details">
+        <summary>개별 항목으로 입력</summary>
+        <div class="lr-grid2">
+          <label class="lr-field"><span>apiKey</span><input id="fbApiKey" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="lr-field"><span>authDomain</span><input id="fbAuthDomain" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="lr-field"><span>projectId</span><input id="fbProjectId" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="lr-field"><span>storageBucket</span><input id="fbStorageBucket" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="lr-field"><span>appId</span><input id="fbAppId" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="lr-field"><span>messagingSenderId (선택)</span><input id="fbSenderId" class="txt-input" type="text" autocomplete="off" spellcheck="false"></label>
+        </div>
+      </details>
+      <div class="lr-row lr-actions">
+        <button id="fbSaveBtn" class="btn btn-sm btn-primary" type="button">저장</button>
+        <button id="fbTestBtn" class="btn btn-sm" type="button">연결 테스트</button>
+        <button id="fbUploadBtn" class="btn btn-sm" type="button">업로드 동기화</button>
+        <button id="fbDownloadBtn" class="btn btn-sm" type="button">다운로드 동기화</button>
+        <button id="fbResetBtn" class="btn btn-sm btn-quiet" type="button">초기화</button>
+      </div>
+      <section class="lr-subsec" aria-label="동기화 옵션">
+        <h4>동기화 옵션</h4>
+        <label class="lr-check"><input id="fbMetaOnly" type="checkbox" checked><span><b>메타데이터만</b> (점수·EXIF·앨범·보완점·리포트 요약) <em>— 기본값 · Firestore만 사용</em></span></label>
+        <label class="lr-check"><input id="fbIncludePreview" type="checkbox"><span><b>미리보기 포함 (Storage)</b> — WebP 미리보기를 Firebase Storage <code>photoSelector_previews/{id}.webp</code>에 올림</span></label>
+        <label class="lr-check"><input id="fbAutoSync" type="checkbox"><span><b>자동 동기화</b> — 새 사진을 분석·수정할 때마다 백그라운드 업로드</span></label>
+        <p class="lr-note">무료 플랜(Spark) 기준: 메타데이터만 저장 시 장당 ~1~2KB → 무료 1GB에 수십만 장 여유 / Storage는 별도 과금·카드 등록 안내가 뜰 수 있습니다.</p>
+      </section>
+      <p id="fbLog" class="lr-log mono" role="status" aria-live="polite">저장된 설정 없음 — 기본 프리셋(photoselector-e64b0)이 입력되어 있습니다.</p>
+      <details class="lr-details" id="fbRulesBox">
+        <summary>보안 규칙 예시 (Firestore · Storage)</summary>
+        <p class="lr-help">Firebase 콘솔 → Firestore Database / Storage → 규칙 탭에 붙여 넣으세요. 아래는 개인용 프로젝트(photoselector-e64b0)를 위한 최소 예시입니다.</p>
+        <div class="lr-rule-head"><h5>Firestore Rules</h5><button class="btn btn-sm btn-quiet" type="button" data-copy="fbRulesFirestore">복사</button></div>
+        <pre id="fbRulesFirestore" class="lr-pre"></pre>
+        <div class="lr-rule-head"><h5>Storage Rules</h5><button class="btn btn-sm btn-quiet" type="button" data-copy="fbRulesStorage">복사</button></div>
+        <pre id="fbRulesStorage" class="lr-pre"></pre>
+      </details>
+    
+      </details>
+    </section>
+
   </main>
 </div>
 
@@ -1382,7 +1387,7 @@
           </div>
           <div id="ruleQuick" class="chips quick-chips" role="group" aria-label="기준 점수 빠른 선택"></div>
         </div>
-        <input id="ruleSlider" class="rule-slider" type="range" min="30" max="95" step="1" value="50" aria-label="셀렉 기준 점수 슬라이더">
+        <input id="ruleSlider" class="rule-slider" type="range" min="-100" max="200" step="1" value="50" aria-label="셀렉 기준 점수 슬라이더 (-100~200)">
       </section>
 
       <section class="fsec">
@@ -1432,11 +1437,19 @@
         <details id="gradeBox" class="weights grade-box">
           <summary>
             <svg class="glyph chev" aria-hidden="true"><use href="#glyph-chevron-down"></use></svg>
-            <span>등급 기준 (전문가 100 · 하이 아마추어 80 · 잘 찍는다 50)</span>
+            <span>등급 기준 (S 170+ · A 125+ · B 50+ · C −10+ · 200점 만점)</span>
             <span id="gradeSummary" class="wsum"></span>
           </summary>
           <ul id="gradeLegend" class="grade-legend"></ul>
         </details>
+      </section>
+
+      <section class="fsec">
+        <h3 class="sec-title">정리 · 검색 도구</h3>
+        <div class="chips" role="group" aria-label="정리와 검색">
+          <button id="libDupBtn" type="button" class="chip lib-chip"><svg class="glyph" aria-hidden="true"><use href="#glyph-copy"></use></svg>중복·연사 정리</button>
+          <button id="libSearchBtn" type="button" class="chip lib-chip"><svg class="glyph" aria-hidden="true"><use href="#glyph-search"></use></svg>스마트 검색</button>
+        </div>
       </section>
 
       <div class="fsec fsec-actions">
@@ -1505,14 +1518,18 @@
         <p id="dHeroDetail" class="d-hero-detail">—</p>
         <ol id="dHeroFixes" class="d-hero-fixes"></ol>
         <div class="d-hero-actions" role="group" aria-label="바로 실행">
-          <button id="dHeroEdit" type="button" class="btn btn-sm btn-primary">편집하기</button>
+          <button id="dHeroCritique" type="button" class="btn btn-sm">비평</button>
+          <button id="dHeroEdit" type="button" class="btn btn-sm btn-primary">편집</button>
           <button id="dHeroFrame" type="button" class="btn btn-sm">프레임</button>
-          <button id="dHeroBurst" type="button" class="btn btn-sm">연사 비교</button>
+          <button id="dHeroBurst" type="button" class="btn btn-sm">비교</button>
         </div>
       </section>
 
       <!-- v17: 구조화된 AI 전문가 비평 카드 (핵심 진단 · 강점 · 개선 · 항목별 진단 · 수치 보정 레시피) -->
       <section id="dCritiqueCard" class="d-critique" aria-label="AI 비평"></section>
+
+      <!-- v18: 단안 깊이(Depth Anything V2) · CLIP ViT-B/32 시맨틱 시각화 -->
+      <section id="dDeepCard" class="ai-deep" aria-label="깊이·시맨틱 AI" hidden></section>
 
       <p id="dClipInfo" class="heat-info clip-info mono lr-clip-info" hidden></p>
       <!-- v14: 라이트룸 모바일 스타일 하단 도구 스트립 + 자동/라이트 조정 패널 -->
@@ -1884,6 +1901,7 @@
 <script src="idb.js"></script>
 <script src="safe.js"></script>
 <script src="i18n.js"></script>
+<script src="scoreScale.js"></script>
 <script src="engine.js"></script>
 <script src="exif-frame.js"></script>
 <script src="studio.js"></script>

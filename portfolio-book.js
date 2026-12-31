@@ -15,7 +15,7 @@
 
   var state = {
     inited: false,
-    opts: { startDate: '', startTime: '00:00', endDate: '', endTime: '23:59', minScore: 75, saOnly: true, title: '여수, 빛과 순간', author: '© latioght', note: '', showExif: true },
+    opts: { startDate: '', startTime: '00:00', endDate: '', endTime: '23:59', minScore: 125, saOnly: true, title: '여수, 빛과 순간', author: '© latioght', note: '', showExif: true },
     selected: [], preview: null, bookHtml: '', busy: false, last: null
   };
 
@@ -93,7 +93,8 @@
       if (start && dt.ms < start.getTime()) return;
       if (end && dt.ms > end.getTime()) return;
       var sc = p.scores || {};
-      var total = sc.total != null ? Number(sc.total) : Number(p.total || 0);
+      var totalRaw = sc.total != null ? Number(sc.total) : Number(p.total != null ? p.total : 50);
+      var total = (root.PSScoreScale ? root.PSScoreScale.toDisplay(totalRaw) : Math.round(totalRaw * 3 - 100));
       var grade = sc.grade || p.grade || '';
       if (total < minScore) return;
       if (opts.saOnly && !(grade === 'S' || grade === 'A')) return;

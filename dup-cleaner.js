@@ -144,7 +144,7 @@
       var raw = p.raw || {};
       items.push({
         id: p.id, name: p.name, w: p.w, h: p.h,
-        total: Math.round(p.scores ? p.scores.total : (p.total || 0)),
+        total: Math.round((function(v){ var sc=root.PSScoreScale; return sc ? sc.toDisplay(v) : (v*3-100); })(p.scores ? p.scores.total : (p.total != null ? p.total : 50))),
         dhash: sig.dhash, hist64: sig.hist64,
         mean: (raw.exposure && typeof raw.exposure.mean === 'number') ? raw.exposure.mean : (typeof raw._dupMean === 'number' ? raw._dupMean : 128),
         day: dayOf(p), bytes: bytesOf(p), photo: p

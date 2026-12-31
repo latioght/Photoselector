@@ -1645,7 +1645,7 @@
     h += '<ul class="set-notes">' + r.notes.map(function (n) { return '<li>' + n + '</li>'; }).join('') + '</ul>';
     if (r.soft.length) {
       h += '<details class="set-details"><summary>초점 흐린 컷 ' + r.soft.length + '장 보기</summary><ul>' + r.soft.slice(0, 40).map(function (x) {
-        return '<li>' + String(x.name).replace(/[<>&]/g, '') + ' — 초점 ' + x.sharp + '점</li>';
+        return '<li>' + String(x.name).replace(/[<>&]/g, '') + ' — 초점 ' + (window.PSScoreScale ? window.PSScoreScale.toDisplay(x.sharp) : Math.round(x.sharp * 3 - 100)) + '점</li>';
       }).join('') + '</ul></details>';
     }
     if (r.exposure.length) {

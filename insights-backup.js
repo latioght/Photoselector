@@ -58,10 +58,12 @@
     var m = /(\d+(?:-\d+)?)\s*mm/i.exec(l);
     return m ? m[1] + 'mm' : l.slice(0, 16);
   }
+  function SDv(v) { var sc = root.PSScoreScale; return sc ? sc.toDisplay(v) : Math.round((Number(v) || 0) * 3 - 100); }
+  /* v18: 습관·검색 점수도 -100~200 표시 체계 */
   function scoreOf(p) {
     var sc = (p && p.scores) || {};
-    var v = sc.total != null ? Number(sc.total) : Number(p.total || 0);
-    return isFinite(v) ? v : 0;
+    var v = sc.total != null ? SDv(sc.total) : (p.total != null ? SDv(p.total) : -100);
+    return isFinite(v) ? v : -100;
   }
 
   /* ================================================================== */
@@ -194,7 +196,7 @@
     filter = filter || {};
     var q = String(filter.q || '').trim().toLowerCase();
     var type = filter.type || 'all';
-    var minScore = Number(filter.minScore) || 0;
+    var minScore = Number(filter.minScore); if (!isFinite(minScore)) minScore = -100;
     var fromMs = filter.from ? new Date(filter.from + 'T00:00:00').getTime() : null;
     var toMs = filter.to ? new Date(filter.to + 'T23:59:59').getTime() : null;
     return (all || []).filter(function (p) {
@@ -216,7 +218,7 @@
 
   function readQuery() {
     var g = function (id, d) { var el = $(id); return el ? el.value : d; };
-    state.query = { q: g('ibQ', ''), type: g('ibType', 'all'), minScore: Number(g('ibMinScore', 0)) || 0, from: g('ibFrom', ''), to: g('ibTo', '') };
+    state.query = { q: g('ibQ', ''), type: g('ibType', 'all'), minScore: (function(){ var v = Number(g('ibMinScore', -100)); return isFinite(v) ? v : -100; })(), from: g('ibFrom', ''), to: g('ibTo', '') };
     return state.query;
   }
 
@@ -270,8 +272,8 @@
     var c = state.smart.filter(function (x) { return x.id === id; })[0];
     if (!c) return null;
     var set = function (eid, v) { var el = $(eid); if (el) el.value = v; };
-    set('ibQ', c.q || ''); set('ibType', c.type || 'all'); set('ibMinScore', c.minScore != null ? c.minScore : 0); set('ibFrom', c.from || ''); set('ibTo', c.to || '');
-    var val = $('ibMinScoreVal'); if (val) val.textContent = (c.minScore || 0) + '점';
+    set('ibQ', c.q || ''); set('ibType', c.type || 'all'); set('ibMinScore', c.minScore != null ? c.minScore : -100); set('ibFrom', c.from || ''); set('ibTo', c.to || '');
+    var val = $('ibMinScoreVal'); if (val) val.textContent = (c.minScore != null ? c.minScore : -100) + '점';
     return runSearch();
   }
 

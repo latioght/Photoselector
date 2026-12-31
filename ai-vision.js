@@ -1,17 +1,22 @@
-/* PhotoAIVision (v17) — 온디바이스 AI 확장: 객체 검출(NanoDet-Plus) + 장면·객체 분류(MobileNetV3) + 세그멘테이션(SegFormer-B0 · U2NetP)
+/* PhotoAIVision (v18) — 온디바이스 AI 확장: 객체(NanoDet-Plus) · 장면(MobileNetV3) · 세그멘테이션(PP-MobileSeg · U2NetP)
+ *                              · 단안 깊이(Depth Anything V2 Small) · CLIP ViT-B/32 시맨틱
  * - 워커(ai-worker.js)에서 ONNX Runtime Web WASM 으로 모델을 실제 추론한다 (외부 요청 0 · 완전 오프라인).
  *   · NanoDet-Plus-m-1.5x 416 (OpenCV Zoo · Apache-2.0 · 3.8MB) → COCO 80종 바운딩 박스/인물 수/화면 점유율
  *   · MobileNetV3-Large 1.0 ra_in1k (timm · Apache-2.0 · 21.9MB) → ImageNet-1k top-5 → 장면 태그(다중 라벨)
- *   · (v17) SegFormer-B0 ADE20K int8 (nvidia/segformer-b0-finetuned-ade-512-512 · NVIDIA Source Code License for SegFormer · 4.4MB)
+ *   · (v18) PP-MobileSeg-Base ADE20K 512 (PaddleSeg · Apache-2.0 · 24.1MB · NVIDIA 라이선스 SegFormer-B0 대체)
  *          → 150종 의미 세그멘테이션: 하늘 확률 마스크 · 클래스별 점유율(하늘/사람/나무/물/바다/건물…)
- *   · (v17) U2NetP (U-2-Net salient object · Apache-2.0 · 4.6MB) → 주 피사체(살리언시) 확률 마스크
+ *   · U2NetP (U-2-Net salient object · Apache-2.0 · 4.6MB) → 주 피사체(살리언시) 확률 마스크
+ *   · (v18) Depth Anything V2 Small int8 (onnx-community · Apache-2.0 · 27.3MB) → 단안 상대 깊이 64×64 맵 + 레이어/원근 지표
+ *   · (v18) CLIP ViT-B/32 vision encoder int8 (Xenova/clip-vit-base-patch32 · MIT · 89.1MB)
+ *          + assets/models/clip_text_embeddings.json (빌드 타임 fp32 text_model 로 사전 계산 · 78 프롬프트 × 10그룹)
+ *          → 코사인 유사도 ×100 → 그룹별 softmax: 전문가 인상·빛·구도·색감·감정·이야기·장르·공간감·화질·독창성
  * - 결과(raw.aiVision): { ok, engine, dets[], persons, mainObjects[], occupancy(0~100), top5[], sceneTags[], balance(0~100), ms }
- *   · balance: 인물 박스 무게중심이 3분할·중앙 교차점에 얼마나 가까운지 (0~100, 높을수록 균형)
- *   · occupancy: 검출 박스 면적 합(겹침 보정 없이 상한 100%) = 화면 점유율 %
  * - 결과(raw.aiSeg): { ok, engine, top:[{id,label,ko,pct}], skyPct, personPct, subjectPct, waterPct, ms } — 마스크 픽셀은 저장하지 않고 메모리 캐시(maskCache)에만 둔다
- * - 워커 풀: 코어 수에 맞춰 최대 2개. 추론 요청은 큐로 순서 보장. 실패해도 예외를 던지지 않고 { ok:false } 반환.
- * - v17 안정화: 작업별 타임아웃(기본 25초 · 세그 45초) → 응답 없는 워커를 종료하고 새 워커로 교체(워커 재사용·OOM 복구).
- * - 라벨: COCO 80종 한글명 · ImageNet-1k 영문 1000종(장면 태그 규칙은 SCENE_RULES) · ADE20K 150종 한글명(ADE_KO). */
+ * - 결과(raw.aiDepth): { ok, engine, nearPct, midPct, farPct, contrast, centerDelta, perspective, seam, hotspot, subjectLift?, ms } — 64×64 깊이맵은 deepCache 에만 둔다
+ * - 결과(raw.aiClip): { ok, engine, pro, amateur, top:{그룹:{id,p}}, groups, imp:{그룹:{id,ko,p}}, moods[], ms }
+ * - 메모리 안전(v18): obj+cls 는 워커 풀(최대 2개), 무거운 세그·깊이·CLIP 은 전용 heavy 워커 1개에서 직렬 실행(가중치 1벌·피크 1벌).
+ *   작업별 타임아웃(기본 25초 · 세그 45초 · deep 90초) → 응답 없는 워커를 종료하고 새 워커로 교체. 실패해도 reject 하지 않고 { ok:false } 반환.
+ * - 라벨: COCO 80종 한글명 · ImageNet-1k 영문 1000종(장면 태그 규칙은 SCENE_RULES) · ADE20K 150종 한글명(ADE_KO) · CLIP 프롬프트 한글명(DEEP_KO). */
 (function (root) {
   'use strict';
 
@@ -42,12 +47,19 @@
     inited: false, failed: false, reason: '',
     workers: [], workerCount: 0, seq: 1, jobs: {}, queue: [], runs: 0, failCount: 0, timeouts: 0,
     lastMs: 0, lastBreak: null, totalMs: 0,
-    segRuns: 0, segFailCount: 0, segLastMs: 0, segLoadMs: 0, segActive: false
+    segRuns: 0, segFailCount: 0, segLastMs: 0, segLoadMs: 0, segActive: false,
+    /* v18: heavy 워커(세그·깊이·CLIP 직렬) + 깊이/시맨틱 통계 */
+    hw: { seg: null, depth: null, clip: null }, heavyQueue: [], heavyJobs: {}, heavySeq: 1, heavyBusy: false, heavyActive: null,
+    heavyTimeouts: 0, heavySpawns: 0, heavyLastFail: '', deepRuns: 0, deepFailCount: 0, depthLastMs: 0, clipLastMs: 0, deepLoadDepthMs: 0, deepLoadClipMs: 0,
+    depthRuns: 0, clipRuns: 0
   };
   var maskCache = {};          // photoId → { w:128, h:128, label, sky, subject, summary }
   var MASK_LIMIT = 12;         // 메모리 절약: 최근 12장 마스크만 보관 (LRU)
   var maskOrder = [];
-  var JOB_TIMEOUT = 25000, SEG_TIMEOUT = 45000;
+  var deepCache = {};          // photoId → { summary, map:Uint8Array(64*64), w:64, h:64, clip } (깊이맵은 메모리에만)
+  var DEEP_LIMIT = 8, DEEP_MAX_SIDE = 768;   /* v18: CLIP 양자화 모델 입력 안정화 — 미리보기 최대 1024px */
+  var deepOrder = [];
+  var JOB_TIMEOUT = 25000, SEG_TIMEOUT = 45000, DEEP_TIMEOUT = 90000;
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function isSupported() {
@@ -142,16 +154,9 @@
       var free = null;
       for (var i = 0; i < state.workers.length; i++) { if (!state.workers[i].__busy) { free = state.workers[i]; break; } }
       if (!free) return;
-      /* v17: 세그멘테이션은 한 번에 한 워커에서만 실행 — 두 워커가 동시에 SegFormer+U2NetP 를 올려
-       * 메모리가 치솟는 것을 막는다(총 피크 = 모델 1벌). 다른 종류 작업은 나머지 워커에서 그대로 병렬. */
-      var pick = -1;
-      for (var qi = 0; qi < state.queue.length; qi++) {
-        if (state.queue[qi].kind === 'seg' && state.segActive) continue;
-        pick = qi; break;
-      }
-      if (pick === -1) return;
-      var job = state.queue.splice(pick, 1)[0];
-      if (job.kind === 'seg') state.segActive = true;
+      /* v18: 워커 풀은 obj+cls 전용. 세그·깊이·CLIP(heavy)은 전용 heavy 워커가 직렬 처리한다. */
+      var job = state.queue.shift();
+      if (job.kind === 'seg' || job.kind === 'deep') { state.queue.unshift(job); return; }
       free.__busy = true; free.__job = job.id;
       state.jobs[job.id] = job;
       (function (wk0, j0) {
@@ -172,7 +177,190 @@
     }
   }
 
-  /* v17: 세그멘테이션 응답 → 요약(클래스 점유율) + 128×128 마스크 3종 */
+
+  /* ---------- v18: heavy 워커 2기 — seg 전용(PP-MobileSeg+U2NetP) · deep 전용(Depth V2+CLIP)
+   *   두 워커를 쓰지만 heavyBusy 전역 뮤텍스로 한 번에 1잡만 실행해 추론 메모리 피크를 1벌로 묶는다.
+   *   (한 워커에 4모델을 다 올리면 세그 512×512 추론 피크에서 WASM 힙이 커져 렌더러가 OOM 크래시 → 분리)
+   *   워커가 오류/타임아웃으로 죽으면 terminate 후 다음 잡 때 새 워커로 다시 띄운다(누수 방지). */
+  function spawnHeavyWorker(kind) {
+    var w = new Worker(WORKER_URL);
+    w.__busy = false; w.__job = null; w.__timer = null; w.__kind = kind;
+    w.onmessage = function (ev) { onHeavyMessage(ev, w); };
+    w.onerror = function (ev) {
+      if (ev && ev.preventDefault) { try { ev.preventDefault(); } catch (e) {} }
+      if (state.heavyActive === w) failHeavy('worker error: ' + ((ev && ev.message) || 'unknown'), true);
+    };
+    w.onmessageerror = function () { if (state.heavyActive === w) failHeavy('worker message error', true); };
+    return w;
+  }
+  function ensureHeavy(kind) {
+    if (!state.hw[kind]) { try { state.hw[kind] = spawnHeavyWorker(kind); } catch (e) { state.hw[kind] = null; } }
+    return state.hw[kind];
+  }
+  function dropHeavy(kind) {
+    var hw = state.hw[kind];
+    if (hw) {
+      try { if (hw.__timer) clearTimeout(hw.__timer); } catch (e0) {}
+      try { hw.terminate(); } catch (e1) {}
+    }
+    state.hw[kind] = null;
+    if (state.heavyActive === hw) state.heavyActive = null;
+  }
+  function failHeavy(msg, recycle) {
+    state.heavyLastFail = String(msg || '');
+    var hw = state.heavyActive;
+    var kind = hw && hw.__kind ? hw.__kind : null;
+    var jobId = hw && hw.__job != null ? hw.__job : null;
+    if (hw && hw.__timer) { clearTimeout(hw.__timer); hw.__timer = null; }
+    if (hw) { hw.__busy = false; hw.__job = null; }
+    state.heavyBusy = false; state.heavyActive = null;
+    var j = jobId != null ? state.heavyJobs[jobId] : null;
+    if (jobId != null) delete state.heavyJobs[jobId];
+    if (j) {
+      if (j.kind === 'seg') state.segFailCount++; else state.deepFailCount++;
+      state.failCount++;
+      try { j.resolve({ ok: false, fallback: true, reason: msg }); } catch (e) {}
+    }
+    if (recycle && kind) dropHeavy(kind);
+    pumpHeavy();
+  }
+  function onHeavyMessage(ev, hw) {
+    var d = ev.data;
+    if (!d || !d.__psai_r) return;
+    if (hw !== state.heavyActive) return;   // 오래된/중복 응답 무시
+    if (hw.__timer) { clearTimeout(hw.__timer); hw.__timer = null; }
+    var kind = hw.__kind;
+    var jobId = hw.__job != null ? hw.__job : null;
+    hw.__busy = false; hw.__job = null;
+    state.heavyBusy = false; state.heavyActive = null;
+    var job = jobId != null ? state.heavyJobs[jobId] : null;
+    if (jobId != null) delete state.heavyJobs[jobId];
+    if (job) {
+      if (!d.ok) {
+        state.heavyLastFail = 'result: ' + (d.error || 'inference failed');
+        if (job.kind === 'seg') state.segFailCount++; else state.deepFailCount++;
+        job.resolve({ ok: false, fallback: true, reason: d.error || 'inference failed' });
+      } else if (job.kind === 'seg') {
+        state.segRuns++;
+        state.segLastMs = d.ms ? d.ms.total : 0;
+        state.segLoadMs = d.ms ? d.ms.load : 0;
+        try { job.resolve(describeSeg(d)); } catch (eS) { job.resolve({ ok: false, fallback: true, reason: 'seg decode failed' }); }
+      } else if (job.kind === 'depth') {
+        state.depthRuns++;
+        state.deepRuns++;
+        state.depthLastMs = d.ms ? d.ms.depth : 0;
+        state.deepLoadDepthMs = d.ms ? d.ms.load : 0;
+        job.resolve({ ok: true, depth: d.depth || null, ms: d.ms || null });
+      } else if (job.kind === 'clip') {
+        state.clipRuns++;
+        state.clipLastMs = d.ms ? d.ms.clip : 0;
+        state.deepLoadClipMs = d.ms ? d.ms.load : 0;
+        job.resolve({ ok: true, clip: d.clip || null, ms: d.ms || null });
+      }
+    }
+    /* v18: 작업이 끝난 무거운 워커는 곧바로 종료해 WASM 힙을 회수한다(모델 상주 최대 1종 · 다음 잡 때 새 워커로 지연 로드) */
+    if (kind) dropHeavy(kind);
+    pumpHeavy();
+  }
+  function pumpHeavy() {
+    if (state.heavyBusy || !state.heavyQueue.length) return;
+    var job = state.heavyQueue.shift();
+    var hw = ensureHeavy(job.kind);
+    if (!hw) {
+      if (job.kind === 'seg') state.segFailCount++; else state.deepFailCount++;
+      try { job.resolve({ ok: false, fallback: true, reason: 'heavy worker unavailable' }); } catch (e) {}
+      pumpHeavy();
+      return;
+    }
+    state.heavyBusy = true; state.heavyActive = hw;
+    hw.__busy = true; hw.__job = job.id;
+    state.heavyJobs[job.id] = job;
+    var limit = job.kind === 'seg' ? SEG_TIMEOUT : DEEP_TIMEOUT;
+    hw.__timer = setTimeout(function () {
+      if (state.heavyActive !== hw || hw.__job !== job.id) return;
+      state.heavyTimeouts++; state.timeouts++;
+      failHeavy('timeout ' + limit + 'ms', true);
+    }, limit);
+    try { hw.postMessage({ __psai: 1, id: job.id, buf: job.buf, w: job.w, h: job.h, kind: job.kind }, [job.buf]); }
+    catch (e) {
+      if (hw.__timer) { clearTimeout(hw.__timer); hw.__timer = null; }
+      hw.__busy = false; hw.__job = null; state.heavyBusy = false; state.heavyActive = null;
+      delete state.heavyJobs[job.id];
+      if (job.kind === 'seg') state.segFailCount++; else state.deepFailCount++;
+      job.resolve({ ok: false, fallback: true, reason: 'postMessage failed' });
+      pumpHeavy();
+    }
+  }
+  function enqueueHeavy(rgba, w, h, kind) {
+    if (!isSupported()) return Promise.resolve({ ok: false, fallback: true, reason: 'heavy worker unavailable' });
+    var copy;
+    try { copy = new Uint8ClampedArray(rgba).buffer; } catch (e) { return Promise.resolve({ ok: false, fallback: true, reason: 'copy failed' }); }
+    return new Promise(function (resolve) {
+      var job = { id: state.heavySeq++, buf: copy, w: w, h: h, kind: kind, resolve: resolve };
+      state.heavyQueue.push(job);
+      pumpHeavy();
+    });
+  }
+
+  /* v18: CLIP 프롬프트 한글 라벨 + 시맨틱 요약 변환 */
+  var DEEP_KO = {
+    pro_fineart: '파인아트 프로 인상', pro_editorial: '에디토리얼 프로 인상', pro_award: '수상작·마스터 인상', pro_commercial: '상업 프로 인상', pro_gallery: '갤러리 전시작 인상',
+    snap_casual: '휴대폰 스냅 느낌', snap_flash: '직광 플래시 아마추어 느낌', snap_blur: '흔들린 아마추어 느낌', snap_mistake: '구도·노출 실수 느낌',
+    light_soft: '부드러운 확산광', light_golden: '골든아워 역광·림라이트', light_blue: '블루아워 블루 톤', light_dramatic: '극적 명암(키아로스쿠로)', light_neon: '야간 네온 인공광', light_window: '창가 자연광',
+    light_harsh: '한낮 강한 햇빛', light_flat: '밋밋한 균일광', light_dark: '어두운 저노출', light_over: '과노출·하얗게 날아감',
+    comp_thirds: '삼분할 교점 배치', comp_symmetry: '대칭·반영 구도', comp_leading: '리딩라인 유도', comp_minimal: '미니멀 여백', comp_frame: '프레임 인 프레임', comp_layers: '전경·중경·배경 레이어',
+    comp_clutter: '복잡한 배경', comp_center: '중앙 배치 스냅 구도', comp_cut: '가장자리 잘림', comp_tilt: '기울어진 수평',
+    col_harmonious: '조화로운 배색', col_vibrant: '선명한 채도', col_muted: '절제된 저채도', col_mono: '모노크롬', col_pastel: '파스텔', col_oversat: '과포화', col_muddy: '탁한 색', col_warm: '따뜻한 톤', col_cool: '차가운 톤', col_complement: '보색 대비(틸·오렌지)',
+    mood_serene: '고요·평온', mood_nostalgic: '노스탤지어·그리움', mood_dramatic: '긴장·드라마틱', mood_joyful: '활기·기쁨', mood_lonely: '고독·사색', mood_romantic: '로맨틱·다정', mood_mysterious: '신비·몽환', mood_epic: '웅장·숭고', mood_cold: '냉정·건조', mood_cozy: '아늑·일상',
+    story_decisive: '결정적 순간의 거리 사진', story_doc: '다큐멘터리·휴먼 감정', story_portrait: '표정·성격이 드러나는 인물', story_place: '장소의 분위기', story_abstract: '빛과 형태의 추상', story_record: '기록용 스틸', story_generic: '주제 없이 무작위',
+    g_portrait: '인물', g_landscape: '풍경', g_night: '야경', g_astro: '천체', g_arch: '건축·실내', g_food: '음식', g_macro: '접사', g_street: '거리·스냅', g_abstract: '추상',
+    dep_layered: '깊이감 있는 레이어', dep_bokeh: '얕은 심도·보케', dep_flat: '납작한 압축 시점', dep_wide: '팬포커스 풍경', dep_isolated: '배경에서 분리된 주제',
+    tech_sharp: '또렷한 디테일', tech_soft: '약간 흐릿·초점 흐림', tech_noisy: '고감도 노이즈', tech_clean: '깨끗한 화질',
+    orig_unique: '독창적 시점', orig_artistic: '예술적 실험', orig_cliche: '흔한 클리셰', orig_ordinary: '평범한 기록'
+  };
+
+  /* heavy 워커 응답(깊이+CLIP) → 요약 객체. 64×64 깊이맵은 deepCache 에만 보관하고 raw 에는 수치 요약만 남긴다. */
+  function describeDeep(d) {
+    var out = { ok: false, engine: 'Depth Anything V2 Small + CLIP ViT-B/32', ms: d.ms || null };
+    if (d.depth) {
+      var dm = d.depth.metrics || {};
+      out.ok = true;
+      out.depth = {
+        ok: true, engine: 'Depth Anything V2 Small (int8)', model: 'depth_anything_v2_small_quant.onnx',
+        nearPct: dm.nearPct, midPct: dm.midPct, farPct: dm.farPct,
+        contrast: dm.contrast, centerDelta: dm.centerDelta, topFar: dm.topFar, bottomNear: dm.bottomNear,
+        perspective: dm.perspective, seam: dm.seam, farZeroPct: dm.farZeroPct, hotspot: dm.hotspot || null,
+        shape: dm.shape || null, ms: d.ms ? d.ms.depth : 0, loadMs: d.ms ? d.ms.loadDepth : 0
+      };
+      out.depth.map = d.depth.map || null;   /* 64×64 깊이맵(메모리 캐시 전용 — 저장 안 함) */
+    } else out.depth = { ok: false, reason: d.depthError || 'depth failed' };
+    if (d.clip) {
+      out.ok = true;
+      var top = d.clip.top || {}, groups = d.clip.groups || {};
+      var imp = {};
+      Object.keys(top).forEach(function (gid) {
+        imp[gid] = { id: top[gid].id, ko: DEEP_KO[top[gid].id] || top[gid].id, p: top[gid].p };
+      });
+      function mass(gid, prefix) {
+        var sum = 0;
+        (groups[gid] || []).forEach(function (x) { if (String(x[0]).indexOf(prefix) === 0) sum += x[1]; });
+        return Math.round(sum * 1000) / 1000;
+      }
+      var proMass = mass('pro', 'pro_'), snapMass = mass('pro', 'snap_');
+      var moods = (groups.mood || []).slice(0, 3).map(function (x) { return { id: x[0], ko: DEEP_KO[x[0]] || x[0], p: x[1] }; });
+      out.clip = {
+        ok: true, engine: 'CLIP ViT-B/32 (zero-shot · 사전 계산 텍스트 임베딩)', model: 'clip_vit_b32_vision_quant.onnx',
+        pro: proMass, amateur: snapMass,
+        lightGood: mass('light', 'light_') - mass('light', 'light_harsh') - mass('light', 'light_flat') - mass('light', 'light_dark') - mass('light', 'light_over'),
+        compGood: mass('comp', 'comp_') - mass('comp', 'comp_clutter') - mass('comp', 'comp_center') - mass('comp', 'comp_cut') - mass('comp', 'comp_tilt'),
+        top: top, imp: imp, moods: moods, groups: groups,
+        ms: d.clip.ms || 0, loadMs: d.ms ? d.ms.loadClip : 0
+      };
+    } else out.clip = { ok: false, reason: d.clipError || 'clip failed' };
+    return out;
+  }
+
+  /* 세그멘테이션 응답 → 요약(클래스 점유율) + 128×128 마스크 3종 */
   function describeSeg(d) {
     var N = 128 * 128;
     var counts = d.counts || [];
@@ -187,8 +375,8 @@
     var subjSum = 0, skySum = 0;
     for (var i = 0; i < N; i++) { if (d.subject[i] > 128) subjSum++; skySum += d.sky[i]; }
     return {
-      ok: true, kind: 'seg', engine: 'SegFormer-B0 ADE20K + U2NetP',
-      models: { seg: 'segformer_b0_ade20k_quant.onnx', subject: 'u2netp.onnx' },
+      ok: true, kind: 'seg', engine: 'PP-MobileSeg-Base ADE20K + U2NetP',
+      models: { seg: 'pp_mobileseg_base_ade20k_128.onnx', subject: 'u2netp.onnx' },
       top: top.slice(0, 8),
       skyPct: Math.round(skySum / N / 255 * 1000) / 10,
       personPct: pctOf[12] || 0, subjectPct: Math.round(subjSum / N * 1000) / 10,
@@ -262,7 +450,27 @@
     });
   }
   function analyze(rgba, w, h) { return enqueue(rgba, w, h, ''); }
-  function analyzeSeg(rgba, w, h) { return enqueue(rgba, w, h, 'seg'); }
+  function analyzeSeg(rgba, w, h) { return enqueueHeavy(rgba, w, h, 'seg'); }
+  /* v18: 깊이 잡 → CLIP 잡을 각각 전용 워커에서 순차 실행(모델 동시 상주 0). 결과를 describeDeep 이 아는 모양으로 합친다. */
+  function analyzeDeep(rgba, w, h) {
+    var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    return enqueueHeavy(rgba, w, h, 'depth').then(function (dep) {
+      if (!dep || !dep.ok) {
+        var ms0 = { depth: 0, clip: 0, total: 0, loadDepth: 0, loadClip: 0 };
+        return { ok: false, engine: 'Depth Anything V2 Small + CLIP ViT-B/32', ms: ms0, depthError: (dep && dep.reason) || 'depth failed' };
+      }
+      return enqueueHeavy(rgba, w, h, 'clip').then(function (clp) {
+        var now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        var ms = {
+          depth: dep.ms ? dep.ms.depth : 0, clip: (clp && clp.ms) ? clp.ms.clip : 0,
+          total: Math.round(now - t0), loadDepth: dep.ms ? dep.ms.load : 0, loadClip: (clp && clp.ms) ? clp.ms.load : 0
+        };
+        var out = { ok: true, engine: 'Depth Anything V2 Small + CLIP ViT-B/32', ms: ms, depth: dep.depth || null };
+        if (clp && clp.ok && clp.clip) out.clip = clp.clip; else out.clipError = (clp && clp.reason) || 'clip failed';
+        return out;
+      });
+    });
+  }
 
   /* v17: 사진 id → 세그멘테이션 마스크(캐시) — 필요할 때만 사진 blob 에서 계산한다.
    * 반환: { ok, summary, masks:{w,h,label,sky,subject} } — 실패해도 reject 하지 않는다.
@@ -292,7 +500,7 @@
 
   function masksForOnce(photoId, retry) {
     if (!root.PSApp || !root.PSApp.getPhotoBlob) return Promise.resolve({ ok: false, fallback: true, reason: 'no app api' });
-    return root.PSApp.getPhotoBlob(photoId).then(function (res) {
+    return bestBlobForAI(photoId).then(function (res) {
       if (!res || !res.blob) return { ok: false, fallback: true, reason: 'no blob' };
       var url = URL.createObjectURL(res.blob);
       return new Promise(function (resolve) {
@@ -307,6 +515,7 @@
             cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
             cx.drawImage(img, 0, 0, w, h);
             var data = cx.getImageData(0, 0, w, h).data;
+            c.width = 0; c.height = 0;   /* v18: 캔버스 백스토어 즉시 해제 */
             URL.revokeObjectURL(url);
             resolve(analyzeSeg(data, w, h));
           } catch (e) { URL.revokeObjectURL(url); resolve({ ok: false, fallback: true, reason: 'decode failed' }); }
@@ -322,6 +531,7 @@
       maskCache[photoId] = rec;
       maskOrder.push(photoId);
       while (maskOrder.length > MASK_LIMIT) { var old = maskOrder.shift(); if (old !== photoId) delete maskCache[old]; }
+      try { attachDepthSeparation(photoId); } catch (eSep) {}
       try { if (root.PSApp.setAiSeg) root.PSApp.setAiSeg(photoId, summary); } catch (eP) {}
       try { root.dispatchEvent(new CustomEvent('ps-aiseg', { detail: { photoId: photoId, summary: summary } })); } catch (eD) {}
       return { ok: true, summary: summary, masks: rec };
@@ -330,6 +540,120 @@
   function cachedMasks(photoId) { return maskCache[photoId] || null; }
   function putMasks(photoId, rec) { if (!rec) return; maskCache[photoId] = rec; maskOrder.push(photoId); }
   function dropMasks(photoId) { delete maskCache[photoId]; maskOrder = maskOrder.filter(function (x) { return x !== photoId; }); }
+
+
+  /* v18: AI 입력용 사진 blob — 미리보기(≤1080px WebP)/원본을 우선하고, 아직 준비 중이면 잠깐 기다린다.
+   * (v17 은 360px 썸네일만 받아 CLIP 시맨틱·깊이 품질이 떨어졌다 — v18 에서는 고해상 미리보기를 쓴다.) */
+  function bestBlobForAI(photoId) {
+    if (!root.PSApp || !root.PSApp.getPhotoBlob) return Promise.resolve(null);
+    var tries = 0;
+    var once = function () {
+      return root.PSApp.getPhotoBlob(photoId).then(function (res) {
+        if (res && res.blob && (res.full || res.preview)) return res;
+        if (tries >= 4) return res;
+        tries++;
+        return new Promise(function (r) { setTimeout(r, 350); }).then(once);
+      });
+    };
+    return once().catch(function () { return null; });
+  }
+
+  /* ---------- v18: 깊이 · CLIP 시맨틱 (사진 id 단위 지연 계산 + LRU 캐시) ---------- */
+  /* 주 피사체(U2NetP 마스크) 평균 깊이 − 배경 평균 깊이 = subjectLift (0~1).
+   * 두 결과(세그·깊이) 중 늦게 도착한 쪽이 이 함수를 다시 불러 요약을 갱신한다. */
+  function attachDepthSeparation(photoId) {
+    var dm = deepCache[photoId], mm = maskCache[photoId];
+    if (!dm || !mm || !dm.map || !mm.subject) return;
+    var subjSum = 0, subjN = 0, bgSum = 0, bgN = 0;
+    for (var y = 0; y < 64; y++) {
+      var sy = Math.min(127, Math.floor(y * 128 / 64));
+      for (var x = 0; x < 64; x++) {
+        var sx = Math.min(127, Math.floor(x * 128 / 64));
+        var s = mm.subject[sy * 128 + sx];
+        var dv = dm.map[y * 64 + x];
+        if (s > 128) { subjSum += dv; subjN++; } else if (s < 40) { bgSum += dv; bgN++; }
+      }
+    }
+    if (!subjN || !bgN) return;
+    var lift = Math.round((subjSum / subjN - bgSum / bgN) / 255 * 1000) / 1000;
+    dm.summary.subjectLift = lift;
+    dm.summary.subjectDepth = Math.round(subjSum / subjN / 255 * 1000) / 1000;
+    dm.summary.bgDepth = Math.round(bgSum / bgN / 255 * 1000) / 1000;
+    try { if (root.PSApp && root.PSApp.setAiDeep) root.PSApp.setAiDeep(photoId, dm.summary); } catch (e1) {}
+  }
+
+  var deepPending = {};
+  /* 사진 id → 깊이+CLIP 시맨틱 요약(캐시). 실패해도 reject 하지 않는다. 첫 실패는 워커 교체 후 1회 재시도. */
+  function deepFor(photoId) {
+    if (deepCache[photoId]) {
+      var hit = deepCache[photoId];
+      deepOrder = deepOrder.filter(function (x) { return x !== photoId; }); deepOrder.push(photoId);
+      return Promise.resolve({ ok: true, summary: hit.summary, map: hit.map, w: hit.w, h: hit.h });
+    }
+    if (deepPending[photoId]) return deepPending[photoId];
+    var attempt = function (n) {
+      return deepForOnce(photoId).then(function (r) {
+        if (r && r.ok) return r;
+        if (n >= 2) return r;
+        state.deepFailCount = Math.max(0, state.deepFailCount - 1);
+        return new Promise(function (res) { setTimeout(function () { res(deepForOnce(photoId, true)); }, 400); })
+          .then(function (r2) { return (r2 && r2.ok) ? r2 : { ok: false, fallback: true, reason: (r2 && r2.reason) || 'deep retry failed' }; });
+      });
+    };
+    var pr = attempt(1).then(function (r) { delete deepPending[photoId]; return r; }, function () { delete deepPending[photoId]; return { ok: false, fallback: true, reason: 'deep error' }; });
+    deepPending[photoId] = pr;
+    return pr;
+  }
+
+  function deepForOnce(photoId, retry) {
+    if (!root.PSApp || !root.PSApp.getPhotoBlob) return Promise.resolve({ ok: false, fallback: true, reason: 'no app api' });
+    return bestBlobForAI(photoId).then(function (res) {
+      if (!res || !res.blob) return { ok: false, fallback: true, reason: 'no blob' };
+      var url = URL.createObjectURL(res.blob);
+      return new Promise(function (resolve) {
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var side = Math.max(img.naturalWidth, img.naturalHeight) || 1;
+            /* v18: CLIP 양자화 모델은 축소 필터에 민감 → 미리보기 최대 1024px 로 넘겨 워커에서 바이큐빅(224)으로 줄인다 */
+            var sc = Math.min(1, DEEP_MAX_SIDE / side);
+            var w = Math.max(1, Math.round(img.naturalWidth * sc)), h = Math.max(1, Math.round(img.naturalHeight * sc));
+            var c = document.createElement('canvas'); c.width = w; c.height = h;
+            var cx = c.getContext('2d', { willReadFrequently: true });
+            cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+            cx.drawImage(img, 0, 0, w, h);
+            var data = cx.getImageData(0, 0, w, h).data;
+            c.width = 0; c.height = 0;   /* v18: 캔버스 백스토어 즉시 해제(메모리 피크↓) */
+            URL.revokeObjectURL(url);
+            resolve(analyzeDeep(data, w, h));
+          } catch (e) { URL.revokeObjectURL(url); resolve({ ok: false, fallback: true, reason: 'decode failed' }); }
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); resolve({ ok: false, fallback: true, reason: 'image load failed' }); };
+        img.src = url;
+      });
+    }).then(function (raw) {
+      if (!raw || !raw.ok) return raw || { ok: false, fallback: true, reason: 'deep failed' };
+      var r = describeDeep(raw);                       /* 원시 워커 결과 → 요약(수치) + 64×64 맵(메모리) */
+      if (!r || !r.ok) return { ok: false, fallback: true, reason: 'deep describe failed' };
+      var depSum = (r.depth && r.depth.ok) ? Object.assign({}, r.depth) : (r.depth || { ok: false });
+      var mapArr = (r.depth && r.depth.ok && depSum.map) ? depSum.map : null;
+      if (depSum.map) delete depSum.map;              /* 요약(저장용)에는 64×64 픽셀을 넣지 않는다 */
+      var summary = {
+        ok: true, engine: r.engine, ms: r.ms,
+        depth: depSum, clip: r.clip || { ok: false }
+      };
+      var rec = { map: mapArr, w: 64, h: 64, summary: summary };
+      deepCache[photoId] = rec;
+      deepOrder.push(photoId);
+      while (deepOrder.length > DEEP_LIMIT) { var old = deepOrder.shift(); if (old !== photoId) delete deepCache[old]; }
+      attachDepthSeparation(photoId);
+      try { if (root.PSApp.setAiDeep) root.PSApp.setAiDeep(photoId, summary); } catch (eP) {}
+      try { root.dispatchEvent(new CustomEvent('ps-aideep', { detail: { photoId: photoId, summary: summary } })); } catch (eD) {}
+      return { ok: true, summary: summary, map: rec.map, w: 64, h: 64 };
+    }).catch(function () { return { ok: false, fallback: true, reason: 'deep error' }; });
+  }
+  function cachedDeep(photoId) { return deepCache[photoId] || null; }
+  function dropDeep(photoId) { delete deepCache[photoId]; deepOrder = deepOrder.filter(function (x) { return x !== photoId; }); }
 
   /* 앱 시작 시 1회 예열: 메인 스레드 YuNet(ai-face.js) 로드 뒤에 워커 모델을 순서대로 초기화해
    * 여러 ORT WASM 인스턴스가 동시에 컴파일되는 순간의 메모리 스파이크를 피한다. */
@@ -348,7 +672,11 @@
       runs: state.runs, failCount: state.failCount, timeouts: state.timeouts, lastMs: state.lastMs, lastBreak: state.lastBreak,
       avgMs: state.runs ? Math.round(state.totalMs / state.runs) : 0,
       segRuns: state.segRuns, segFailCount: state.segFailCount, segLastMs: state.segLastMs, segLoadMs: state.segLoadMs,
-      segModels: { segformer: 'assets/models/segformer_b0_ade20k_quant.onnx', u2netp: 'assets/models/u2netp.onnx' },
+      deepRuns: state.deepRuns, deepFailCount: state.deepFailCount, depthLastMs: state.depthLastMs, clipLastMs: state.clipLastMs,
+      deepLoadDepthMs: state.deepLoadDepthMs, deepLoadClipMs: state.deepLoadClipMs, depthRuns: state.depthRuns, clipRuns: state.clipRuns,
+      heavyTimeouts: state.heavyTimeouts, heavyQueued: state.heavyQueue.length, heavyBusy: state.heavyBusy, heavyLastFail: state.heavyLastFail,
+      segModels: { seg: 'assets/models/pp_mobileseg_base_ade20k_128.onnx', u2netp: 'assets/models/u2netp.onnx' },
+      deepModels: { depth: 'assets/models/depth_anything_v2_small_quant.onnx', clip: 'assets/models/clip_vit_b32_vision_quant.onnx', clipText: 'assets/models/clip_text_embeddings.json' },
       models: { nanodet: 'assets/models/nanodet_plus_1.5x_416.onnx', mobilenetv3: 'assets/models/mobilenetv3_large_100.onnx' },
       labels: { coco: COCO.length, imagenet: IMAGENET.length, ade: ADE_LABEL.length }
     };
@@ -361,13 +689,17 @@
   root.PSAIVision = {
     analyze: analyze,
     analyzeSeg: analyzeSeg,
+    analyzeDeep: analyzeDeep,
     masksFor: masksFor,
     cachedMasks: cachedMasks,
     putMasks: putMasks,
     dropMasks: dropMasks,
+    deepFor: deepFor,
+    cachedDeep: cachedDeep,
+    dropDeep: dropDeep,
     preload: preload,
     status: status,
-    COCO: COCO, COCO_KO: COCO_KO, IMAGENET: IMAGENET, ADE_KO: ADE_KO,
+    COCO: COCO, COCO_KO: COCO_KO, IMAGENET: IMAGENET, ADE_KO: ADE_KO, DEEP_KO: DEEP_KO,
     labelObject: function (i) { return COCO_KO[i] || COCO[i] || ''; },
     state: state
   };
