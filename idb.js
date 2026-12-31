@@ -1,20 +1,21 @@
 /* PhotoStore v5 — IndexedDB persistence for 포토 셀렉터.
- * DB: photo_selector_v5
+ * DB: photo_selector_v5 (v2: v17 LUT 사용자 프리셋 스토어 추가)
  *   photos      : { id, name, folder, size, w, h, order, savedAt, raw, hist, exif,
  *                   override, note, genreManual, focus, kind? }  (metadata + analysis)
  *   thumbs      : { id, blob }   compact card thumbnails — ≤360px long side, WebP/JPEG (~15–30KB)
  *   views       : { id, blob }   screen previews — fit inside 1080×2340 (portrait) / 2340×1080 (landscape), WebP/JPEG q0.84
  *   insta       : { id, kind, date, name, score, ... raw }  Instagram tab records
  *   instaThumbs : { id, blob }
+ *   lutPresets  : { id, name, presetId, strength, grainOn, halationOn, cubeName?, cube?{size,data}, savedAt }  v17 사용자 커스텀 LUT 프리셋
  * Falls back to "unavailable" (memory-only) when IndexedDB is missing or blocked. */
 (function (root) {
   'use strict';
   var DB_NAME = 'photo_selector_v5';
-  var DB_VER = 1;
+  var DB_VER = 2;
   var db = null;
   var available = false;
   var lastError = '';
-  var STORES = ['photos', 'thumbs', 'views', 'insta', 'instaThumbs'];
+  var STORES = ['photos', 'thumbs', 'views', 'insta', 'instaThumbs', 'lutPresets'];
 
   function open() {
     return new Promise(function (resolve) {
@@ -175,6 +176,31 @@
     } catch (e) { return Promise.resolve(false); }
   }
 
+  /* v17: 사용자 커스텀 LUT 프리셋 (IndexedDB 영속화) */
+  async function putLutPreset(rec) {
+    if (!db) await open();
+    if (!db || !rec || !rec.id) return false;
+    try {
+      var t = db.transaction('lutPresets', 'readwrite');
+      t.objectStore('lutPresets').put(rec);
+      return txDone(t).then(function () { return true; }).catch(function (e) { lastError = String(e && e.message || e); return false; });
+    } catch (e) { lastError = String(e && e.message || e); return false; }
+  }
+  async function getAllLutPresets() {
+    if (!db) await open();
+    if (!db) return [];
+    try { return reqP(db.transaction('lutPresets', 'readonly').objectStore('lutPresets').getAll()).catch(function () { return []; }); }
+    catch (e) { return []; }
+  }
+  function deleteLutPreset(id) {
+    if (!db) return Promise.resolve(false);
+    try {
+      var t = db.transaction('lutPresets', 'readwrite');
+      t.objectStore('lutPresets').delete(id);
+      return txDone(t).then(function () { return true; }).catch(function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
+  }
+
   root.PhotoStore = {
     DB_NAME: DB_NAME,
     open: open,
@@ -194,6 +220,9 @@
     getAllInsta: getAllInsta,
     getAllInstaThumbs: getAllInstaThumbs,
     deleteInsta: deleteInsta,
-    clearInsta: clearInsta
+    clearInsta: clearInsta,
+    putLutPreset: putLutPreset,
+    getAllLutPresets: getAllLutPresets,
+    deleteLutPreset: deleteLutPreset
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

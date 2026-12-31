@@ -391,8 +391,300 @@
       seedSource: (root.PSInstaAnalysis && root.PSInstaAnalysis.source) ? root.PSInstaAnalysis.source() : 'seed',
       photos: photos
     };
+    try { model.v17 = buildV17(local, seed, model); } catch (e17) { model.v17 = null; }
     st.built = model;
     return model;
+  }
+
+  /* ================================================================== */
+  /* v17: 종합 성장 보고서 확장 — 잠재력·상위 % 추정 · 화각·구도·색감 다양성 · 학습 로드맵 */
+  /* ================================================================== */
+
+  function entropyNorm(counts) {
+    var tot = 0, i; for (i = 0; i < counts.length; i++) tot += counts[i];
+    if (tot <= 0) return 0;
+    var H = 0; for (i = 0; i < counts.length; i++) if (counts[i] > 0) { var p = counts[i] / tot; H -= p * Math.log(p); }
+    return counts.length > 1 ? H / Math.log(counts.length) : 0;
+  }
+  function pct1(v) { return (Math.round(v * 1000) / 10).toFixed(1) + '%'; }
+
+  /* v17: EXIF 촬영 시각 → 시간대 구간(낮/골든아워/블루아워/야간)
+   * 엔진이 분석 시점에 EXIF 없이 장면으로 추정하지 못한 사진을 보완한다(있으면 실제 촬영 시각을 우선). */
+  function timeBandFromDateTime(s) {
+    var m = /^(\d{4})[:\-](\d{2})[:\-](\d{2})[ T](\d{2})/.exec(String(s || ''));
+    if (!m) return '';
+    var h = Number(m[4]) + Number(m[5] || 0) / 60;
+    if (h < 5 || h >= 21) return 'night';
+    if (h < 7) return 'blue';
+    if (h < 16.5) return 'day';
+    if (h < 19) return 'golden';
+    return 'blue';
+  }
+
+  var FOCAL_BUCKETS = [
+    { ko: '초광각 <24mm', lo: 0, hi: 24, gear: '광각 단렌즈(14–20mm) 또는 스마트폰 초광각' },
+    { ko: '광각 24–34mm', lo: 24, hi: 35, gear: '24–35mm(5D4 풀프레임 기준) · 없으면 50mm로 두세 걸음 앞으로' },
+    { ko: '표준 35–69mm', lo: 35, hi: 70, gear: 'EF 50mm f/1.8 STM · 80D에서는 환산 80mm' },
+    { ko: '준망원 70–134mm', lo: 70, hi: 135, gear: 'EF 70-200mm f/2.8L(형아백통) 70–100mm 구간' },
+    { ko: '망원 135–299mm', lo: 135, hi: 300, gear: '형아백통 135–200mm · 80D + EF-S 55–250mm' },
+    { ko: '초망원 300mm+', lo: 300, hi: 99999, gear: '80D + EF-S 55–250mm 망원 끝(환산 400mm)' }
+  ];
+
+  /* 추정 상위 % 구간 — 공식 통계가 아니라 가정 분포 기반 휴리스틱임을 화면에 함께 명시한다 */
+  var PCT_BANDS = [
+    { min: 170, hi: '상위 1~2%', tier: '프로 최상위' },
+    { min: 150, hi: '상위 2~5%', tier: '프로' },
+    { min: 130, hi: '상위 5~10%', tier: '프로 진입' },
+    { min: 110, hi: '상위 10~18%', tier: '하이 아마추어 상위' },
+    { min: 90, hi: '상위 18~30%', tier: '하이 아마추어' },
+    { min: 70, hi: '상위 30~45%', tier: '아마추어 상위' },
+    { min: 50, hi: '상위 45~60%', tier: '아마추어 중위' },
+    { min: 30, hi: '상위 60~75%', tier: '동호인 초급' },
+    { min: 10, hi: '상위 75~88%', tier: '동호인 입문' },
+    { min: -10, hi: '상위 88~95%', tier: '스마트폰 평균' },
+    { min: -999, hi: '하위 5~12%', tier: '입문' }
+  ];
+  function pctBand(scoreS) {
+    for (var i = 0; i < PCT_BANDS.length; i++) if (scoreS >= PCT_BANDS[i].min) return PCT_BANDS[i];
+    return PCT_BANDS[PCT_BANDS.length - 1];
+  }
+
+  /* 맞춤 학습 자료 — 존재하는 책·사진집·작가·이론·실습만 (가짜 URL 없음) */
+  var LEARNING = {
+    comp: {
+      title: '구도·시선 유도',
+      books: ['마이클 프리먼 《포토그래퍼의 눈》 — 프레임·3분할·리딩라인·프레임 인 프레임 장', '앙리 카르티에 브레송 《결정적 순간》 — 순간과 기하학적 구도'],
+      shooters: ['팬 호(Fan Ho) — 빛과 그림자의 기하학적 구도', '스티븐 쇼어 《Uncommon Places》 — 대형 카메라의 정면 구도'],
+      theory: '삼분할·황금비 교점 · 리딩라인 · 여백(네거티브 스페이스) · 프레임 인 프레임',
+      drill: '3분할 그리드를 켜고 같은 장소에서 교점 4곳을 바꿔 가며 4컷 + 수평을 0.5° 이내로' },
+    exposure: {
+      title: '노출·하이라이트 보호',
+      books: ['브라이언 피터슨 《Understanding Exposure》 — 노출 삼각형과 측광', '안셀 아담스 《The Negative》 — 존 시스템(Zone System)의 계조 설계'],
+      shooters: ['안셀 아담스 — 풍경의 계조·하이라이트 롤오프', '히로시 스기모토 《Seascapes》 — 장노출의 빛 관리'],
+      theory: '하이라이트 우선 노출(ETTR) · 지브라 경고 · JPEG RAW 계조 차이 · 브래킷 촬영',
+      drill: '지브라(하이라이트 경고)를 켜고 −0.7EV 브래킷 3컷(정상·−0.7·−1.3)으로 같은 장면을 찍어 비교' },
+    color: {
+      title: '색감·화이트밸런스',
+      books: ['요하네스 이텐 《색채의 예술》 — 색의 대비와 조화 이론', '사울 레이터 《Early Color》 — 색과 반사·그림자'],
+      shooters: ['사울 레이터 — 스트리트의 색·반사·레이어', '윌리엄 에글스턴 《Guide》 — 일상의 색채'],
+      theory: '색온도(K)와 화이트밸런스 · 보색/유사색 조화 · 60-30-10 배색 · 과포화 억제',
+      drill: '같은 장면을 골든아워·블루아워·한낮에 각각 찍어 색온도 차이를 비교하고 WB를 맞춰 보기' },
+    focus: {
+      title: '초점·피사체 분리',
+      books: ['안셀 아담스 《The Camera》 — 피사계 심도와 초점면', '마이클 프리먼 《포토그래퍼의 눈》 — 피사체와 배경의 분리'],
+      shooters: ['에드워드 웨스턴 — 정물의 초점과 형태', '히로시 스기모토 — 장노출·심도의 평면성'],
+      theory: '조리개·피사계 심도(DoF) · 초점거리와 배경 압축 · 보케의 형태 · 초점 1:1 확인',
+      drill: '같은 피사체를 f/1.8·f/4·f/8로 3컷씩 찍고 1:1 확대로 핀과 배경 분리를 비교' },
+    focal: {
+      title: '화각 확장',
+      books: ['알렉스 웹 《The Suffering of Light》 — 광각 스트리트의 밀도', '마이클 프리먼 《포토그래퍼의 눈》 — 초점거리별 보는 법'],
+      shooters: ['알렉스 웹 — 35mm 광각 스트리트', '토드 하이도 《House Hunting》 — 망원·야간의 분위기'],
+      theory: '초점거리와 화각(35mm 환산) · 원근 과장과 압축 · 1주일 원 렌즈 챌린지',
+      drill: '한 장소에서 24·50·135mm(또는 18·50·200mm)로 같은 피사체를 3번 찍어 화각 차이를 비교' },
+    select: {
+      title: '셀렉·기록 루틴',
+      books: ['《Magnum Contact Sheets》 — 명작의 밀착 인화와 셀렉 과정'],
+      shooters: ['마틴 파 《The Last Resort》 — 시리즈로 묶는 편집'],
+      theory: '한 장소 베스트 1~2컷 · 시리즈 편집 · EXIF·메모 기록',
+      drill: '한 출사에서 30컷을 찍고 1:1 루페로 골라 베스트 2컷만 남기기 / 별점 1~5로 등급 매기기' }
+  };
+  var ISSUE_TO_LEARN = { focus: 'focus', tilt: 'comp', highlight: 'exposure', shadow: 'exposure', separation: 'focus', subject: 'comp', space: 'comp', color: 'color', contrast: 'exposure', noise: 'exposure', wb: 'color', comp: 'comp' };
+
+  function buildV17(local, seed, m) {
+    var L = local.length;
+    /* ---- 화각 ---- */
+    var fbCounts = [0, 0, 0, 0, 0, 0];
+    var camMap = {}, lensMap = {};
+    var exifN = 0, focalN = 0;
+    local.forEach(function (r) {
+      var ex = r.exif; if (!ex) return;
+      exifN++;
+      var foc = Number(ex.foc) || 0;
+      if (foc > 0) {
+        focalN++;
+        for (var i = 0; i < FOCAL_BUCKETS.length; i++) if (foc >= FOCAL_BUCKETS[i].lo && foc < FOCAL_BUCKETS[i].hi) { fbCounts[i]++; break; }
+      }
+      var cam = String(ex.model || ex.make || '미상').replace(/^Canon\s+/i, '').trim() || '미상';
+      var cm = camMap[cam] || (camMap[cam] = { n: 0, sum: 0 }); cm.n++; cm.sum += r.total || 0;
+      var lens = String(ex.lens || '미상').trim() || '미상';
+      var lm = lensMap[lens] || (lensMap[lens] = { n: 0, sum: 0 }); lm.n++; lm.sum += r.total || 0;
+    });
+    var focalPct = fbCounts.map(function (c) { return focalN ? c / focalN : 0; });
+    var domIdx = -1, domN = 0;
+    for (var fi = 0; fi < fbCounts.length; fi++) if (fbCounts[fi] > domN) { domN = fbCounts[fi]; domIdx = fi; }
+    var focalRec = '', focalAdvice = [], focalShare = focalN ? domN / focalN : 0;
+    if (focalN) {
+      if (focalShare >= 0.6 && domIdx >= 0) focalAdvice.push('◆ ' + FOCAL_BUCKETS[domIdx].ko + ' 화각에 ' + pct1(focalShare) + ' 집중 — 다른 화각으로 시선을 넓혀 보세요.');
+      // 가장 적은(또는 0인) 화각 버킷 추천 — 표준·광각·망원 순으로 균형 고려
+      var order = [1, 2, 3, 4, 0, 5], pick = -1;
+      for (var oi = 0; oi < order.length; oi++) {
+        var o = order[oi];
+        if (fbCounts[o] === 0) { pick = o; break; }
+      }
+      if (pick === -1) { var mnI = 0; for (var mi = 0; mi < 6; mi++) if (focalPct[mi] < focalPct[mnI]) mnI = mi; pick = mnI; }
+      focalRec = FOCAL_BUCKETS[pick].ko + ' — ' + FOCAL_BUCKETS[pick].gear + '. 남은 화각 비율 ' + pct1(focalPct[pick]) + '.';
+      if (fbCounts[1] === 0 && fbCounts[0] === 0) focalAdvice.push('◆ 35mm 이하 광각·초광각 기록이 0컷 — 넓은 공간감을 한 번 시도해 보세요.');
+      if (fbCounts[4] === 0 && fbCounts[5] === 0) focalAdvice.push('◆ 135mm 이상 망원 기록이 0컷 — 형아백통(70–200mm)으로 압축되는 장면을 담아 보세요.');
+    } else {
+      focalAdvice.push('◆ EXIF에 초점거리가 있는 내 사진이 아직 없어 화각 분포를 계산하지 못했어요 — 원본(EXIF 유지) 사진을 추가하면 정확해집니다.');
+      focalRec = '기본 추천: 50mm 표준(EF 50mm f/1.8 STM)으로 시작해 35mm 이하 광각과 135mm 이상 망원을 번갈아 촬영';
+    }
+    var cams = Object.keys(camMap).map(function (k) { return { name: k, n: camMap[k].n, avg: r1(camMap[k].sum / camMap[k].n) }; }).sort(function (a, b) { return b.n - a.n; });
+    var lenses = Object.keys(lensMap).map(function (k) { return { name: k, n: lensMap[k].n, avg: r1(lensMap[k].sum / lensMap[k].n) }; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 8);
+    var focalDiv = entropyNorm(fbCounts);
+
+    /* ---- 구도 ---- */
+    var COMP_DIMS = [
+      { id: 'thirds', ko: '삼분할·황금비 교점', keys: ['thirds_nodes', 'phi_nodes'] },
+      { id: 'sym', ko: '대칭·균형', keys: ['sym_lr', 'sym_tb'] },
+      { id: 'lead', ko: '리딩라인·소실점', keys: ['leading_lines'] },
+      { id: 'neg', ko: '여백 활용', keys: ['negative_space'] },
+      { id: 'frame', ko: '프레임 인 프레임', keys: ['frame_in_frame'] },
+      { id: 'center', ko: '중앙 집중', keys: ['center'] }
+    ];
+    var compN = 0, compSums = {}, compUse = {}, styleCount = {};
+    COMP_DIMS.forEach(function (d) { compSums[d.id] = 0; compUse[d.id] = 0; styleCount[d.id] = 0; });
+    var c30s = { structure: 0, balance: 0, hygiene: 0, space: 0 };
+    var occClose = 0, occWide = 0, occMid = 0, occN = 0;
+    local.forEach(function (r) {
+      var c30 = r.comp30;
+      if (c30 && c30.k) {
+        compN++;
+        ['structure', 'balance', 'hygiene', 'space'].forEach(function (kk) { if (c30[kk] != null) c30s[kk] += c30[kk]; });
+        var bestId = null, bestV = -1;
+        COMP_DIMS.forEach(function (d) {
+          var vs = d.keys.map(function (k) { return c30.k[k]; }).filter(function (v) { return v != null; });
+          var v = vs.length ? vs.reduce(function (a, b) { return a + b; }, 0) / vs.length : null;
+          if (v == null) return;
+          compSums[d.id] += v;
+          if (v >= 68) compUse[d.id]++;
+          if (v > bestV) { bestV = v; bestId = d.id; }
+        });
+        if (bestId) styleCount[bestId]++;
+      }
+      if (r.ai && r.ai.occupancy != null) {
+        occN++;
+        if (r.ai.occupancy >= 35) occClose++; else if (r.ai.occupancy <= 12) occWide++; else occMid++;
+      }
+    });
+    var compDims = COMP_DIMS.map(function (d) {
+      return { id: d.id, ko: d.ko, avg: compN ? r1(compSums[d.id] / compN) : null, use: compN ? compUse[d.id] / compN : 0, dom: compN ? styleCount[d.id] / compN : 0 };
+    });
+    var compDiv = compN ? entropyNorm(COMP_DIMS.map(function (d) { return styleCount[d.id]; })) : 0;
+    var compAdvice = [];
+    if (compN) {
+      var usedDims = compDims.filter(function (d) { return d.avg != null; }).slice().sort(function (a, b) { return a.use - b.use; });
+      if (usedDims.length) compAdvice.push('◆ 가장 적게 쓰는 구도: ' + usedDims[0].ko + ' (사진 ' + pct1(usedDims[0].use) + '에서만 68점 이상) — 다음 출사에서 의식적으로 1번씩 시도해 보세요.');
+      var domStyle = compDims.slice().sort(function (a, b) { return b.dom - a.dom; })[0];
+      if (domStyle && domStyle.dom >= 0.55) compAdvice.push('◆ 주로 쓰는 구도는 ' + domStyle.ko + ' (' + pct1(domStyle.dom) + ') — 구도 다양성 지수 ' + Math.round(compDiv * 100) + '/100.');
+      else compAdvice.push('◆ 구도 다양성 지수 ' + Math.round(compDiv * 100) + '/100 — 여러 구도를 골고루 쓰고 있어요.');
+      if (occN) compAdvice.push('◆ 화면 점유율: 클로즈업(35%↑) ' + pct1(occClose / occN) + ' · 미디엄 ' + pct1(occMid / occN) + ' · 와이드(12%↓) ' + pct1(occWide / occN) + (occClose === 0 ? ' — 클로즈업이 없어 피사체 디테일을 살린 컷을 추가해 보세요.' : (occWide === 0 ? ' — 넓은 와이드 컷이 없어 공간감 연습을 추천해요.' : '')));
+    } else compAdvice.push('◆ 구도 30지표가 있는 내 사진이 아직 없어 구도 다양성을 계산하지 못했어요 — 사진을 추가하면 분석됩니다.');
+
+    /* ---- 색감·톤 ---- */
+    var colorN = 0, satS = 0, overS = 0, hueS = 0, spreadS = 0, noiseS = 0, warmN = 0, coolN = 0, neutN = 0;
+    var clipHiS = 0, clipLoS = 0, lowsKey = 0, highsKey = 0;
+    var timeCounts = { day: 0, golden: 0, blue: 0, night: 0, unknown: 0 };
+    local.forEach(function (r) {
+      var cs = r.colorStats; if (!cs) return;
+      colorN++;
+      satS += cs.satMean || 0; overS += cs.oversat || 0; hueS += cs.hueEntropy || 0; spreadS += cs.spread || 0;
+      noiseS += cs.noiseSigma || 0; clipHiS += cs.clipHi || 0; clipLoS += cs.clipLo || 0;
+      var wc = cs.warmCast || 0;
+      if (wc > 0.03) warmN++; else if (wc < -0.03) coolN++; else neutN++;
+      var tb = cs.timeBand;
+      if ((!tb || tb === 'unknown') && r.exif) tb = timeBandFromDateTime(r.exif.dateTime) || 'unknown';
+      if (tb && timeCounts[tb] != null) timeCounts[tb]++; else timeCounts.unknown++;
+      if ((cs.mean || 0) < 55) lowsKey++; else if ((cs.mean || 0) > 175) highsKey++;
+    });
+    var timeTot = colorN || 1;
+    var timeRows = [
+      { ko: '주간', n: timeCounts.day }, { ko: '골든아워', n: timeCounts.golden }, { ko: '블루아워', n: timeCounts.blue }, { ko: '야간', n: timeCounts.night }, { ko: '미상', n: timeCounts.unknown }
+    ];
+    var colors = {
+      n: colorN,
+      satMean: colorN ? r1(satS / colorN * 100) : null, oversat: colorN ? r1(overS / colorN * 100) : null,
+      hueEntropy: colorN ? Math.round(hueS / colorN * 100) : null, spread: colorN ? r1(spreadS / colorN) : null,
+      noise: colorN ? r1(noiseS / colorN) : null, clipHi: colorN ? r1(clipHiS / colorN * 100) : null, clipLo: colorN ? r1(clipLoS / colorN * 100) : null,
+      warm: warmN, cool: coolN, neut: neutN, lowKey: lowsKey, highKey: highsKey,
+      timeRows: timeRows, timeDiv: colorN ? entropyNorm([timeCounts.day, timeCounts.golden, timeCounts.blue, timeCounts.night]) : 0
+    };
+    var colorAdvice = [];
+    if (colorN) {
+      var gwShare = (timeCounts.golden + timeCounts.blue) / timeTot;
+      if (gwShare < 0.15) colorAdvice.push('◆ 골든아워·블루아워 촬영이 ' + pct1(gwShare) + ' — 하루 중 빛이 바뀌는 시간대에 1회씩 나가 보세요.');
+      if (timeCounts.night / timeTot >= 0.5) colorAdvice.push('◆ 야간 촬영이 ' + pct1(timeCounts.night / timeTot) + ' — 낮·골든아워 톤도 함께 쌓으면 색감 스펙트럼이 넓어져요.');
+      if (warmN / colorN >= 0.7) colorAdvice.push('◆ 따뜻한 색캐스트 사진이 ' + pct1(warmN / colorN) + ' — 차가운/중립 톤도 의식적으로 담아 보세요.');
+      else if (coolN / colorN >= 0.7) colorAdvice.push('◆ 차가운 색캐스트 사진이 ' + pct1(coolN / colorN) + ' — 따뜻한 시간대 톤도 시도해 보세요.');
+      if (colors.oversat >= 4) colorAdvice.push('◆ 과포화 픽셀 평균 ' + colors.oversat + '% — 채도를 −10~15 낮추면 색이 더 자연스러워져요.');
+      if (colors.hueEntropy != null && colors.hueEntropy < 45) colorAdvice.push('◆ 색조 다양성(엔트로피) ' + colors.hueEntropy + '/100 — 색이 몇 가지에 몰려 있어요. 60-30-10 배색을 의식해 보세요.');
+      if (!colorAdvice.length) colorAdvice.push('◆ 색온도·시간대 분포가 고르게 퍼져 있어요 — 지금의 색감 균형을 유지해 보세요.');
+    } else colorAdvice.push('◆ 색감·노출 통계가 있는 내 사진이 아직 없어 분석할 자료가 없어요.');
+
+    /* ---- 잠재력 · 추정 상위 % ---- */
+    var avgS = m.avg.s;
+    var band = pctBand(avgS);
+    // 성장 기울기: 연도별 평균(시드) 선형 회귀 + 첫→마지막 변화량
+    var yrs = (m.yearly || []).filter(function (y) { return y && y.n >= 10; });
+    var slopeYr = 0, deltaAll = 0, spanYrs = 0;
+    if (yrs.length >= 2) {
+      var xs = yrs.map(function (_, i) { return i; }), ys = yrs.map(function (y) { return y.mean; });
+      var mx = 0, my = 0, i; for (i = 0; i < xs.length; i++) { mx += xs[i]; my += ys[i]; }
+      mx /= xs.length; my /= ys.length;
+      var num = 0, den = 0;
+      for (i = 0; i < xs.length; i++) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) * (xs[i] - mx); }
+      slopeYr = den ? num / den : 0;
+      deltaAll = ys[ys.length - 1] - ys[0];
+      spanYrs = yrs.length - 1;
+    }
+    // 고득점 비율 (전체 병합: 인스타 시드 + 내 사진)
+    var hi90 = 0, hi120 = 0, nAll = m.photos.length || 1;
+    m.photos.forEach(function (p) { if (p.sc >= 90) hi90++; if (p.sc >= 120) hi120++; });
+    var recentM = m.overallTrend ? m.overallTrend.recentAvg : avgS;
+    // 장르 확장성
+    var genresUsed = (m.genreRows || []).map(function (g) { return { name: g.name, n: g.n, avg0: g.avg0 }; });
+    var genreDiv = entropyNorm(genresUsed.map(function (g) { return g.n; }));
+    var gearUsed = Object.keys(camMap).length;
+    var potential = {
+      band: band, avgS: avgS, recent: recentM,
+      slopeYr: r1(slopeYr), deltaAll: r1(deltaAll), spanYrs: spanYrs,
+      hi90: hi90 / nAll, hi120: hi120 / nAll,
+      genreDiv: genreDiv, genresUsed: genresUsed.length, gearUsed: gearUsed,
+      maxS: m.maxS, p90: m.p90
+    };
+    // 잠재력 진단
+    var potNotes = [];
+    if (yrs.length >= 2) potNotes.push('성장 속도: 연평균 ' + (slopeYr >= 0 ? '+' : '') + f1(slopeYr) + '점 기울기 (' + yrs[0].y + '년 ' + fSigned(yrs[0].mean) + ' → ' + yrs[yrs.length - 1].y + '년 ' + fSigned(yrs[yrs.length - 1].mean) + ', ' + spanYrs + '년간 ' + fSigned(deltaAll) + '점).');
+    else potNotes.push('성장 속도: 연도별 표본이 적어 기울기를 계산하지 못했어요.');
+    potNotes.push('장르 확장성: ' + genresUsed.length + '개 장르에 기록, 장르 분포 균형 ' + Math.round(genreDiv * 100) + '/100' + (genresUsed.length ? ' — 가장 많은 장르는 ' + genresUsed.slice().sort(function (a, b) { return b.n - a.n; })[0].name + '.' : '.'));
+    potNotes.push('장비 활용도: ' + (gearUsed ? gearUsed + '대의 카메라로 촬영' + (cams[0] ? ' (' + cams[0].name + ' ' + cams[0].n + '장, 평균 ' + f1(cams[0].avg) + '점)' : '') : 'EXIF 장비 정보 없음') + ' — 화각·장비를 바꿔 가며 찍을수록 성장 여지가 커요.');
+    var potentialLevel = avgS >= 130 ? '완성 단계 (프로 진입권)' : (avgS >= 80 ? '심화 단계 (장르·시리즈 확장기)' : (avgS >= 30 ? '성장기 (구도·빛 체계화)' : '입문 단계 (노출·구도 기본기)'));
+
+    /* ---- 학습 카드 선택 ---- */
+    var learnKeys = [];
+    (m.top3 || []).forEach(function (r) { var k = ISSUE_TO_LEARN[r.id]; if (k && learnKeys.indexOf(k) === -1) learnKeys.push(k); });
+    ['focal', 'select'].forEach(function (k) { if (learnKeys.indexOf(k) === -1) learnKeys.push(k); });
+    if (learnKeys.length < 4 && learnKeys.indexOf('comp') === -1) learnKeys.push('comp');
+    if (learnKeys.length < 4) learnKeys.push('exposure');
+    learnKeys = learnKeys.slice(0, 4);
+
+    /* ---- 성장 로드맵 단계 ---- */
+    var stages = [
+      { ko: '1단계 · 입문', range: '-100~29', text: '노출 삼각형(조리개·셔터·ISO)과 수평 잡기. 50mm 하나로 매일 3컷, EXIF를 보며 왜 밝고 어두운지 기록.' },
+      { ko: '2단계 · 성장기', range: '30~79', text: '삼분할·리딩라인·여백을 의식한 구도와 하이라이트 보호. 골든아워·블루아워 색온도 비교, 1:1 루페로 셀렉.' },
+      { ko: '3단계 · 심화', range: '80~129', text: '장르 확장(인물·풍경·야경·거리)과 초점거리별 화각 실험, 시리즈 편집·포트폴리오 제작, 부분 보정 마스크로 빛 다듬기.' },
+      { ko: '4단계 · 완성', range: '130~200', text: '개인 프로젝트·전시/출판 수준의 일관된 톤과 편집. 촬영 전 시뮬레이션과 현상 레시피를 내 스타일로 정착.' }
+    ];
+    var curStage = avgS >= 130 ? 3 : (avgS >= 80 ? 2 : (avgS >= 30 ? 1 : 0));
+
+    return { focal: { buckets: FOCAL_BUCKETS.map(function (b, i) { return { ko: b.ko, n: fbCounts[i], pct: focalPct[i] }; }), total: focalN, exifN: exifN, div: focalDiv, domIdx: domIdx, domShare: focalShare, rec: focalRec, advice: focalAdvice, cams: cams, lenses: lenses },
+      comp: { n: compN, dims: compDims, div: compDiv, c30avg: compN ? { structure: Math.round(c30s.structure / compN), balance: Math.round(c30s.balance / compN), hygiene: Math.round(c30s.hygiene / compN), space: Math.round(c30s.space / compN) } : null, occ: occN ? { close: occClose / occN, mid: occMid / occN, wide: occWide / occN, n: occN } : null, advice: compAdvice },
+      colors: colors, colorAdvice: colorAdvice,
+      potential: potential, potNotes: potNotes, potentialLevel: potentialLevel,
+      learnKeys: learnKeys, stages: stages, curStage: curStage,
+      caveat: '전 세계 사진 실력의 공식 통계나 DB는 존재하지 않습니다. 위 “추정 상위 %”는 스마트폰 일반 사용자(중심 −30) · 동호인(40) · 하이 아마추어(110) · 프로(160+) 분포를 가정하고, @latioght 723장·내 사진 표본의 점수 분포로 보정한 참고용 추정치입니다. 실제 기술 수준·장비·장르를 보장하지 않습니다.',
+      localNote: '화각·구도·색감 통계는 EXIF·엔진 분석이 있는 내 사진 ' + L + '장 기준입니다(인스타 723장 시드는 점수·날짜만 있어 제외).'
+    };
   }
 
   /* ---------------- render ---------------- */
@@ -473,8 +765,8 @@
 
   function renderRoadmap(m) {
     var el = $('rpRoadmap'); if (!el) return;
-    var html = '<div class="lr-card-head"><h3>점수 향상 로드맵</h3><span class="lr-tag">실데이터 기반 예상 상승폭</span></div>';
-    html += '<p class="rp-headline">이 3가지만 고치면 <b>+' + m.totalGain + '점</b></p>';
+    var html = '<div class="lr-card-head"><h3>앞으로 고치면 실력이 느는 우선순위 TOP 과제</h3><span class="lr-tag">실데이터 기반 예상 상승폭</span></div>';
+    html += '<p class="rp-headline">이 3가지만 고치면 <b>+' + m.totalGain + '점</b> (추정)</p>';
     html += '<ol class="rp-road">';
     m.top3.forEach(function (r, idx) {
       html += '<li class="rp-road-item">' +
@@ -567,6 +859,121 @@
     el.innerHTML = html;
   }
 
+  /* ---------------- v17: 잠재력 · 화각 · 구도 · 색감 · 학습 렌더 ---------------- */
+
+  function barRow(label, pctVal, valTxt, cls) {
+    var w = Math.max(2, Math.min(100, Math.round(pctVal * 100)));
+    return '<div class="rp-bar-row"><span class="rp-bar-l">' + esc(label) + '</span>' +
+      '<span class="rp-bar-track"><span class="rp-bar-fill' + (cls ? ' ' + cls : '') + '" style="display:block;width:' + w + '%"></span></span>' +
+      '<span class="rp-bar-v mono">' + esc(valTxt) + '</span></div>';
+  }
+
+  function renderPotential(m) {
+    var el = $('rpPotential'); if (!el || !m.v17) return;
+    var v = m.v17, P = v.potential;
+    var h = '<div class="lr-card-head"><h3>현재 사진 실력 & 잠재력 · 추정 상위 %</h3><span class="lr-tag">' + esc(v.potentialLevel) + '</span></div>';
+    h += '<div class="rp-pct-box"><div class="rp-pct-num">' + esc(P.band.hi) + '<small>' + esc(P.band.tier) + '</small></div>' +
+      '<div class="rp-pct-desc">종합 평균 <b>' + f1(m.avg.v0) + '/100</b> (=-100~200 환산 <b>' + fSigned(m.avg.s) + '점</b>) 기준 추정 구간입니다. 최고점 ' + fSigned(P.maxS) + '점 · 상위 10% 기준 ' + fSigned(P.p90) + '점. 최근 구간 평균은 ' + fSigned(P.recent) + '점이에요.</div></div>';
+    h += '<p class="rp-caveat"><b>솔직한 추정 근거 · 표본 한계</b> — ' + esc(v.caveat) + ' 표본: ' + esc(m.counts.insta + '장 인스타 시드 + ' + m.counts.local + '장 내 사진 (' + (m.seedSource === 'cloud' ? '서버 DB' : '내장 시드') + ')') + '.</p>';
+    h += '<div class="rp-pot-grid">';
+    h += '<div class="rp-pot-cell"><span class="rp-pot-k">평균 점수</span><span class="rp-pot-v mono">' + fSigned(m.avg.s) + '</span><span class="rp-pot-s">0~100 환산 ' + f1(m.avg.v0) + '점</span></div>';
+    h += '<div class="rp-pot-cell"><span class="rp-pot-k">최근 추세</span><span class="rp-pot-v mono">' + esc(m.overallTrend.dir) + ' ' + fSigned(m.overallTrend.delta) + '</span><span class="rp-pot-s">최근 구간 평균 ' + fSigned(P.recent) + '</span></div>';
+    h += '<div class="rp-pot-cell"><span class="rp-pot-k">고득점 비율</span><span class="rp-pot-v mono">' + pctTxt(P.hi90) + '</span><span class="rp-pot-s">90점 이상 · 120점 이상 ' + pctTxt(P.hi120) + '</span></div>';
+    h += '<div class="rp-pot-cell"><span class="rp-pot-k">성장 기울기</span><span class="rp-pot-v mono">' + (P.slopeYr >= 0 ? '+' : '') + f1(P.slopeYr) + '점/년</span><span class="rp-pot-s">' + (P.spanYrs ? P.spanYrs + '년간 ' + fSigned(P.deltaAll) + '점' : '연도 표본 부족') + '</span></div>';
+    h += '</div>';
+    h += '<h4 class="rp-h4" style="margin-top:10px">잠재력 진단</h4><ul class="rp-lead-list">';
+    h += '<li><b>현재 단계</b> — ' + esc(v.potentialLevel) + '</li>';
+    v.potNotes.forEach(function (t) { h += '<li>' + esc(t) + '</li>'; });
+    h += '</ul>';
+    el.innerHTML = h;
+  }
+
+  function renderFocal(m) {
+    var el = $('rpFocal'); if (!el || !m.v17) return;
+    var F = m.v17.focal;
+    var h = '<div class="lr-card-head"><h3>화각의 다양성 분석</h3><span class="lr-tag">초점거리 ' + F.total + '컷 · 다양성 ' + Math.round(F.div * 100) + '/100</span></div>';
+    h += '<div class="rp-bars">';
+    F.buckets.forEach(function (b) {
+      h += barRow(b.ko, b.pct, b.n + '장 · ' + pct1(b.pct), b.n === 0 ? 'low' : (F.domIdx === F.buckets.indexOf(b) && F.domShare >= 0.5 ? 'warm' : ''));
+    });
+    h += '</div>';
+    h += '<p class="rp-bars-note"><b>다음 촬영 추천 화각</b> — ' + esc(F.rec) + '</p>';
+    if (F.advice.length) h += '<ul class="rp-lead-list">' + F.advice.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul>';
+    if (F.cams.length || F.lenses.length) {
+      h += '<details class="lr-details"><summary>장비별 사용량 (' + F.cams.length + '대 · 렌즈 ' + F.lenses.length + '종)</summary>';
+      if (F.cams.length) h += '<p class="rp-card-note">카메라</p><div class="rp-bars">' + F.cams.map(function (c) { return barRow(c.name.slice(0, 22), c.n / Math.max(1, m.counts.local), c.n + '장 · 평균 ' + f1(c.avg), 'mid'); }).join('') + '</div>';
+      if (F.lenses.length) h += '<p class="rp-card-note">렌즈</p><div class="rp-bars">' + F.lenses.map(function (c) { return barRow(c.name.slice(0, 22), c.n / Math.max(1, m.counts.local), c.n + '장 · 평균 ' + f1(c.avg), 'mid'); }).join('') + '</div>';
+      h += '</details>';
+    } else h += '<p class="rp-card-note">EXIF 카메라·렌즈 정보가 있는 사진이 아직 없습니다.</p>';
+    h += '<p class="rp-card-note">' + esc(m.v17.localNote) + '</p>';
+    el.innerHTML = h;
+  }
+
+  function renderComp(m) {
+    var el = $('rpComp'); if (!el || !m.v17) return;
+    var C = m.v17.comp;
+    var h = '<div class="lr-card-head"><h3>구도의 다양성 분석</h3><span class="lr-tag">구도 30지표 · ' + C.n + '장 · 다양성 ' + Math.round(C.div * 100) + '/100</span></div>';
+    if (C.c30avg) {
+      h += '<p class="rp-bars-note">구조 <b>' + C.c30avg.structure + '</b> · 균형 <b>' + C.c30avg.balance + '</b> · 정리 <b>' + C.c30avg.hygiene + '</b> · 여백 <b>' + C.c30avg.space + '</b> (평균 0~100)</p>';
+    }
+    h += '<div class="rp-bars">';
+    C.dims.forEach(function (d) {
+      if (d.avg == null) return;
+      h += barRow(d.ko, d.avg / 100, '평균 ' + f1(d.avg) + ' · 활용 ' + pct1(d.use), d.avg >= 70 ? 'good' : (d.avg >= 50 ? 'mid' : 'low'));
+    });
+    h += '</div>';
+    if (C.occ) {
+      h += '<div class="rp-bars" style="margin-top:8px">' + barRow('클로즈업 35%↑', C.occ.close, pct1(C.occ.close), 'warm') + barRow('미디엄', C.occ.mid, pct1(C.occ.mid), 'mid') + barRow('와이드 12%↓', C.occ.wide, pct1(C.occ.wide), 'mid') + '</div>';
+    }
+    h += '<ul class="rp-lead-list">' + C.advice.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul>';
+    h += '<p class="rp-card-note">' + esc(m.v17.localNote) + '</p>';
+    el.innerHTML = h;
+  }
+
+  function renderColor(m) {
+    var el = $('rpColor'); if (!el || !m.v17) return;
+    var cs = m.v17.colors;
+    var h = '<div class="lr-card-head"><h3>색감 · 톤 다양성 분석</h3><span class="lr-tag">' + (cs.n ? cs.n + '장 · 시간대 다양성 ' + Math.round(cs.timeDiv * 100) + '/100' : '데이터 없음') + '</span></div>';
+    if (cs.n) {
+      h += '<div class="rp-pot-grid">';
+      h += '<div class="rp-pot-cell"><span class="rp-pot-k">평균 채도</span><span class="rp-pot-v mono">' + cs.satMean + '%</span><span class="rp-pot-s">과포화 ' + cs.oversat + '%</span></div>';
+      h += '<div class="rp-pot-cell"><span class="rp-pot-k">색조 엔트로피</span><span class="rp-pot-v mono">' + cs.hueEntropy + '/100</span><span class="rp-pot-s">색이 얼마나 퍼져 있는지</span></div>';
+      h += '<div class="rp-pot-cell"><span class="rp-pot-k">계조 폭 · 노이즈</span><span class="rp-pot-v mono">' + cs.spread + '</span><span class="rp-pot-s">노이즈 σ' + cs.noise + '</span></div>';
+      h += '<div class="rp-pot-cell"><span class="rp-pot-k">하이라이트 · 섀도우</span><span class="rp-pot-v mono">' + cs.clipHi + '% · ' + cs.clipLo + '%</span><span class="rp-pot-s">날림 · 뭉개짐 평균</span></div>';
+      h += '</div>';
+      h += '<div class="rp-bars" style="margin-top:8px">' + cs.timeRows.map(function (t) { return barRow(t.ko, cs.n ? t.n / cs.n : 0, t.n + '장 · ' + pct1(cs.n ? t.n / cs.n : 0), 'mid'); }).join('') + '</div>';
+      h += '<div class="rp-bars" style="margin-top:6px">' + barRow('따뜻한 톤', cs.warm / cs.n, pct1(cs.warm / cs.n), 'warm') + barRow('차가운 톤', cs.cool / cs.n, pct1(cs.cool / cs.n)) + barRow('중립', cs.neut / cs.n, pct1(cs.neut / cs.n), 'good') + barRow('로우키 · 하이키', Math.max(cs.lowKey, cs.highKey) / cs.n, cs.lowKey + ' · ' + cs.highKey + '장', 'low') + '</div>';
+      h += '<ul class="rp-lead-list">' + m.v17.colorAdvice.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul>';
+    } else {
+      h += '<p class="rp-card-note">' + esc(m.v17.colorAdvice[0]) + '</p>';
+    }
+    h += '<p class="rp-card-note">' + esc(m.v17.localNote) + '</p>';
+    el.innerHTML = h;
+  }
+
+  function renderLearning(m) {
+    var el = $('rpLearning'); if (!el || !m.v17) return;
+    var v = m.v17;
+    var h = '<div class="lr-card-head"><h3>맞춤 학습 자료 & 성장 로드맵</h3><span class="lr-tag">약점·화각에 맞춘 실제 자료</span></div>';
+    h += '<div class="rp-learn-grid">';
+    v.learnKeys.forEach(function (k) {
+      var L = LEARNING[k]; if (!L) return;
+      h += '<div class="rp-learn-card"><h4>' + esc(L.title) + '</h4><ul>' +
+        L.books.map(function (b) { return '<li><b>책</b> — ' + esc(b) + '</li>'; }).join('') +
+        L.shooters.map(function (b) { return '<li><b>사진가·사진집</b> — ' + esc(b) + '</li>'; }).join('') +
+        '<li><b>이론</b> — ' + esc(L.theory) + '</li>' +
+        '<li><b>실습 미션</b> — ' + esc(L.drill) + '</li></ul></div>';
+    });
+    h += '</div>';
+    h += '<h4 class="rp-h4" style="margin-top:10px">점수대별 성장 로드맵 — 지금은 ' + esc(v.stages[v.curStage].ko.replace(' · ', ' ')) + '</h4><div class="rp-road-stage">';
+    v.stages.forEach(function (st, i) {
+      h += '<div class="rp-stage' + (i === v.curStage ? ' is-current' : '') + '"><b>' + esc(st.ko) + '<br><span class="mono" style="font-weight:400;font-size:10px">' + esc(st.range) + '점</span></b><span>' + esc(st.text) + (i === v.curStage ? ' ← <b>현재 단계</b>' : '') + '</span></div>';
+    });
+    h += '</div>';
+    h += '<p class="rp-card-note">책·사진집·사진가는 모두 실재하는 자료이며 별도 URL은 넣지 않았습니다. 서점·도서관에서 제목으로 검색해 확인하세요.</p>';
+    el.innerHTML = h;
+  }
+
   function renderFoot(m) {
     var el = $('rpFoot'); if (!el) return;
     var d = new Date(m.generatedAt);
@@ -578,10 +985,11 @@
   function renderAll() {
     var m = buildModel();
     renderKpi(m); renderStrengthWeak(m); renderGenre(m); renderRoadmap(m); renderMissions(m); renderGrowth(m); renderFoot(m);
+    try { renderPotential(m); renderFocal(m); renderComp(m); renderColor(m); renderLearning(m); } catch (e17) { if (root.console) console.warn('report v17 render', e17); }
     var tout = $('rpTextOut');
     if (tout) { try { tout.textContent = buildMarkdown(); } catch (eT) {} }
     var sub = $('rpSub');
-    if (sub) sub.textContent = '@latioght 인스타 ' + m.counts.insta + '장 + 내 사진 ' + m.counts.local + '장 — 종합 진단 · 장면별 성적표 · 점수 향상 로드맵';
+    if (sub) sub.textContent = '@latioght 인스타 ' + m.counts.insta + '장 + 내 사진 ' + m.counts.local + '장 — 잠재력·추정 상위 % · 화각·구도·색감 다양성 · 우선순위 TOP 과제 · 맞춤 학습 로드맵';
     return m;
   }
 
@@ -641,8 +1049,52 @@
       L.push('- 내 사진 지표 변화: ' + (up.length ? '상승 ' + up.map(function (x) { return x.label + ' ' + fSigned(x.d); }).join(', ') : '') + (dn.length ? ' / 하락 ' + dn.map(function (x) { return x.label + ' ' + fSigned(x.d); }).join(', ') : ''));
     }
     L.push('');
+    if (m.v17) {
+      var v = m.v17, P = v.potential;
+      L.push('## 6. 현재 실력 · 잠재력 · 추정 상위 %');
+      L.push('- 추정 상위 %: **' + P.band.hi + '** (' + P.band.tier + ') — 평균 ' + f1(m.avg.v0) + '/100 (환산 ' + fSigned(m.avg.s) + '점), 최고 ' + fSigned(P.maxS) + '점, 상위 10% 기준 ' + fSigned(P.p90) + '점');
+      L.push('- 고득점 비율: 90점 이상 ' + pctTxt(P.hi90) + ' · 120점 이상 ' + pctTxt(P.hi120));
+      L.push('- 성장 기울기: ' + (P.slopeYr >= 0 ? '+' : '') + f1(P.slopeYr) + '점/년' + (P.spanYrs ? ' (' + P.spanYrs + '년간 ' + fSigned(P.deltaAll) + '점)' : ''));
+      L.push('- 현재 단계: ' + v.potentialLevel);
+      v.potNotes.forEach(function (t) { L.push('- ' + t); });
+      L.push('- ※ 추정 근거/한계: ' + v.caveat);
+      L.push('');
+      L.push('## 7. 화각의 다양성');
+      v.focal.buckets.forEach(function (b) { L.push('- ' + b.ko + ': ' + b.n + '장 (' + pct1(b.pct) + ')'); });
+      L.push('- 다음 촬영 추천 화각: ' + v.focal.rec);
+      v.focal.advice.forEach(function (a) { L.push('- ' + a.replace(/^◆\s*/, '')); });
+      if (v.focal.cams.length) L.push('- 카메라: ' + v.focal.cams.map(function (c) { return c.name + ' ' + c.n + '장(평균 ' + f1(c.avg) + ')'; }).join(' · '));
+      if (v.focal.lenses.length) L.push('- 렌즈: ' + v.focal.lenses.map(function (c) { return c.name + ' ' + c.n + '장(평균 ' + f1(c.avg) + ')'; }).join(' · '));
+      L.push('');
+      L.push('## 8. 구도의 다양성');
+      if (v.comp.c30avg) L.push('- 구도 30지표 평균: 구조 ' + v.comp.c30avg.structure + ' · 균형 ' + v.comp.c30avg.balance + ' · 정리 ' + v.comp.c30avg.hygiene + ' · 여백 ' + v.comp.c30avg.space);
+      v.comp.dims.forEach(function (d) { if (d.avg != null) L.push('- ' + d.ko + ': 평균 ' + f1(d.avg) + ' · 68점 이상 활용 ' + pct1(d.use)); });
+      v.comp.advice.forEach(function (a) { L.push('- ' + a.replace(/^◆\s*/, '')); });
+      L.push('');
+      L.push('## 9. 색감 · 톤 다양성');
+      if (v.colors.n) {
+        L.push('- 평균 채도 ' + v.colors.satMean + '% · 과포화 ' + v.colors.oversat + '% · 색조 엔트로피 ' + v.colors.hueEntropy + '/100 · 계조 폭 ' + v.colors.spread + ' · 노이즈 σ' + v.colors.noise);
+        L.push('- 시간대: ' + v.colors.timeRows.map(function (t) { return t.ko + ' ' + t.n + '장'; }).join(' · '));
+        L.push('- 톤: 따뜻함 ' + v.colors.warm + ' · 차가움 ' + v.colors.cool + ' · 중립 ' + v.colors.neut + ' · 로우키 ' + v.colors.lowKey + ' · 하이키 ' + v.colors.highKey);
+      }
+      v.colorAdvice.forEach(function (a) { L.push('- ' + a.replace(/^◆\s*/, '')); });
+      L.push('- ' + v.localNote);
+      L.push('');
+      L.push('## 10. 맞춤 학습 자료 & 성장 로드맵');
+      v.learnKeys.forEach(function (k) {
+        var LL = LEARNING[k]; if (!LL) return;
+        L.push('### ' + LL.title);
+        LL.books.forEach(function (b) { L.push('- 책: ' + b); });
+        LL.shooters.forEach(function (b) { L.push('- 사진가·사진집: ' + b); });
+        L.push('- 이론: ' + LL.theory);
+        L.push('- 실습: ' + LL.drill);
+      });
+      L.push('### 점수대별 로드맵 (현재: ' + v.stages[v.curStage].ko + ')');
+      v.stages.forEach(function (st, i) { L.push('- ' + st.ko + ' (' + st.range + '점)' + (i === v.curStage ? ' ← 현재' : '') + ': ' + st.text); });
+      L.push('');
+    }
     L.push('---');
-    L.push('Photoselector v16 · 인간 시각 평가 엔진 v8 · ' + new Date(m.generatedAt).toLocaleString('ko-KR'));
+    L.push('Photoselector v17 · 인간 시각 평가 엔진 v8 · ' + new Date(m.generatedAt).toLocaleString('ko-KR'));
     return L.join('\n') + '\n';
   }
 
@@ -703,10 +1155,17 @@
       });
     });
     if (d.rpDownMd) d.rpDownMd.addEventListener('click', function () {
-      downloadText('포토셀렉터_개선리포트_v15.md', buildMarkdown()); toast('Markdown 리포트 파일을 내보냈어요');
+      downloadText('포토셀렉터_종합성장보고서_v17.md', buildMarkdown()); toast('Markdown 리포트 파일을 내보냈어요');
     });
     if (d.rpDownTxt) d.rpDownTxt.addEventListener('click', function () {
-      downloadText('포토셀렉터_개선리포트_v15.txt', buildTxt()); toast('TXT 리포트 파일을 내보냈어요');
+      downloadText('포토셀렉터_종합성장보고서_v17.txt', buildTxt()); toast('TXT 리포트 파일을 내보냈어요');
+    });
+    if (d.rpPrint) d.rpPrint.addEventListener('click', function () {
+      document.body.classList.add('rp-printing');
+      var clean = function () { document.body.classList.remove('rp-printing'); window.removeEventListener('afterprint', clean); };
+      window.addEventListener('afterprint', clean);
+      toast('인쇄 창에서 “PDF로 저장”을 고르면 보고서를 PDF로 보관할 수 있어요');
+      setTimeout(function () { try { window.print(); } catch (eP) { clean(); } }, 60);
     });
   }
 
@@ -715,7 +1174,7 @@
       if (st.inited) return;
       st.inited = true;
       if (opts && opts.toast) st.toastFn = opts.toast;
-      ['viewReport', 'rpSub', 'rpKpi', 'rpStrengthWeak', 'rpGenre', 'rpRoadmap', 'rpMissions', 'rpGrowth', 'rpFoot', 'rpCopyMd', 'rpDownMd', 'rpDownTxt', 'rpRawBox', 'rpTextOut'].forEach(function (id) { st.dom[id] = $(id); });
+      ['viewReport', 'rpSub', 'rpKpi', 'rpPotential', 'rpStrengthWeak', 'rpGenre', 'rpFocal', 'rpComp', 'rpColor', 'rpRoadmap', 'rpMissions', 'rpLearning', 'rpGrowth', 'rpFoot', 'rpCopyMd', 'rpDownMd', 'rpDownTxt', 'rpPrint', 'rpRawBox', 'rpTextOut'].forEach(function (id) { st.dom[id] = $(id); });
       bind();
       try { buildModel(); renderKpi(st.built); } catch (e0) {}
     },

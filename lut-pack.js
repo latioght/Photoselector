@@ -321,7 +321,7 @@
 
   /* ---------- 상태 · LUT 캐시 ---------- */
 
-  var state = { inited: false, photoId: null, presetId: 'gold200', cat: 'all', cube: null, cubeName: '', strength: 80, grainOn: true, halationOn: true, pos: 50, busy: false, lastMs: 0, lastStats: null, thumbsFor: null };
+  var state = { inited: false, photoId: null, presetId: 'gold200', cat: 'all', cube: null, cubeName: '', strength: 80, grainOn: true, halationOn: true, pos: 50, busy: false, lastMs: 0, lastStats: null, thumbsFor: null, cmpMode: 'split', customs: [], activeCustom: null };
   var baked = {};
   var cache = { before: null, after: null, srcW: 0, srcH: 0, token: 0 };
   var photoCache = {};
@@ -409,10 +409,116 @@
     var after = $('lutAfter'), handle = $('lutHandle'), box = $('lutCompare');
     if (!after || !box) return;
     var pos = state.pos;
-    after.style.clipPath = 'inset(0 0 0 ' + pos + '%)';
-    after.style.webkitClipPath = 'inset(0 0 0 ' + pos + '%)';
+    var side = state.cmpMode === 'side';
+    box.classList.toggle('is-side', side);
+    after.style.clipPath = side ? 'none' : ('inset(0 0 0 ' + pos + '%)');
+    after.style.webkitClipPath = side ? 'none' : ('inset(0 0 0 ' + pos + '%)');
     if (handle) handle.style.left = pos + '%';
+    var pl = $('lutPosLbl'); if (pl) pl.textContent = Math.round(pos) + '%';
     box.setAttribute('data-pos', String(Math.round(pos)));
+    box.setAttribute('aria-valuenow', String(Math.round(pos)));
+    var bs = $('lutCmpSplit'), bd = $('lutCmpSide');
+    if (bs) { bs.classList.toggle('is-on', !side); bs.setAttribute('aria-pressed', !side ? 'true' : 'false'); }
+    if (bd) { bd.classList.toggle('is-on', side); bd.setAttribute('aria-pressed', side ? 'true' : 'false'); }
+  }
+  function setCompareMode(mode) {
+    state.cmpMode = (mode === 'side') ? 'side' : 'split';
+    updateComparePos();
+  }
+
+  /* ---------- v17: 사용자 커스텀 LUT 프리셋 (IndexedDB 영속화) ---------- */
+
+  var IDBP = (typeof root.PhotoStore !== 'undefined') ? root.PhotoStore : null;
+  function loadCustoms() {
+    if (!IDBP || !IDBP.getAllLutPresets) { renderCustomList(); return Promise.resolve([]); }
+    return IDBP.getAllLutPresets().then(function (list) {
+      state.customs = (list || []).sort(function (a, b) { return (b.savedAt || 0) - (a.savedAt || 0); });
+      renderCustomList();
+      return state.customs;
+    }).catch(function () { state.customs = []; renderCustomList(); return []; });
+  }
+  function renderCustomList() {
+    var box = $('lutCustomList');
+    if (!box) return;
+    var list = state.customs || [];
+    if (!list.length) { box.innerHTML = '<span class="rp-note" style="font-size:10.5px;color:var(--muted)">저장된 내 프리셋이 없어요.</span>'; return; }
+    box.innerHTML = list.map(function (rec) {
+      var on = state.activeCustom === rec.id;
+      return '<span class="lut-custom-chip' + (on ? ' is-on' : '') + '" data-lut-custom="' + esc(rec.id) + '">' +
+        '<button type="button" class="lcc-load" data-lut-custom-load="' + esc(rec.id) + '">' + esc(rec.name) + ' · ' + (rec.strength != null ? rec.strength : 80) + '%</button>' +
+        '<button type="button" class="lcc-del" data-lut-custom-del="' + esc(rec.id) + '" aria-label="' + esc(rec.name) + ' 삭제">✕</button></span>';
+    }).join('');
+  }
+  function saveCustomPreset() {
+    var nameEl = $('lutCustomName');
+    var name = (nameEl && nameEl.value ? nameEl.value : '').trim().slice(0, 24) || ('내 프리셋 ' + ((state.customs || []).length + 1));
+    var rec = {
+      id: 'u' + Date.now().toString(36) + Math.floor(Math.random() * 999),
+      name: name,
+      presetId: state.presetId,
+      strength: state.strength, grainOn: !!state.grainOn, halationOn: !!state.halationOn,
+      cubeName: state.cubeName || '',
+      cube: null, savedAt: Date.now()
+    };
+    if (state.presetId === 'custom' && state.cube) {
+      if (state.cube.size <= 33) {
+        rec.cube = { title: state.cube.title || '', size: state.cube.size, domainMin: state.cube.domainMin || [0, 0, 0], domainMax: state.cube.domainMax || [1, 1, 1], data: Array.prototype.slice.call(state.cube.data) };
+      } else {
+        toast('.cube 격자가 커서(33³ 초과) 픽셀 데이터는 저장하지 않고 이름과 강도만 저장해요');
+      }
+    }
+    var done = function (ok) {
+      var info = $('lutCustomInfo');
+      if (info) info.textContent = ok ? ('내 프리셋 “' + name + '” 저장됨 — 기기(IndexedDB)에 보관되어 다시 열어도 남아 있어요') : '프리셋 저장에 실패했어요 (IndexedDB 사용 불가)';
+      toast(ok ? '내 LUT 프리셋을 저장했어요' : '프리셋을 저장하지 못했어요');
+      if (nameEl) nameEl.value = '';
+    };
+    if (IDBP && IDBP.putLutPreset) {
+      return IDBP.putLutPreset(rec).then(function (ok) { state.activeCustom = rec.id; return loadCustoms().then(function () { done(!!ok); return ok; }); });
+    }
+    state.customs.unshift(rec); renderCustomList(); done(true);
+    return Promise.resolve(true);
+  }
+  function applyCustom(id) {
+    var rec = (state.customs || []).filter(function (x) { return x.id === id; })[0];
+    if (!rec) return false;
+    if (rec.presetId === 'custom') {
+      if (rec.cube && rec.cube.data) {
+        state.cube = { title: rec.cube.title || rec.name, size: rec.cube.size, data: new Float32Array(rec.cube.data), domainMin: rec.cube.domainMin || [0, 0, 0], domainMax: rec.cube.domainMax || [1, 1, 1] };
+        state.cubeName = rec.cubeName || rec.name;
+        state.presetId = 'custom';
+      } else {
+        state.presetId = 'gold200';   // .cube 데이터 없이 저장된 경우 안전한 기본 프리셋으로
+      }
+    } else {
+      state.presetId = rec.presetId || 'gold200';
+    }
+    state.strength = Math.max(0, Math.min(100, Number(rec.strength) || 80));
+    state.grainOn = rec.grainOn !== false;
+    state.halationOn = rec.halationOn !== false;
+    state.activeCustom = rec.id;
+    var st = $('lutStrength'); if (st) st.value = String(state.strength);
+    var sv = $('lutStrengthVal'); if (sv) sv.textContent = state.strength + '%';
+    var gr = $('lutGrain'); if (gr) gr.checked = state.grainOn;
+    var ha = $('lutHalation'); if (ha) ha.checked = state.halationOn;
+    renderPresets(); renderCustomList(); schedule();
+    var info = $('lutCustomInfo'); if (info) info.textContent = '내 프리셋 “' + rec.name + '” 불러옴 — ' + (rec.presetId === 'custom' ? '.cube ' : presetOf(state.presetId).name) + ' · 강도 ' + state.strength + '%';
+    toast('내 프리셋 “' + rec.name + '”을 적용했어요');
+    return true;
+  }
+  function deleteCustom(id) {
+    var rec = (state.customs || []).filter(function (x) { return x.id === id; })[0];
+    if (!rec) return Promise.resolve(false);
+    var fin = function (ok) {
+      state.customs = (state.customs || []).filter(function (x) { return x.id !== id; });
+      if (state.activeCustom === id) state.activeCustom = null;
+      renderCustomList();
+      var info = $('lutCustomInfo'); if (info) info.textContent = '내 프리셋 “' + rec.name + '” 삭제됨';
+      toast('내 프리셋을 삭제했어요');
+      return ok;
+    };
+    if (IDBP && IDBP.deleteLutPreset) return IDBP.deleteLutPreset(id).then(fin).catch(function () { return fin(false); });
+    return Promise.resolve(fin(true));
   }
 
   function renderCompare(beforeCanvas, afterCanvas) {
@@ -609,6 +715,7 @@
     state.inited = true;
     fillPhotoSelect();
     renderPresets();
+    loadCustoms();
     updateComparePos();
 
     var sel = $('lutPhoto');
@@ -672,28 +779,47 @@
     var pb = $('lutSavePng');
     if (pb) pb.addEventListener('click', function () { exportImage('png'); });
 
-    // 비포/애프터 슬라이더 드래그
+    // 비포/애프터 슬라이더 드래그 (v17: rAF 스로틀 · 포인터 캡처 · 분할/나란히 토글)
     var box = $('lutCompare');
     var handle = $('lutHandle');
     if (box) {
-      var dragging = false;
-      var setFromX = function (clientX) {
-        var r = box.getBoundingClientRect();
-        if (!r.width) return;
-        state.pos = Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100));
-        updateComparePos();
+      var dragging = false, rafId = 0, pendingX = 0;
+      var applyX = function () { rafId = 0; var r = box.getBoundingClientRect(); if (!r.width) return; state.pos = Math.max(0, Math.min(100, ((pendingX - r.left) / r.width) * 100)); updateComparePos(); };
+      var setFromX = function (clientX) { pendingX = clientX; if (!rafId) rafId = requestAnimationFrame(applyX); };
+      var down = function (ev) {
+        if (state.cmpMode === 'side') return;
+        dragging = true; try { box.setPointerCapture(ev.pointerId); } catch (e) {}
+        setFromX(ev.clientX); ev.preventDefault();
       };
-      var down = function (ev) { dragging = true; try { box.setPointerCapture(ev.pointerId); } catch (e) {} setFromX(ev.clientX); ev.preventDefault(); };
       box.addEventListener('pointerdown', down);
       if (handle) handle.addEventListener('pointerdown', down);
       box.addEventListener('pointermove', function (ev) { if (dragging) setFromX(ev.clientX); });
-      var up = function () { dragging = false; };
+      var up = function (ev) { dragging = false; if (rafId) { cancelAnimationFrame(rafId); rafId = 0; if (ev && ev.clientX != null) applyX(); } };
       box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
       box.addEventListener('keydown', function (ev) {
+        if (state.cmpMode === 'side') return;
         if (ev.key === 'ArrowLeft') { state.pos = Math.max(0, state.pos - 2); updateComparePos(); ev.preventDefault(); }
         else if (ev.key === 'ArrowRight') { state.pos = Math.min(100, state.pos + 2); updateComparePos(); ev.preventDefault(); }
       });
     }
+    var bSplit = $('lutCmpSplit'), bSide = $('lutCmpSide');
+    if (bSplit) bSplit.addEventListener('click', function () { setCompareMode('split'); });
+    if (bSide) bSide.addEventListener('click', function () { setCompareMode('side'); });
+
+    /* v17: 사용자 커스텀 프리셋 목록 (불러오기 · 삭제) */
+    var cl = $('lutCustomList');
+    if (cl) cl.addEventListener('click', function (ev) {
+      var del = ev.target.closest ? ev.target.closest('[data-lut-custom-del]') : null;
+      if (del) { deleteCustom(del.getAttribute('data-lut-custom-del')); return; }
+      var ld = ev.target.closest ? ev.target.closest('[data-lut-custom-load]') : null;
+      if (ld) { applyCustom(ld.getAttribute('data-lut-custom-load')); return; }
+      var ch = ev.target.closest ? ev.target.closest('[data-lut-custom]') : null;
+      if (ch) applyCustom(ch.getAttribute('data-lut-custom'));
+    });
+    var cs = $('lutCustomSave');
+    if (cs) cs.addEventListener('click', function () { saveCustomPreset(); });
+    var cn = $('lutCustomName');
+    if (cn) cn.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); saveCustomPreset(); } });
 
     root.addEventListener('ps-tool-shown', function (ev) {
       if (ev && ev.detail && ev.detail.tool === 'lut') {
@@ -713,7 +839,8 @@
     makeFn: makeFn, bakeLut: bakeLut, sampleLut: sampleLut, parseCube: parseCube,
     applyLutToImageData: applyLutToImageData, processCanvas: processCanvas, loadCubeText: loadCubeText,
     lutForPreset: lutForPreset, currentLut: currentLut, processPreview: processPreview, paintThumbs: paintThumbs,
-    exportImage: exportImage, setComparePos: function (p) { state.pos = Math.max(0, Math.min(100, p)); updateComparePos(); }
+    exportImage: exportImage, setComparePos: function (p) { state.pos = Math.max(0, Math.min(100, p)); updateComparePos(); },
+    setCompareMode: setCompareMode, loadCustoms: loadCustoms, saveCustomPreset: saveCustomPreset, applyCustom: applyCustom, deleteCustom: deleteCustom
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.PSLutPack;
 })(typeof window !== 'undefined' ? window : globalThis);

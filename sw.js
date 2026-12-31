@@ -1,8 +1,8 @@
-/* Photoselector v16 — Service Worker (오프라인 PWA 지원)
+/* Photoselector v17 — Service Worker (오프라인 PWA 지원)
  * 전략: 같은 출처 GET 요청은 네트워크 우선(network-first) → 실패 시 캐시 폴백.
  * 온라인일 때는 항상 최신 파일을 받고, 오프라인일 때만 캐시를 사용합니다.
  * 앱 파일을 바꿀 때는 CACHE 버전을 올려 주세요(install 때 이전 캐시 정리). */
-var CACHE = 'photo-selector-v16';
+var CACHE = 'photo-selector-v17';
 var PRECACHE = [
   './',
   './index.html',
@@ -26,6 +26,7 @@ var PRECACHE = [
   './ai-vision.js',
   './ai-worker.js',
   './compare-metrics.js',
+  './critique.js',
   './gear-stats.js',
   './export-batch.js',
   './lut-pack.js',
@@ -50,6 +51,8 @@ var PRECACHE = [
   './assets/models/yunet_2023mar.onnx',
   './assets/models/nanodet_plus_1.5x_416.onnx',
   './assets/models/mobilenetv3_large_100.onnx',
+  './assets/models/segformer_b0_ade20k_quant.onnx',
+  './assets/models/u2netp.onnx',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',

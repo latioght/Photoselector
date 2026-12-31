@@ -570,6 +570,7 @@
       raw: p.raw, hist: p.hist || null,
       exif: (p.exif && p.exif.found) ? p.exif : (p.raw && p.raw.exif) || null,
       override: p.override || null,
+      rating: p.rating || 0,
       filmMeta: p.filmMeta || null,
       note: { tags: (p.note && p.note.tags || []).slice(), text: (p.note && p.note.text) || '' },
       genreManual: p.genreManual || null,
@@ -676,6 +677,7 @@
         taken: rec.taken || '',
         albums: Array.isArray(rec.albums) ? rec.albums.slice() : [],
         override: (rec.override === 'pick' || rec.override === 'exclude') ? rec.override : null,
+        rating: Number(rec.rating) || 0,
         filmMeta: (rec.filmMeta && typeof rec.filmMeta === 'object') ? rec.filmMeta : null,
         note: { tags: (note.tags || []).slice(), text: note.text || '' },
         genreManual: GENRES[rec.genreManual] ? rec.genreManual : null,
@@ -1457,6 +1459,20 @@
       var v = Math.max(0, Math.min(100, Number(pr[1]) || 0));
       return '<div class="insp-part"><span class="ip-name">' + pr[0] + '</span><span class="ip-track"><i style="width:' + v.toFixed(0) + '%"></i></span><span class="ip-val mono">' + Math.round(v) + '</span></div>';
     }).join('') + '</div>';
+    /* v17: 우측 인스펙터 — AI 비평 요약 (구조화 비평 카드와 같은 진단식) */
+    if (window.PSCritique && window.PSCritique.build && p.scores) {
+      try {
+        var cctx = { id: p.id, name: p.name, w: p.w, h: p.h, raw: p.raw, scores: p.scores, recipe: p.recipe || [],
+          expert: p.scores.expert || null, diag: p.diag, exif: p.exif || (p.raw && p.raw.exif), genre: g,
+          aiVision: p.raw && p.raw.aiVision, aiSeg: p.raw && p.raw.aiSeg };
+        var cm = window.PSCritique.build(cctx);
+        h += '<section class="insp-sec"><h3 class="insp-h">AI 비평 · 진단</h3>' +
+          '<p class="insp-cri-line">' + esc(cm.headline) + '</p>' +
+          (cm.strengths && cm.strengths[0] ? '<p class="insp-cri-sub"><b>잘된 점</b> ' + esc(cm.strengths[0]) + '</p>' : '') +
+          (cm.weaknesses && cm.weaknesses[0] ? '<p class="insp-cri-sub"><b>개선</b> ' + esc(cm.weaknesses[0]) + '</p>' : '') +
+          '</section>';
+      } catch (eCr2) {}
+    }
     h += '<section class="insp-sec"><h3 class="insp-h">히스토그램</h3><div class="insp-hist-wrap"><canvas id="rpHist" class="insp-hist" aria-label="RGB·휘도 히스토그램"></canvas></div></section>';
     var ex = (p.exif && p.exif.found) ? p.exif : ((p.raw && p.raw.exif && p.raw.exif.found) ? p.raw.exif : null);
     h += '<section class="insp-sec"><h3 class="insp-h">EXIF · 촬영 환경 · GPS</h3>';
@@ -1577,6 +1593,27 @@
   /* cards                                                             */
   /* ---------------------------------------------------------------- */
 
+  /* v17: 카드 썸네일 지연 로드 — IntersectionObserver 로 화면 근처(600px)에 들어올 때만 img.src 를 붙인다.
+   * 수천 장 라이브러리를 한 번에 렌더해도 디코딩·메모리 스파이크를 줄인다 (IO 미지원 시 즉시 로드 폴백). */
+  var thumbIO = null;
+  function observeThumb(img, src) {
+    if (!src) return;
+    if (typeof IntersectionObserver !== 'function') { img.src = src; return; }
+    if (!thumbIO) {
+      thumbIO = new IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          var en = entries[i];
+          if (!en.isIntersecting) continue;
+          var im = en.target;
+          if (im && im.dataset && im.dataset.src) { im.src = im.dataset.src; delete im.dataset.src; }
+          try { thumbIO.unobserve(im); } catch (e) {}
+        }
+      }, { rootMargin: '600px 0px' });
+    }
+    img.dataset.src = src;
+    thumbIO.observe(img);
+  }
+
   function buildCard(p) {
     var card = document.createElement('article');
     card.className = 'card';
@@ -1587,7 +1624,7 @@
     var thumb = document.createElement('div');
     thumb.className = 'thumb';
     var img = document.createElement('img');
-    img.src = p.thumb;
+    observeThumb(img, p.thumb);
     img.alt = '';
     img.loading = 'lazy';
     img.decoding = 'async';
@@ -2824,7 +2861,8 @@
     var list = (listIds && listIds.length ? listIds : [id]).filter(function (x) { return !!getData(x); });
     if (list.indexOf(id) === -1) list.unshift(id);
     detail = { id: id, list: list, idx: list.indexOf(id), overlay: 'none', url: null, urlFor: null, hist: null,
-      peakingColor: 'R', zebra: false, cropPreview: false, faceOverlay: false, clipOverlay: false, sample: null, sampleFor: null, imgFull: false };
+      peakingColor: 'R', zebra: false, cropPreview: false, faceOverlay: false, clipOverlay: false, sample: null, sampleFor: null, imgFull: false,
+      zoom: 1, zx: 0, zy: 0, _zoomFor: id, _segFor: null };
     try { window.dispatchEvent(new CustomEvent('ps-detail-open', { detail: { id: id } })); } catch (eDO) {}
     document.body.classList.add('sheet-open');
     dom.backdrop.hidden = false;
@@ -2845,6 +2883,11 @@
     dom.backdrop.hidden = true;
     document.body.classList.remove('sheet-open');
     dom.dImg.removeAttribute('src');
+    dom.dImg.style.transform = '';
+    if (dom.lrToneCanvas) dom.lrToneCanvas.style.transform = '';
+    if (dom.dViewer) dom.dViewer.classList.remove('is-zoom');
+    if (dom.dFilmstrip) dom.dFilmstrip.innerHTML = '';
+    if (dom.dCritiqueCard) dom.dCritiqueCard.innerHTML = '';
     dom.dViewer.classList.remove('show-grid', 'show-heat', 'show-zebra', 'show-crop', 'show-face', 'show-clip');
     try { dom.dHeat.width = 0; dom.dHeat.height = 0; } catch (eH) {}
     try { if (dom.dFace) { dom.dFace.width = 0; dom.dFace.height = 0; } } catch (eFa) {}
@@ -3396,6 +3439,146 @@
     if (dom.compCount) dom.compCount.textContent = c30.items.length + '개';
   }
 
+  /* ---------------- v17: AI 비평 카드 · 별점 · 필름스트립 · 핀치/더블탭 줌 ---------------- */
+
+  function renderDetailCritique(photo, rec, raw, scores, recipe, expert, genre, diag) {
+    if (!dom.dCritiqueCard || !window.PSCritique) return;
+    var id = photo ? photo.id : (rec && rec.id);
+    var exif = photo ? photo.exif : (rec.exif || (raw && raw.exif));
+    var ctx = {
+      id: id, name: (photo && photo.name) || (rec && rec.name) || '', w: photo ? photo.w : rec && rec.w, h: photo ? photo.h : rec && rec.h,
+      raw: raw, scores: scores, recipe: recipe, expert: expert, diag: diag,
+      exif: exif, genre: genre, genreName: genreLabel(genre),
+      aiVision: raw && raw.aiVision, aiSeg: raw && raw.aiSeg, photo: photo
+    };
+    try { window.PSCritique.render(dom.dCritiqueCard, ctx); } catch (eC) { if (window.console) console.warn('critique render', eC); }
+  }
+
+  /* 상세를 열 때 사진 1장만 세그멘테이션 요약을 백그라운드 계산 (마스크·비평에 활용, 캐시됨) */
+  function maybeSegment(id, raw) {
+    if (!window.PSAIVision || !window.PSAIVision.masksFor || !id) return;
+    if (detail) { if (detail._segFor === id) return; detail._segFor = id; }
+    if (window.PSAIVision.cachedMasks && window.PSAIVision.cachedMasks(id)) return;
+    if (raw && raw.aiSeg && raw.aiSeg.ok) return;   // 요약은 있는데 마스크 캐시가 없으면 마스크 탭에서 계산
+    setTimeout(function () {
+      if (!detail || detail.id !== id) return;
+      window.PSAIVision.masksFor(id).then(function (r) {
+        if (!r || !r.ok) return;
+        if (detail && detail.id === id) { try { renderDetail(); } catch (e1) {} }
+      }).catch(function () {});
+    }, 350);
+  }
+
+  function renderRatingUI(photo) {
+    if (!dom.dHeroRating) return;
+    var cur = photo ? (Number(photo.rating) || 0) : 0;
+    var h = '';
+    for (var i = 1; i <= 5; i++) {
+      h += '<button type="button" class="' + (i <= cur ? 'is-on' : '') + '" data-star="' + i + '" aria-label="별점 ' + i + '" aria-pressed="' + (i <= cur ? 'true' : 'false') + '"><svg class="glyph" aria-hidden="true"><use href="#glyph-star"></use></svg></button>';
+    }
+    dom.dHeroRating.innerHTML = h;
+    dom.dHeroRating.setAttribute('data-rating', String(cur));
+    if (dom.dHeroRating) dom.dHeroRating.style.display = photo ? '' : 'none';
+  }
+
+  function setRating(n) {
+    if (!detail) return;
+    var d = getData(detail.id);
+    if (!d || !d.photo) { toast('저장된 기록에서는 별점을 남길 수 없어요'); return; }
+    var p = d.photo;
+    var next = (Number(p.rating) || 0) === n ? 0 : n;
+    p.rating = next;
+    persistPhoto(p);
+    renderRatingUI(p);
+    refreshDetailCritique();
+    toast(next ? ('별점 ' + next + '점을 남겼어요') : '별점을 지웠어요');
+  }
+
+  function refreshDetailCritique() {
+    if (!detail || !dom.dCritiqueCard) return;
+    var d = getData(detail.id); if (!d) return;
+    var photo = d.photo, rec = d.rec;
+    var raw = photo ? photo.raw : rec.raw;
+    var genre = photo ? genreOfPhoto(photo) : genreOfRecord(rec);
+    var scores = photo ? photo.scores : scoreFor(raw, genre);
+    var recipe = (photo && photo.recipe) ? photo.recipe : (E.buildRecipe ? E.buildRecipe(raw, scores) : []);
+    var diag = photo ? photo.diag : E.diagnose(raw, scores);
+    var expert = (scores && scores.expert) || (E.expertComment ? E.expertComment(raw, scores) : null);
+    renderDetailCritique(photo, rec, raw, scores, recipe, expert, genre, diag);
+  }
+
+  function renderFilmstrip() {
+    if (!dom.dFilmstrip || !detail) return;
+    var list = detail.list || [detail.id];
+    if (list.length < 2) { dom.dFilmstrip.innerHTML = ''; return; }
+    var h = '';
+    for (var i = 0; i < list.length; i++) {
+      var dd = getData(list[i]);
+      var thumb = dd && dd.photo ? dd.photo.thumb : '';
+      if (!thumb) continue;
+      h += '<button type="button" data-fid="' + esc(list[i]) + '" class="' + (list[i] === detail.id ? 'is-on' : '') + '" aria-label="' + esc((dd.photo && dd.photo.name) || '사진') + '"><img src="' + esc(thumb) + '" alt="" loading="lazy" decoding="async"></button>';
+    }
+    dom.dFilmstrip.innerHTML = h;
+  }
+
+  /* ---- 100% 줌 (더블탭 · 핀치 · 드래그 팬) ----
+   * 100% = 보관 미리보기 픽셀 1:1 (앱은 원본 대신 ≤1080px 미리보기를 보관하므로 기준은 미리보기다). */
+  function detailOneToOne() {
+    var w = dom.dImg && dom.dImg.naturalWidth ? dom.dImg.naturalWidth : 0;
+    var fw = dom.dFrame && dom.dFrame.clientWidth ? dom.dFrame.clientWidth : 0;
+    if (!w || !fw) return 2;
+    return Math.max(1, w / fw);
+  }
+  function detailZoomApply() {
+    if (!detail) return;
+    var z = Number(detail.zoom) || 1;
+    var on = z > 1.01;
+    if (dom.dViewer) dom.dViewer.classList.toggle('is-zoom', on);
+    var tr = on ? ('translate(' + Math.round(detail.zx * 10) / 10 + 'px,' + Math.round(detail.zy * 10) / 10 + 'px) scale(' + Math.round(z * 1000) / 1000 + ')') : '';
+    if (dom.dImg) dom.dImg.style.transform = tr;
+    if (dom.lrToneCanvas) dom.lrToneCanvas.style.transform = tr;
+    if (dom.dZoomBtn) { dom.dZoomBtn.classList.toggle('is-on', on); dom.dZoomBtn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    var chip = document.getElementById('dZoomChip');
+    if (chip) {
+      chip.hidden = !on;
+      var p = on ? Math.round(z / detailOneToOne() * 100) : 100;
+      chip.textContent = (p >= 600 ? '600+' : String(p)) + '%';
+    }
+  }
+  function detailZoomClamp() {
+    if (!detail || !dom.dFrame) return;
+    var z = detail.zoom || 1;
+    var W = dom.dFrame.clientWidth || 1, H = dom.dFrame.clientHeight || 1;
+    var maxX = (z - 1) * W, maxY = (z - 1) * H;
+    detail.zx = Math.max(-maxX, Math.min(0, detail.zx));
+    detail.zy = Math.max(-maxY, Math.min(0, detail.zy));
+  }
+  function detailZoomReset() {
+    if (!detail) return;
+    detail.zoom = 1; detail.zx = 0; detail.zy = 0;
+    detailZoomApply();
+  }
+  function detailZoomAt(zoom, px, py) {
+    if (!detail || !dom.dFrame) return;
+    var W = dom.dFrame.clientWidth || 1, H = dom.dFrame.clientHeight || 1;
+    var oldZ = detail.zoom || 1;
+    var ratio = zoom / oldZ;
+    // (px,py) 는 프레임 기준 좌표 — 그 지점이 그대로 보이도록 이동값을 보정
+    detail.zx = px - (px - detail.zx) * ratio;
+    detail.zy = py - (py - detail.zy) * ratio;
+    detail.zoom = zoom;
+    detailZoomClamp();
+    detailZoomApply();
+  }
+  function detailZoomToggle(px, py) {
+    if (!detail) return;
+    if ((detail.zoom || 1) > 1.01) { detailZoomReset(); return; }
+    var one = Math.min(6, Math.max(1.6, detailOneToOne()));
+    detail.zoom = one; detail.zx = 0; detail.zy = 0;
+    detail.zx = -(px || 0) * (one - 1); detail.zy = -(py || 0) * (one - 1);
+    detailZoomClamp(); detailZoomApply();
+  }
+
   /* ---------------- v16: 상세 첫 화면 히어로 코멘트 ---------------- */
   function renderDetailHero(photo, rec, raw, scores, recipe, expert, genre, diag) {
     if (!dom.dHeroScore) return;
@@ -3830,6 +4013,12 @@
     // v16: 첫 뷰포트 핵심 코멘트(점수·등급·장면 배지 + 1줄 총평 + AI 상세 코멘트 + 보완점 TOP 3 + 바로 실행)
     try { renderDetailHero(photo, rec, raw, scores, recipe, expert, genre, diag); } catch (eHero) { if (window.console) console.warn('hero render', eHero); }
     try { renderDetailExt(photo, rec, raw, scores, genre); } catch (eExt) { if (window.console) console.warn('ext render', eExt); }
+    // v17: 구조화 AI 비평 카드 · 별점 · 필름스트립 · 세그멘테이션(온디맨드)
+    try { renderDetailCritique(photo, rec, raw, scores, recipe, expert, genre, diag); } catch (eCr) { if (window.console) console.warn('critique', eCr); }
+    try { renderRatingUI(photo); } catch (eRt) {}
+    try { renderFilmstrip(); } catch (eFs) {}
+    try { if (photo) maybeSegment(photo.id, raw); } catch (eSg) {}
+    if (detail._zoomFor !== detail.id) { detail._zoomFor = detail.id; detail.zoom = 1; detail.zx = 0; detail.zy = 0; try { detailZoomApply(); } catch (eZ) {} }
 
     // v9: 내 앨범 칩 (담기/빼기 토글 + 새 앨범)
     var pAlb = photo ? (photo.albums || []) : (rec && rec.albums ? rec.albums : []);
@@ -4936,21 +5125,122 @@
         requestAnimationFrame(function () { drawHistogram(dom.dHist, detail.hist); });
       }
     });
-    // v4: 좌우 스와이프로 이전/다음 사진
+    // v17: 상세 뷰어 제스처 — 좌우 스와이프(확대 안 됨) · 핀치 줌 · 더블탭 100% · 확대 시 드래그 팬
     (function () {
-      var sx = 0, sy = 0, tracking = false;
+      var sx = 0, sy = 0, tracking = false, moved = false;
+      var pinch = null, lastTap = 0, lastTapX = 0, lastTapY = 0, mousePan = null;
+      function framePt(clientX, clientY) {
+        if (!dom.dFrame || !dom.dFrame.getBoundingClientRect) return { x: 0, y: 0 };
+        var r = dom.dFrame.getBoundingClientRect();
+        return { x: clientX - r.left, y: clientY - r.top };
+      }
+      function tdist(a, b) { return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); }
       dom.dViewer.addEventListener('touchstart', function (ev) {
+        if (!detail) return;
+        if (ev.touches && ev.touches.length === 2) {
+          tracking = false;
+          var mid = { clientX: (ev.touches[0].clientX + ev.touches[1].clientX) / 2, clientY: (ev.touches[0].clientY + ev.touches[1].clientY) / 2 };
+          var pt = framePt(mid.clientX, mid.clientY);
+          pinch = { d0: Math.max(1, tdist(ev.touches[0], ev.touches[1])), z0: detail.zoom || 1, zx0: detail.zx || 0, zy0: detail.zy || 0, px: pt.x, py: pt.y };
+          return;
+        }
         if (!ev.touches || ev.touches.length !== 1) { tracking = false; return; }
-        tracking = true; sx = ev.touches[0].clientX; sy = ev.touches[0].clientY;
+        tracking = true; moved = false;
+        sx = ev.touches[0].clientX; sy = ev.touches[0].clientY;
       }, { passive: true });
+      dom.dViewer.addEventListener('touchmove', function (ev) {
+        if (!detail) return;
+        if (ev.touches && ev.touches.length === 2 && pinch) {
+          ev.preventDefault();
+          var d = Math.max(1, tdist(ev.touches[0], ev.touches[1]));
+          var z = Math.max(1, Math.min(6, pinch.z0 * d / pinch.d0));
+          var ratio = z / pinch.z0;
+          detail.zoom = z;
+          detail.zx = pinch.px - (pinch.px - pinch.zx0) * ratio;
+          detail.zy = pinch.py - (pinch.py - pinch.zy0) * ratio;
+          detailZoomClamp(); detailZoomApply();
+          moved = true;
+          return;
+        }
+        if (tracking && ev.touches && ev.touches.length === 1) {
+          var t = ev.touches[0];
+          if ((detail.zoom || 1) > 1.01) {
+            ev.preventDefault();
+            detail.zx += t.clientX - sx; detail.zy += t.clientY - sy;
+            sx = t.clientX; sy = t.clientY; moved = true;
+            detailZoomClamp(); detailZoomApply();
+          } else if (Math.abs(t.clientX - sx) > 12) { moved = true; }
+        }
+      }, { passive: false });
       dom.dViewer.addEventListener('touchend', function (ev) {
+        if (!detail) return;
+        if (pinch && ev.touches && ev.touches.length < 2) {
+          pinch = null; tracking = false;
+          if ((detail.zoom || 1) <= 1.01) detailZoomReset();
+          return;
+        }
         if (!tracking) return; tracking = false;
         var t = ev.changedTouches && ev.changedTouches[0];
         if (!t) return;
         var dx = t.clientX - sx, dy = t.clientY - sy;
-        if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) detailGo(dx < 0 ? 1 : -1);
+        if ((detail.zoom || 1) > 1.01) return;   // 확대 중에는 스와이프 이동 안 함(팬만)
+        if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) { detailGo(dx < 0 ? 1 : -1); return; }
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && !moved) {
+          var nowT = Date.now();
+          if (nowT - lastTap < 340 && Math.abs(t.clientX - lastTapX) < 36 && Math.abs(t.clientY - lastTapY) < 36) {
+            detail._lastTapTime = nowT; lastTap = 0;
+            var pt = framePt(t.clientX, t.clientY);
+            detailZoomToggle(pt.x, pt.y);
+          } else { lastTap = nowT; lastTapX = t.clientX; lastTapY = t.clientY; }
+        }
       }, { passive: true });
+      dom.dViewer.addEventListener('touchcancel', function () { pinch = null; tracking = false; }, { passive: true });
+      // 데스크톱: 더블클릭 100% 줌 + 확대 시 마우스 드래그 팬
+      dom.dFrame.addEventListener('dblclick', function (ev) {
+        if (!detail) return;
+        if (Date.now() - (detail._lastTapTime || 0) < 700) return;
+        var pt = framePt(ev.clientX, ev.clientY);
+        detailZoomToggle(pt.x, pt.y);
+      });
+      dom.dFrame.addEventListener('pointerdown', function (ev) {
+        if (!detail || ev.pointerType !== 'mouse' || (detail.zoom || 1) <= 1.01) return;
+        mousePan = { x: ev.clientX, y: ev.clientY };
+        dom.dFrame.classList.add('is-panning');
+        try { dom.dFrame.setPointerCapture(ev.pointerId); } catch (e) {}
+      });
+      dom.dFrame.addEventListener('pointermove', function (ev) {
+        if (!mousePan || !detail) return;
+        detail.zx += ev.clientX - mousePan.x; detail.zy += ev.clientY - mousePan.y;
+        mousePan.x = ev.clientX; mousePan.y = ev.clientY;
+        detailZoomClamp(); detailZoomApply();
+      });
+      var endPan = function () { mousePan = null; if (dom.dFrame) dom.dFrame.classList.remove('is-panning'); };
+      dom.dFrame.addEventListener('pointerup', endPan); dom.dFrame.addEventListener('pointercancel', endPan);
+      if (dom.dZoomBtn) dom.dZoomBtn.addEventListener('click', function () {
+        if (!detail) return;
+        var r = dom.dFrame && dom.dFrame.getBoundingClientRect ? dom.dFrame.getBoundingClientRect() : { width: 0, height: 0 };
+        detailZoomToggle(r.width / 2, r.height / 2);
+      });
     })();
+    if (dom.dFilmstrip) dom.dFilmstrip.addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('button[data-fid]') : null;
+      if (!b || !detail) return;
+      var fid = b.getAttribute('data-fid');
+      var idx = detail.list.indexOf(fid);
+      if (idx === -1 || fid === detail.id) return;
+      flushNote();
+      detail.idx = idx; detail.id = fid; state.inspectId = fid;
+      renderInspector(); dom.dBody.scrollTop = 0; renderDetail();
+    });
+    if (dom.dHeroRating) dom.dHeroRating.addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('button[data-star]') : null;
+      if (b) setRating(Number(b.getAttribute('data-star')) || 0);
+    });
+    window.addEventListener('ps-aiseg', function (ev) {
+      if (detail && ev && ev.detail && ev.detail.photoId === detail.id) {
+        try { refreshDetailCritique(); } catch (eR) {}
+      }
+    });
     dom.dPick.addEventListener('click', function () { detailOverride('pick'); });
     dom.dExcl.addEventListener('click', function () { detailOverride('exclude'); });
     dom.dPrev.addEventListener('click', function () { detailGo(-1); });
@@ -4983,9 +5273,13 @@
     });
     document.addEventListener('keydown', function (ev) {
       if (!detail) return;
+      var tag = (ev.target && ev.target.tagName) ? ev.target.tagName : '';
+      var inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ev.target && ev.target.isContentEditable);
       if (ev.key === 'Escape') { closeDetail(); }
-      else if (ev.key === 'ArrowLeft') { detailGo(-1); }
-      else if (ev.key === 'ArrowRight') { detailGo(1); }
+      else if (ev.key === 'ArrowLeft' && !inField) { detailGo(-1); }
+      else if (ev.key === 'ArrowRight' && !inField) { detailGo(1); }
+      else if (!inField && !ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key >= '1' && ev.key <= '5') { setRating(Number(ev.key)); ev.preventDefault(); }
+      else if (ev.key === '0' && !inField) { detailZoomReset(); }
     });
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape' && dom.burstBackdrop && !dom.burstBackdrop.hidden) { closeBurstSheet(); return; }
@@ -5086,6 +5380,7 @@
       'dExpertBox', 'dExpertWhy', 'dExpertGood', 'dExpertFixes', 'dAlbumBox', 'dAlbums', 'dAlbumCount',
       'viewInsights', 'libAddBtn', 'libFolderZipBtn', 'libMenu', 'libMenuFolder', 'libMenuZip', 'libDupBtn', 'libSearchBtn',
       'dHeroScore', 'dHeroGrade', 'dHeroGenre', 'dHeroScene', 'dHeroLine', 'dHeroDetail', 'dHeroFixes', 'dHeroEdit', 'dHeroFrame', 'dHeroBurst',
+      'dCritiqueCard', 'dHeroRating', 'dFilmstrip', 'dZoomBtn', 'dCompareLine',
       'dExtMeta', 'dExtMetrics', 'dExtRel', 'lrTonePanel',
       'storUsageTag', 'storPhotos', 'storThumbs', 'storViews', 'storEstimate', 'storRefresh', 'storCleanViews', 'storCleanAll', 'storLog'
     ].forEach(function (id) { dom[id] = $(id); });
@@ -5094,7 +5389,7 @@
   function bridgePhoto(p) {
     return { id: p.id, name: p.name, folder: p.folder || '', w: p.w, h: p.h, scores: p.scores, exif: p.exif, raw: p.raw,
       burstGroup: p.burstGroup, burstBest: p.burstBest, burstSize: p.burstSize,
-      override: p.override, selected: isSelected(p), filmMeta: p.filmMeta || null,
+      override: p.override, selected: isSelected(p), rating: p.rating || 0, filmMeta: p.filmMeta || null,
       total: p.scores ? p.scores.total : 0, grade: p.scores ? p.scores.grade : 'D',
       note: p.note ? p.note.text : '', noteTags: (p.note && p.note.tags) || [], hasFile: !!p.srcFile,
       ms: p.ms || 0, msAnalysis: p.msAnalysis || 0, via: p.via || '', thumbSize: (p.thumbBlob && p.thumbBlob.size) || 0, previewSize: p._previewSize || 0, previewW: p._previewW || 0, previewH: p._previewH || 0, size: p.size || 0,
@@ -5320,6 +5615,32 @@
               iso: ex.iso || 0, foc: ex.focalLength35 || ex.focalLength || 0, ev: ex.hasExposureBias ? ex.exposureBias : null,
               dateTime: ex.dateTimeOriginal || ex.dateTime || '', gps: ex.gps ? { lat: ex.gps.lat, lon: ex.gps.lon } : null
             } : null,
+            /* v17: 화각·구도·색감 다양성 분석용 확장 통계 */
+            comp30: (p.raw && p.raw.comp30 && p.raw.comp30.byKey) ? {
+              structure: p.raw.comp30.structure, balance: p.raw.comp30.balance, hygiene: p.raw.comp30.hygiene, space: p.raw.comp30.space,
+              k: (function (bk) {
+                var out = {};
+                ['thirds_h', 'thirds_v', 'thirds_nodes', 'phi_nodes', 'golden_spiral', 'center', 'sym_lr', 'sym_tb', 'leading_lines', 'negative_space', 'frame_in_frame', 'rhythm_pattern', 'edge_touch', 'headroom', 'subject_bg_sep', 'depth_layers', 'lead_room'].forEach(function (kk) { if (bk[kk] != null) out[kk] = Math.round(bk[kk]); });
+                return out;
+              })(p.raw.comp30.byKey)
+            } : null,
+            colorStats: (p.raw && p.raw.exposure) ? {
+              mean: p.raw.exposure.mean, spread: p.raw.exposure.spread, clipHi: p.raw.exposure.clipHi, clipLo: p.raw.exposure.clipLo,
+              noiseSigma: p.raw.exposure.noiseSigma,
+              satMean: (p.raw.color && p.raw.color.satMean) || 0, oversat: (p.raw.color && p.raw.color.oversatPct) || 0,
+              hueEntropy: (p.raw.color && p.raw.color.hueEntropy) || 0, hueTones: (p.raw.color && p.raw.color.hueTones) || 0,
+              warmCast: (p.raw.wb && p.raw.wb.rbDev) || 0,
+              timeBand: (hum && hum.colorMood && hum.colorMood.timeBand) || 'unknown',
+              paletteEntropy: (window.PSCompareMetrics && window.PSCompareMetrics.summary) ? null : null
+            } : null,
+            ai: {
+              persons: (p.raw && p.raw.aiVision && p.raw.aiVision.ok) ? p.raw.aiVision.persons : null,
+              occupancy: (p.raw && p.raw.aiVision && p.raw.aiVision.ok) ? p.raw.aiVision.occupancy : null,
+              sceneTags: (p.raw && p.raw.aiVision && p.raw.aiVision.ok && p.raw.aiVision.sceneTags) ? p.raw.aiVision.sceneTags.map(function (t) { return t.tag; }) : [],
+              subjectPct: (p.raw && p.raw.aiSeg && p.raw.aiSeg.ok) ? p.raw.aiSeg.subjectPct : null,
+              skyPct: (p.raw && p.raw.aiSeg && p.raw.aiSeg.ok) ? p.raw.aiSeg.skyPct : null,
+              personPct: (p.raw && p.raw.aiSeg && p.raw.aiSeg.ok) ? p.raw.aiSeg.personPct : null
+            },
             env: (ex && ex.envTags) ? ex.envTags.slice(0, 4) : [],
             albums: (p.albums || []).map(function (id) { var a = albumById(id); return a ? a.name : ''; }).filter(Boolean),
             note: (p.note && p.note.text) || '', override: p.override || null, selected: isSelected(p), ms: p.ms || 0
@@ -5364,6 +5685,16 @@
       },
       getLastBench: function () { return state.lastBench; },
       getAIVisionStatus: function () { return (window.PSAIVision && window.PSAIVision.status) ? window.PSAIVision.status() : null; },
+      /* v17: 세그멘테이션 요약을 사진 raw 에 저장(마스크 픽셀은 메모리 캐시에만) */
+      setAiSeg: function (photoId, summary) {
+        var p = photoById(photoId);
+        if (!p || !summary) return false;
+        p.raw = p.raw || {};
+        p.raw.aiSeg = summary;
+        persistPhoto(p, { silent: true, bulk: true });
+        return true;
+      },
+      getRating: function (id) { var p = photoById(id); return p ? (p.rating || 0) : 0; },
       renderStorageCard: renderStorageCard
     };
     if (INSTA && INSTA.init) { try { INSTA.init({ toast: toast }); } catch (e) {} }

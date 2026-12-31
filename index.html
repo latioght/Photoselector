@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="color-scheme" content="dark">
 <title>Photoselector</title>
-<meta name="description" content="Photoselector v16 — 갤럭시 앨범 사진을 최대 10,000장까지 한 번에 셀렉·채점·EXIF·구도 30지표·커스텀 앨범. 온디바이스 AI(YuNet 얼굴 · NanoDet 객체 검출 · MobileNetV3 장면 분류) · 비파괴 현상 12슬라이더·톤 커브·8색 HSL·Auto-Develop·3D LUT 24종·비포/애프터·수평 교정·컬러 매칭·클리핑 경고 · EXIF 프레임 22종 · 파노라마·캐러셀 분할·장노출 스태킹·콜라주·포트폴리오 PDF/웹북·.CR2 뷰어·EXIF/SHA-256 내보내기 · 5개국어 · Firebase 동기화.">
+<meta name="description" content="Photoselector v17 — 갤럭시 앨범 사진을 최대 10,000장까지 한 번에 셀렉·채점·EXIF·구도 30지표·커스텀 앨범. 온디바이스 AI 6종(YuNet 얼굴 · NanoDet 객체 · MobileNetV3 장면 · SegFormer-B0 ADE20K · U2NetP 주 피사체 · ADE20K 하늘 마스크) · 비파괴 현상 12슬라이더·톤 커브·8색 HSL·부분 보정 마스크(방사형·선형·피사체·배경·하늘)·Auto-Develop·3D LUT 24종·커스텀 LUT 프리셋·비포/애프터 분할·수평 교정·컬러 매칭·클리핑 경고 · AI 전문가 비평 카드 · 종합 성장 보고서(추정 상위 %·화각·구도·색감 다양성·학습 로드맵) · EXIF 프레임 22종 · 파노라마·캐러셀 분할·장노출 스태킹·콜라주·포트폴리오 PDF/웹북·.CR2 뷰어·EXIF/SHA-256 내보내기 · 5개국어 · Firebase 동기화.">
 <meta name="application-name" content="Photoselector">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -24,14 +24,14 @@
   <header class="topbar v4-top lr-top">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 32 32" role="img" aria-label="Photoselector"><rect width="32" height="32" rx="7.04" fill="#001E36"/><text x="16" y="24.3" text-anchor="middle" font-family="'Inter', 'Noto Sans KR', system-ui, sans-serif" font-size="22.9" font-weight="700" letter-spacing="-0.92" fill="#31A8FF">Ps</text></svg>
+        <svg viewBox="0 0 32 32" role="img" aria-label="Photoselector"><rect width="32" height="32" rx="7.04" fill="#001E36"/><text x="16" y="24.3" text-anchor="middle" font-family="'Inter', 'Noto Sans KR', system-ui, sans-serif" font-size="22.9" font-weight="700" letter-spacing="-0.92" fill="#31A8FF">Lr</text></svg>
       </span>
       <div class="brand-text">
         <div class="brand-row">
-          <h1>Photoselector <span class="ver">v16</span></h1>
+          <h1>Photoselector <span class="ver">v17</span></h1>
           <span id="syncChip" class="sync-chip mono" role="status" aria-live="polite"><svg class="ic" aria-hidden="true"><use href="#glyph-cloud"></use></svg><span class="sync-txt">서버 저장됨</span></span>
         </div>
-        <p class="sub" id="headSummary">온디바이스 AI(얼굴 YuNet · 객체 NanoDet · 장면 MobileNetV3) · 최대 10,000장 · v16: 5탭 중심 재배치 · 즉시 코멘트 · 큐 Append · 확장 비교 지표</p>
+        <p class="sub" id="headSummary">온디바이스 AI 6종(얼굴 YuNet · 객체 NanoDet · 장면 MobileNetV3 · 세그멘테이션 SegFormer-B0 ADE20K · 주 피사체 U2NetP) · 최대 10,000장 · v17: Lr 아이콘 · 부분 보정 마스크 · AI 비평 카드 · 종합 성장 보고서 · 적응형 3단 UI</p>
       </div>
     </div>
     <div class="top-actions">
@@ -653,12 +653,25 @@
         <label class="chk-row"><input id="lutGrain" type="checkbox" checked><span>그레인</span></label>
         <label class="chk-row"><input id="lutHalation" type="checkbox" checked><span>할레이션</span></label>
       </div>
+      <div class="lut-cmp-mode seg" role="group" aria-label="비교 방식">
+        <button id="lutCmpSplit" type="button" class="seg-btn is-on" aria-pressed="true">분할 슬라이더</button>
+        <button id="lutCmpSide" type="button" class="seg-btn" aria-pressed="false">좌우 나란히</button>
+      </div>
       <div class="lut-compare" id="lutCompare" tabindex="0" role="slider" aria-label="비포 애프터 비교 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
         <canvas id="lutBefore" class="lut-canvas" aria-label="원본"></canvas>
         <canvas id="lutAfter" class="lut-canvas lut-after" aria-hidden="true"></canvas>
         <span class="lut-tag lut-tag-before">BEFORE · 원본</span>
         <span class="lut-tag lut-tag-after">AFTER · LUT</span>
+        <span id="lutPosLbl" class="lut-pos mono" aria-hidden="true">50%</span>
         <div id="lutHandle" class="lut-handle" aria-hidden="true"><span></span></div>
+      </div>
+      <div class="lut-custom">
+        <div class="lut-custom-row">
+          <input id="lutCustomName" class="txt-input" type="text" maxlength="24" placeholder="내 프리셋 이름 (예: 내 여수 바다 톤)" aria-label="내 LUT 프리셋 이름">
+          <button id="lutCustomSave" type="button" class="btn btn-sm btn-primary">현재 설정 저장</button>
+        </div>
+        <div id="lutCustomList" class="lut-custom-list" role="group" aria-label="내 LUT 프리셋"></div>
+        <p id="lutCustomInfo" class="tool-info mono">내 프리셋은 프리셋·강도·그레인·할레이션·.cube를 묶어 기기(IndexedDB)에 저장됩니다.</p>
       </div>
       <div class="lut-actions">
         <button id="lutCubeBtn" type="button" class="btn btn-sm">.cube 불러오기</button>
@@ -1141,13 +1154,14 @@
   <main id="viewReport" hidden>
     <div class="lr-head lr-head-row">
       <div>
-        <h2>개선 리포트</h2>
-        <p class="lr-sub" id="rpSub">@latioght 인스타 723장 + 내 사진 — 종합 진단 · 장면별 성적표 · 점수 향상 로드맵</p>
+        <h2>종합 성장 보고서</h2>
+        <p class="lr-sub" id="rpSub">@latioght 인스타 723장 + 내 사진 — 종합 진단 · 화각·구도·색감 다양성 · 성장 로드맵</p>
       </div>
       <div class="lr-row rp-export" role="group" aria-label="리포트 내보내기">
         <button id="rpCopyMd" class="btn btn-sm" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-copy"></use></svg><span>Markdown 복사</span></button>
         <button id="rpDownMd" class="btn btn-sm" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-download"></use></svg><span>MD</span></button>
         <button id="rpDownTxt" class="btn btn-sm" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-download"></use></svg><span>TXT</span></button>
+        <button id="rpPrint" class="btn btn-sm btn-primary" type="button"><svg class="glyph" aria-hidden="true"><use href="#glyph-report"></use></svg><span>인쇄 / PDF</span></button>
       </div>
     </div>
     <details id="rpRawBox" class="lr-details rp-raw">
@@ -1155,12 +1169,19 @@
       <pre id="rpTextOut" class="lr-pre rp-textout"></pre>
     </details>
     <section id="rpKpi" class="rp-kpi" aria-label="종합 실력 진단"></section>
+    <section class="lr-card" id="rpPotential" aria-label="현재 사진 실력과 잠재력 · 추정 상위 %"></section>
     <div class="rp-cols">
       <section class="lr-card" id="rpStrengthWeak" aria-label="강점과 약점"></section>
       <section class="lr-card" id="rpGenre" aria-label="장면별 성적표"></section>
     </div>
-    <section class="lr-card" id="rpRoadmap" aria-label="점수 향상 로드맵"></section>
+    <div class="rp-cols">
+      <section class="lr-card" id="rpFocal" aria-label="화각의 다양성 분석"></section>
+      <section class="lr-card" id="rpComp" aria-label="구도의 다양성 분석"></section>
+    </div>
+    <section class="lr-card" id="rpColor" aria-label="색감 · 톤 다양성 분석"></section>
+    <section class="lr-card" id="rpRoadmap" aria-label="우선순위 TOP 과제"></section>
     <section class="lr-card" id="rpMissions" aria-label="다음 출사 실전 미션"></section>
+    <section class="lr-card" id="rpLearning" aria-label="맞춤 학습 자료와 성장 로드맵"></section>
     <section class="lr-card" id="rpGrowth" aria-label="월간·주간 성장 코멘트"></section>
     <p class="lr-foot" id="rpFoot"></p>
   </main>
@@ -1438,6 +1459,7 @@
       </button>
       <h2 id="dTitle" class="sheet-title">—</h2>
       <div class="lr-ed-top-actions" role="group" aria-label="빠른 도구">
+        <button id="dZoomBtn" class="lr-icon-btn ov-chip" type="button" aria-pressed="false" aria-label="100% 확대" title="100% 확대 (더블탭/핀치)"><svg class="glyph" aria-hidden="true"><use href="#glyph-search"></use></svg></button>
         <button id="dOvFace" class="lr-icon-btn ov-chip ov-face-chip" type="button" aria-pressed="false" aria-label="얼굴 검출" title="얼굴 검출 (YuNet)"><svg class="glyph" aria-hidden="true"><use href="#glyph-face"></use></svg></button>
         <button id="dOvClip" class="lr-icon-btn ov-chip ov-clip-chip" type="button" aria-pressed="false" aria-label="클리핑 경고" title="히스토그램·클리핑 경고"><svg class="glyph" aria-hidden="true"><use href="#glyph-warn"></use></svg></button>
         <button id="dExportBtn" class="lr-icon-btn" type="button" aria-label="내보내기" title="내보내기"><svg class="glyph" aria-hidden="true"><use href="#glyph-share"></use></svg></button>
@@ -1464,8 +1486,11 @@
           <canvas id="dClip" class="clip-overlay" aria-hidden="true"></canvas>
           <canvas id="lrToneCanvas" class="lr-tone-canvas" aria-hidden="true"></canvas>
           <div id="dCrop" class="crop-overlay" aria-hidden="true"></div>
+          <div id="dCompareLine" class="d-compare-line" hidden><span></span></div>
         </div>
         <div class="no-image" id="dNoImg" hidden>이 기록에는 사진 원본이 저장돼 있지 않아요.<br>점수·히스토그램·보완 메모는 그대로 볼 수 있어요.</div>
+        <div id="dFilmstrip" class="d-filmstrip" aria-label="현재 목록 필름스트립"></div>
+        <span id="dZoomChip" class="d-zoom-chip" hidden>200%</span>
       </div>
 
       <section id="dHero" class="d-hero" aria-label="핵심 코멘트">
@@ -1474,6 +1499,7 @@
           <span id="dHeroGrade" class="d-hero-grade">–</span>
           <span id="dHeroGenre" class="d-hero-tag">—</span>
           <span id="dHeroScene" class="d-hero-tag d-hero-scene">—</span>
+          <span id="dHeroRating" class="d-hero-rating" role="group" aria-label="별점 1~5"></span>
         </div>
         <p id="dHeroLine" class="d-hero-line">—</p>
         <p id="dHeroDetail" class="d-hero-detail">—</p>
@@ -1485,6 +1511,9 @@
         </div>
       </section>
 
+      <!-- v17: 구조화된 AI 전문가 비평 카드 (핵심 진단 · 강점 · 개선 · 항목별 진단 · 수치 보정 레시피) -->
+      <section id="dCritiqueCard" class="d-critique" aria-label="AI 비평"></section>
+
       <p id="dClipInfo" class="heat-info clip-info mono lr-clip-info" hidden></p>
       <!-- v14: 라이트룸 모바일 스타일 하단 도구 스트립 + 자동/라이트 조정 패널 -->
       <div id="lrTonePanel" class="lr-tone-panel pd-panel" hidden>
@@ -1495,6 +1524,7 @@
         <div class="pd-auto-row">
           <button id="pdAutoBtn" type="button" class="btn btn-sm btn-primary">Auto-Develop</button>
           <button id="pdReset" type="button" class="btn btn-sm">초기화</button>
+          <button id="pdCompareBtn" type="button" class="btn btn-sm" aria-pressed="false">비포/애프터</button>
           <button id="pdSaveJson" type="button" class="btn btn-sm">현상 JSON 저장</button>
           <button id="pdLoadJson" type="button" class="btn btn-sm">불러오기</button>
           <button id="pdExportJson" type="button" class="btn btn-sm">JSON 내보내기</button>
@@ -1503,10 +1533,15 @@
         </div>
         <div id="pdItems" class="pd-items chips" role="group" aria-label="자동 보정 항목"></div>
         <p id="pdAutoInfo" class="pd-info mono"></p>
+        <div id="pdLutRow" class="pd-lut-row">
+          <label class="pd-lut-pick"><span class="sl-name">LUT</span><select id="pdLutSelect" class="select" aria-label="현상 LUT 프리셋"></select></label>
+          <label class="sl-row pd-lut-strength"><span class="sl-name">LUT 강도</span><input id="pdLutStrength" type="range" min="0" max="100" step="1" value="60"><span id="pdLutStrengthVal" class="sl-val mono">60%</span></label>
+        </div>
         <div class="pd-tabs chips" role="tablist" aria-label="현상 탭">
           <button type="button" class="chip is-on" data-pdtab="light" role="tab" aria-selected="true">라이트 12</button>
           <button type="button" class="chip" data-pdtab="curve" role="tab" aria-selected="false">톤 커브</button>
           <button type="button" class="chip" data-pdtab="hsl" role="tab" aria-selected="false">HSL 컬러</button>
+          <button type="button" class="chip" data-pdtab="mask" role="tab" aria-selected="false">마스크</button>
         </div>
         <div id="pdTabLight" class="pd-tab">
           <div class="pd-grid">
@@ -1546,6 +1581,23 @@
             <label class="sl-row"><span class="sl-name">광도</span><input id="pdHslL" type="range" min="-100" max="100" step="1" value="0"><span id="pdHslLVal" class="sl-val mono">0</span></label>
           </div>
           <div class="run-row"><button id="pdHslReset" type="button" class="btn btn-sm">선택 색상 초기화</button></div>
+        </div>
+        <div id="pdTabMask" class="pd-tab" hidden>
+          <div class="pd-mask-head">
+            <span class="pd-title">부분 보정 마스크</span>
+            <button id="pdMaskSegBtn" type="button" class="btn btn-sm">세그멘테이션 계산</button>
+          </div>
+          <p id="pdMaskSegInfo" class="pd-info mono">AI 세그멘테이션(SegFormer-B0 ADE20K · U2NetP)은 피사체·배경·하늘 마스크를 만듭니다 — 필요한 사진에서만 계산합니다.</p>
+          <div id="pdMaskAdd" class="chips pd-mask-add" role="group" aria-label="마스크 추가">
+            <button type="button" class="chip" data-mask-add="radial">방사형 · 피사체 강조</button>
+            <button type="button" class="chip" data-mask-add="linearTop">선형 · 하늘/위</button>
+            <button type="button" class="chip" data-mask-add="linearBottom">선형 · 아래</button>
+            <button type="button" class="chip" data-mask-add="subject">피사체 (AI)</button>
+            <button type="button" class="chip" data-mask-add="background">배경 (AI)</button>
+            <button type="button" class="chip" data-mask-add="sky">하늘 (AI)</button>
+          </div>
+          <div id="pdMaskList" class="pd-mask-list"></div>
+          <p id="pdMaskInfo" class="pd-info mono">마스크를 추가하면 그 영역에만 노출·대비·채도·색온도·흐림·비네팅을 따로 적용합니다.</p>
         </div>
         <p id="pdInfo" class="lr-tone-info mono"></p>
       </div>
@@ -1859,6 +1911,7 @@
 <script src="cr2-viewer.js"></script>
 <script src="ai-vision.js"></script>
 <script src="compare-metrics.js"></script>
+<script src="critique.js"></script>
 <script src="app.js"></script>
 <script src="report.js"></script>
 <script src="firebase-cloud.js"></script>

@@ -1,12 +1,17 @@
-/* PhotoAIVision (v16) — 온디바이스 AI 확장: 객체 검출(NanoDet-Plus) + 장면·객체 분류(MobileNetV3)
- * - 워커(ai-worker.js)에서 ONNX Runtime Web WASM 으로 두 모델을 실제 추론한다 (외부 요청 0 · 완전 오프라인).
+/* PhotoAIVision (v17) — 온디바이스 AI 확장: 객체 검출(NanoDet-Plus) + 장면·객체 분류(MobileNetV3) + 세그멘테이션(SegFormer-B0 · U2NetP)
+ * - 워커(ai-worker.js)에서 ONNX Runtime Web WASM 으로 모델을 실제 추론한다 (외부 요청 0 · 완전 오프라인).
  *   · NanoDet-Plus-m-1.5x 416 (OpenCV Zoo · Apache-2.0 · 3.8MB) → COCO 80종 바운딩 박스/인물 수/화면 점유율
  *   · MobileNetV3-Large 1.0 ra_in1k (timm · Apache-2.0 · 21.9MB) → ImageNet-1k top-5 → 장면 태그(다중 라벨)
+ *   · (v17) SegFormer-B0 ADE20K int8 (nvidia/segformer-b0-finetuned-ade-512-512 · NVIDIA Source Code License for SegFormer · 4.4MB)
+ *          → 150종 의미 세그멘테이션: 하늘 확률 마스크 · 클래스별 점유율(하늘/사람/나무/물/바다/건물…)
+ *   · (v17) U2NetP (U-2-Net salient object · Apache-2.0 · 4.6MB) → 주 피사체(살리언시) 확률 마스크
  * - 결과(raw.aiVision): { ok, engine, dets[], persons, mainObjects[], occupancy(0~100), top5[], sceneTags[], balance(0~100), ms }
  *   · balance: 인물 박스 무게중심이 3분할·중앙 교차점에 얼마나 가까운지 (0~100, 높을수록 균형)
  *   · occupancy: 검출 박스 면적 합(겹침 보정 없이 상한 100%) = 화면 점유율 %
+ * - 결과(raw.aiSeg): { ok, engine, top:[{id,label,ko,pct}], skyPct, personPct, subjectPct, waterPct, ms } — 마스크 픽셀은 저장하지 않고 메모리 캐시(maskCache)에만 둔다
  * - 워커 풀: 코어 수에 맞춰 최대 2개. 추론 요청은 큐로 순서 보장. 실패해도 예외를 던지지 않고 { ok:false } 반환.
- * - 라벨: COCO 80종 한글명 · ImageNet-1k 영문 1000종(장면 태그 규칙은 SCENE_RULES). */
+ * - v17 안정화: 작업별 타임아웃(기본 25초 · 세그 45초) → 응답 없는 워커를 종료하고 새 워커로 교체(워커 재사용·OOM 복구).
+ * - 라벨: COCO 80종 한글명 · ImageNet-1k 영문 1000종(장면 태그 규칙은 SCENE_RULES) · ADE20K 150종 한글명(ADE_KO). */
 (function (root) {
   'use strict';
 
@@ -30,15 +35,36 @@
     { tag: '실내·일상', re: /barber|shoe shop|tobacco shop|toy shop|furniture|wardrobe|chest|bookcase|desk|table lamp|stove|refrigerator|microwave|sink|bathtub|shower|broom|vacuum|sewing/i }
   ];
 
+  /* v17: ADE20K 150 클래스 한글 라벨 (SegFormer-B0 ADE20K) */
+  var ADE_KO = ['벽','건물','하늘','바닥','나무','천장','도로','침대','창문','잔디','장식장','인도','사람','흙','문','탁자','산','식물','커튼','의자','자동차','물','그림','소파','선반','집','바다','거울','카펫','들판','안락의자','좌석','울타리','책상','바위','옷장','조명','욕조','난간','쿠션','받침대','상자','기둥','간판','서랍장','카운터','모래','싱크대','고층빌딩','벽난로','냉장고','관람석','오솔길','계단','활주로','케이스','당구대','베개','문','계단','강','다리','책장','블라인드','커피테이블','변기','꽃','책','언덕','벤치','조리대','스토브','야자수','주방섬','컴퓨터','회전의자','배','바','오락기','오두막','버스','타월','조명','트럭','탑','샹들리에','차양','가로등','부스','TV','비행기','흙길','의류','기둥','대지','난간','에스컬레이터','발받침','병','뷔페','포스터','무대','밴','배','분수','컨베이어','캐노피','세탁기','장난감','수영장','스툴','배럴','바구니','폭포','텐트','가방','미니바이크','요람','오븐','공','음식','계단','탱크','간판','전자레인지','화분','동물','자전거','호수','식기세척기','스크린','담요','조각상','후드','벽등','화병','신호등','쟁반','쓰레기통','선풍기','부두','모니터','접시','모니터','게시판','샤워','라디에이터','유리','시계','깃발'];
+
   var state = {
     inited: false, failed: false, reason: '',
-    workers: [], workerCount: 0, seq: 1, jobs: {}, queue: [], runs: 0, failCount: 0,
-    lastMs: 0, lastBreak: null, totalMs: 0
+    workers: [], workerCount: 0, seq: 1, jobs: {}, queue: [], runs: 0, failCount: 0, timeouts: 0,
+    lastMs: 0, lastBreak: null, totalMs: 0,
+    segRuns: 0, segFailCount: 0, segLastMs: 0, segLoadMs: 0
   };
+  var maskCache = {};          // photoId → { w:128, h:128, label, sky, subject, summary }
+  var MASK_LIMIT = 12;         // 메모리 절약: 최근 12장 마스크만 보관 (LRU)
+  var maskOrder = [];
+  var JOB_TIMEOUT = 25000, SEG_TIMEOUT = 45000;
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function isSupported() {
     return typeof root.Worker === 'function' && typeof root.OffscreenCanvas === 'function' && typeof root.createImageBitmap === 'function';
+  }
+
+  function spawnWorker() {
+    var w = new Worker(WORKER_URL);
+    w.__busy = false; w.__job = null; w.__timer = null;
+    var wk = w;
+    wk.onmessage = function (ev) { onMessage(ev, wk); };
+    wk.onerror = function (ev) {
+      if (ev && ev.preventDefault) { try { ev.preventDefault(); } catch (e) {} }
+      failJob(wk, 'worker error: ' + ((ev && ev.message) || 'unknown'), true);
+    };
+    wk.onmessageerror = function () { failJob(wk, 'worker message error', true); };
+    return wk;
   }
 
   function init() {
@@ -48,42 +74,57 @@
     var cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
     var n = Math.max(1, Math.min(MAX_WORKERS, (cores || 4) - 1));
     for (var i = 0; i < n; i++) {
-      try {
-        var w = new Worker(WORKER_URL);
-        w.__busy = false; w.__job = null;
-        (function (wk) {
-          wk.onmessage = function (ev) { onMessage(ev, wk); };
-          wk.onerror = function (ev) {
-            if (ev && ev.preventDefault) { try { ev.preventDefault(); } catch (e) {} }
-            failJob(wk, 'worker error: ' + ((ev && ev.message) || 'unknown'));
-          };
-        })(w);
-        state.workers.push(w);
-        state.workerCount++;
-      } catch (e) { break; }
+      try { state.workers.push(spawnWorker()); state.workerCount++; }
+      catch (e) { break; }
     }
     if (!state.workerCount) { state.failed = true; state.reason = 'worker create failed'; }
   }
 
-  function failJob(wk, msg) {
+  /* v17: 응답 없는 워커 종료 → 새 워커로 교체 (OOM·데드락 복구) */
+  function replaceWorker(wk) {
+    var idx = state.workers.indexOf(wk);
+    try { if (wk.__timer) clearTimeout(wk.__timer); } catch (e0) {}
+    try { wk.terminate(); } catch (e1) {}
+    if (idx === -1) return;
+    try { state.workers[idx] = spawnWorker(); }
+    catch (e2) {
+      state.workers.splice(idx, 1); state.workerCount = state.workers.length;
+      if (!state.workerCount) { state.failed = true; state.reason = 'worker recreate failed'; }
+    }
+  }
+
+  function failJob(wk, msg, recycle) {
     var jobId = wk.__job;
+    if (wk.__timer) { clearTimeout(wk.__timer); wk.__timer = null; }
     wk.__busy = false; wk.__job = null;
     var j = jobId != null ? state.jobs[jobId] : null;
     if (jobId != null) delete state.jobs[jobId];
-    if (j) { state.failCount++; try { j.resolve({ ok: false, fallback: true, reason: msg }); } catch (e) {} }
+    if (j) {
+      if (j.kind === 'seg') state.segFailCount++; else state.failCount++;
+      try { j.resolve({ ok: false, fallback: true, reason: msg }); } catch (e) {}
+    }
+    if (recycle) replaceWorker(wk);
     pump();
   }
 
   function onMessage(ev, wk) {
     var d = ev.data;
     if (!d || !d.__psai_r) return;
+    if (wk.__timer) { clearTimeout(wk.__timer); wk.__timer = null; }
     var jobId = wk.__job;
     wk.__busy = false; wk.__job = null;
     var job = jobId != null ? state.jobs[jobId] : null;
     if (jobId != null) delete state.jobs[jobId];
     if (job) {
-      if (!d.ok) { state.failCount++; job.resolve({ ok: false, fallback: true, reason: d.error || 'inference failed' }); }
-      else {
+      if (!d.ok) {
+        if (job.kind === 'seg') state.segFailCount++; else state.failCount++;
+        job.resolve({ ok: false, fallback: true, reason: d.error || 'inference failed' });
+      } else if (job.kind === 'seg') {
+        state.segRuns++;
+        state.segLastMs = d.ms ? d.ms.total : 0;
+        state.segLoadMs = d.ms ? d.ms.load : 0;
+        try { job.resolve(describeSeg(d)); } catch (eS) { job.resolve({ ok: false, fallback: true, reason: 'seg decode failed' }); }
+      } else {
         state.runs++;
         state.lastMs = d.ms ? (d.ms.obj + d.ms.cls) : 0;
         state.lastBreak = d.ms || null;
@@ -102,12 +143,49 @@
       var job = state.queue.shift();
       free.__busy = true; free.__job = job.id;
       state.jobs[job.id] = job;
-      try { free.postMessage({ __psai: 1, id: job.id, buf: job.buf, w: job.w, h: job.h }, [job.buf]); }
-      catch (e) {
-        free.__busy = false; free.__job = null; delete state.jobs[job.id];
-        job.resolve({ ok: false, fallback: true, reason: 'postMessage failed' });
-      }
+      (function (wk0, j0) {
+        var limit = j0.kind === 'seg' ? SEG_TIMEOUT : JOB_TIMEOUT;
+        wk0.__timer = setTimeout(function () {
+          if (wk0.__job !== j0.id) return;
+          state.timeouts++;
+          failJob(wk0, 'timeout ' + limit + 'ms', true);
+        }, limit);
+        try { wk0.postMessage({ __psai: 1, id: j0.id, buf: j0.buf, w: j0.w, h: j0.h, kind: j0.kind || '' }, [j0.buf]); }
+        catch (e) {
+          if (wk0.__timer) { clearTimeout(wk0.__timer); wk0.__timer = null; }
+          wk0.__busy = false; wk0.__job = null; delete state.jobs[j0.id];
+          if (j0.kind === 'seg') state.segFailCount++; else state.failCount++;
+          j0.resolve({ ok: false, fallback: true, reason: 'postMessage failed' });
+        }
+      })(free, job);
     }
+  }
+
+  /* v17: 세그멘테이션 응답 → 요약(클래스 점유율) + 128×128 마스크 3종 */
+  function describeSeg(d) {
+    var N = 128 * 128;
+    var counts = d.counts || [];
+    var top = [];
+    var pctOf = {};
+    counts.forEach(function (c) {
+      var id = c[0], pct = Math.round(c[1] / N * 1000) / 10;
+      var label = ADE_LABEL[id] || ('class' + id);
+      top.push({ id: id, label: label, ko: ADE_KO[id] || label, pct: pct });
+      pctOf[id] = pct;
+    });
+    var subjSum = 0, skySum = 0;
+    for (var i = 0; i < N; i++) { if (d.subject[i] > 128) subjSum++; skySum += d.sky[i]; }
+    return {
+      ok: true, kind: 'seg', engine: 'SegFormer-B0 ADE20K + U2NetP',
+      models: { seg: 'segformer_b0_ade20k_quant.onnx', subject: 'u2netp.onnx' },
+      top: top.slice(0, 8),
+      skyPct: Math.round(skySum / N / 255 * 1000) / 10,
+      personPct: pctOf[12] || 0, subjectPct: Math.round(subjSum / N * 1000) / 10,
+      treePct: pctOf[4] || 0, waterPct: Math.round(((pctOf[21] || 0) + (pctOf[26] || 0) + (pctOf[60] || 0) + (pctOf[128] || 0)) * 10) / 10,
+      buildingPct: Math.round(((pctOf[1] || 0) + (pctOf[48] || 0) + (pctOf[25] || 0)) * 10) / 10,
+      ms: d.ms || null,
+      masks: { w: 128, h: 128, label: d.label, sky: d.sky, subject: d.subject }
+    };
   }
 
   /* 워커 응답(인덱스 기반) → 라벨·태그가 붙은 설명 객체 */
@@ -161,17 +239,86 @@
   }
 
   /* RGBA 버퍼(w×h)를 복사해 워커로 보내고 분석 결과를 돌려준다. 절대 reject 하지 않는다. */
-  function analyze(rgba, w, h) {
+  function enqueue(rgba, w, h, kind) {
     init();
     if (state.failed || !state.workerCount) return Promise.resolve({ ok: false, fallback: true, reason: state.reason || 'unavailable' });
     var copy;
     try { copy = new Uint8ClampedArray(rgba).buffer; } catch (e) { return Promise.resolve({ ok: false, fallback: true, reason: 'copy failed' }); }
     return new Promise(function (resolve) {
-      var job = { id: state.seq++, buf: copy, w: w, h: h, resolve: resolve };
+      var job = { id: state.seq++, buf: copy, w: w, h: h, kind: kind || '', resolve: resolve };
       state.queue.push(job);
       pump();
     });
   }
+  function analyze(rgba, w, h) { return enqueue(rgba, w, h, ''); }
+  function analyzeSeg(rgba, w, h) { return enqueue(rgba, w, h, 'seg'); }
+
+  /* v17: 사진 id → 세그멘테이션 마스크(캐시) — 필요할 때만 사진 blob 에서 계산한다.
+   * 반환: { ok, summary, masks:{w,h,label,sky,subject} } — 실패해도 reject 하지 않는다.
+   * 같은 사진에 동시 요청이 들어오면 진행 중인 작업을 공유하고(단일 비행), 첫 시도가 워커 오류/타임아웃으로 실패하면
+   * 워커 교체를 기다렸다가 1회만 재시도한다(두 워커가 동시에 모델을 올려 OOM 나는 상황 방지). */
+  var segPending = {};
+  function masksFor(photoId) {
+    if (maskCache[photoId]) {
+      var hit = maskCache[photoId];
+      maskOrder = maskOrder.filter(function (x) { return x !== photoId; }); maskOrder.push(photoId);
+      return Promise.resolve({ ok: true, summary: hit.summary, masks: hit });
+    }
+    if (segPending[photoId]) return segPending[photoId];
+    var attempt = function (n) {
+      return masksForOnce(photoId).then(function (r) {
+        if (r && r.ok) return r;
+        if (n >= 2) return r;
+        state.segFailCount = Math.max(0, state.segFailCount - 1);   // 재시도 몫은 실패로 세지 않는다
+        return new Promise(function (res) { setTimeout(function () { res(masksForOnce(photoId, true)); }, 400); })
+          .then(function (r2) { return (r2 && r2.ok) ? r2 : { ok: false, fallback: true, reason: (r2 && r2.reason) || 'seg retry failed' }; });
+      });
+    };
+    var pr = attempt(1).then(function (r) { delete segPending[photoId]; return r; }, function () { delete segPending[photoId]; return { ok: false, fallback: true, reason: 'seg error' }; });
+    segPending[photoId] = pr;
+    return pr;
+  }
+
+  function masksForOnce(photoId, retry) {
+    if (!root.PSApp || !root.PSApp.getPhotoBlob) return Promise.resolve({ ok: false, fallback: true, reason: 'no app api' });
+    return root.PSApp.getPhotoBlob(photoId).then(function (res) {
+      if (!res || !res.blob) return { ok: false, fallback: true, reason: 'no blob' };
+      var url = URL.createObjectURL(res.blob);
+      return new Promise(function (resolve) {
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var side = Math.max(img.naturalWidth, img.naturalHeight) || 1;
+            var sc = Math.min(1, 512 / side);
+            var w = Math.max(1, Math.round(img.naturalWidth * sc)), h = Math.max(1, Math.round(img.naturalHeight * sc));
+            var c = document.createElement('canvas'); c.width = w; c.height = h;
+            var cx = c.getContext('2d', { willReadFrequently: true });
+            cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+            cx.drawImage(img, 0, 0, w, h);
+            var data = cx.getImageData(0, 0, w, h).data;
+            URL.revokeObjectURL(url);
+            resolve(analyzeSeg(data, w, h));
+          } catch (e) { URL.revokeObjectURL(url); resolve({ ok: false, fallback: true, reason: 'decode failed' }); }
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); resolve({ ok: false, fallback: true, reason: 'image load failed' }); };
+        img.src = url;
+      });
+    }).then(function (r) {
+      if (!r || !r.ok) return r || { ok: false, fallback: true, reason: 'seg failed' };
+      var summary = { ok: true, engine: r.engine, models: r.models, top: r.top, skyPct: r.skyPct, personPct: r.personPct, subjectPct: r.subjectPct,
+        treePct: r.treePct, waterPct: r.waterPct, buildingPct: r.buildingPct, ms: r.ms };
+      var rec = { w: 128, h: 128, label: r.masks.label, sky: r.masks.sky, subject: r.masks.subject, summary: summary };
+      maskCache[photoId] = rec;
+      maskOrder.push(photoId);
+      while (maskOrder.length > MASK_LIMIT) { var old = maskOrder.shift(); if (old !== photoId) delete maskCache[old]; }
+      try { if (root.PSApp.setAiSeg) root.PSApp.setAiSeg(photoId, summary); } catch (eP) {}
+      try { root.dispatchEvent(new CustomEvent('ps-aiseg', { detail: { photoId: photoId, summary: summary } })); } catch (eD) {}
+      return { ok: true, summary: summary, masks: rec };
+    }).catch(function () { return { ok: false, fallback: true, reason: 'seg error' }; });
+  }
+  function cachedMasks(photoId) { return maskCache[photoId] || null; }
+  function putMasks(photoId, rec) { if (!rec) return; maskCache[photoId] = rec; maskOrder.push(photoId); }
+  function dropMasks(photoId) { delete maskCache[photoId]; maskOrder = maskOrder.filter(function (x) { return x !== photoId; }); }
 
   /* 앱 시작 시 1회 예열: 메인 스레드 YuNet(ai-face.js) 로드 뒤에 워커 모델을 순서대로 초기화해
    * 여러 ORT WASM 인스턴스가 동시에 컴파일되는 순간의 메모리 스파이크를 피한다. */
@@ -187,18 +334,33 @@
   function status() {
     return {
       supported: isSupported(), workers: state.workerCount, failed: state.failed, reason: state.reason,
-      runs: state.runs, failCount: state.failCount, lastMs: state.lastMs, lastBreak: state.lastBreak,
+      runs: state.runs, failCount: state.failCount, timeouts: state.timeouts, lastMs: state.lastMs, lastBreak: state.lastBreak,
       avgMs: state.runs ? Math.round(state.totalMs / state.runs) : 0,
+      segRuns: state.segRuns, segFailCount: state.segFailCount, segLastMs: state.segLastMs, segLoadMs: state.segLoadMs,
+      segModels: { segformer: 'assets/models/segformer_b0_ade20k_quant.onnx', u2netp: 'assets/models/u2netp.onnx' },
       models: { nanodet: 'assets/models/nanodet_plus_1.5x_416.onnx', mobilenetv3: 'assets/models/mobilenetv3_large_100.onnx' },
-      labels: { coco: COCO.length, imagenet: IMAGENET.length }
+      labels: { coco: COCO.length, imagenet: IMAGENET.length, ade: ADE_LABEL.length }
     };
   }
 
+  /* v17: ADE20K 영문 라벨(점유율 상위 클래스 표시용 — 150개 중 자주 쓰는 것만, 나머지는 classN) */
+  var ADE_LABEL = (function () {
+    var a = new Array(150);
+    var names = { 0:'wall',1:'building',2:'sky',3:'floor',4:'tree',5:'ceiling',6:'road',7:'bed',8:'windowpane',9:'grass',11:'sidewalk',12:'person',13:'earth',14:'door',15:'table',16:'mountain',17:'plant',18:'curtain',19:'chair',20:'car',21:'water',24:'shelf',25:'house',26:'sea',29:'field',32:'fence',33:'desk',34:'rock',35:'wardrobe',36:'lamp',38:'railing',43:'signboard',45:'counter',46:'sand',48:'skyscraper',52:'path',53:'stairs',60:'river',61:'bridge',62:'bookcase',66:'flower',67:'book',68:'hill',69:'bench',72:'palm',74:'computer',76:'boat',80:'bus',83:'truck',84:'tower',87:'streetlight',89:'tv',90:'airplane',93:'pole',98:'bottle',100:'poster',101:'stage',103:'ship',104:'fountain',113:'waterfall',114:'tent',115:'bag',120:'food',125:'pot',126:'animal',127:'bicycle',128:'lake',135:'vase',136:'traffic light' };
+    for (var i = 0; i < 150; i++) a[i] = names[i] || ('class' + i);
+    return a;
+  })();
+
   root.PSAIVision = {
     analyze: analyze,
+    analyzeSeg: analyzeSeg,
+    masksFor: masksFor,
+    cachedMasks: cachedMasks,
+    putMasks: putMasks,
+    dropMasks: dropMasks,
     preload: preload,
     status: status,
-    COCO: COCO, COCO_KO: COCO_KO, IMAGENET: IMAGENET,
+    COCO: COCO, COCO_KO: COCO_KO, IMAGENET: IMAGENET, ADE_KO: ADE_KO,
     labelObject: function (i) { return COCO_KO[i] || COCO[i] || ''; },
     state: state
   };

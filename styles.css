@@ -4748,3 +4748,224 @@ html[data-wide] .tabbar.lr-tabbar .tab-ic { width: 18px; height: 18px; }
 .lp-wrap { overflow: hidden; max-width: 100%; }
 #viewAnalyze, #viewStudio, #viewInsta, #viewInsights, #viewReport, #viewSettings, #viewRecords { max-width: 100%; overflow-x: hidden; }
 .tool-card .tc-name { white-space: normal; }
+
+/* ================================================================== */
+/* v17 — Lr 아이콘 · AI 비평 카드 · 부분 보정 마스크 · 적응형 3단 UI    */
+/* ================================================================== */
+
+/* ---- 상세: 별점 (키보드 1~5) ---- */
+.d-hero-rating { display: inline-flex; gap: 1px; margin-left: auto; }
+.d-hero-rating button { width: 24px; height: 24px; padding: 0; border: 0; background: transparent; color: #4B4B52; cursor: pointer; display: grid; place-items: center; border-radius: 6px; }
+.d-hero-rating button .glyph { width: 17px; height: 17px; }
+.d-hero-rating button.is-on { color: #F5C451; }
+.d-hero-rating button:hover { background: rgba(255, 255, 255, .07); }
+
+/* ---- v17: AI 비평 카드 ---- */
+.d-critique { margin: 10px 10px 0; padding: 12px; border-radius: 14px; background: #121214; border: 1px solid rgba(49, 168, 255, .28); display: grid; gap: 9px; }
+.dc-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dc-title { font-size: 12px; font-weight: 800; color: #FFFFFF; letter-spacing: .01em; }
+.dc-badge { font-size: 9.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(49, 168, 255, .16); color: #9CD3FF; }
+.dc-badge.muted { background: rgba(255, 255, 255, .07); color: #A8A8B0; }
+.dc-headline { margin: 0; font-size: 12.5px; font-weight: 800; line-height: 1.45; color: #FFFFFF; }
+.dc-cols { display: grid; gap: 8px; grid-template-columns: 1fr; }
+@media (min-width: 640px) { .dc-cols { grid-template-columns: 1fr 1fr; } }
+.dc-col { padding: 8px 9px; border-radius: 10px; background: #17171A; border: 1px solid rgba(255, 255, 255, .07); }
+.dc-col h4 { margin: 0 0 5px; font-size: 10.5px; font-weight: 800; letter-spacing: .02em; }
+.dc-col.good h4 { color: #6FD08C; }
+.dc-col.bad h4 { color: #F5A35C; }
+.dc-col ul { margin: 0; padding-left: 15px; display: grid; gap: 3px; }
+.dc-col li { font-size: 10.6px; color: #D2D2D8; line-height: 1.45; }
+.dc-aspects { display: grid; gap: 4px; }
+.dc-aspect { display: grid; grid-template-columns: 92px 1fr 26px; align-items: center; gap: 6px; font-size: 10.5px; }
+.dc-aspect .dca-l { color: #A8A8B0; font-weight: 700; }
+.dc-aspect .dca-bar { height: 5px; border-radius: 4px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.dc-aspect .dca-fill { height: 100%; border-radius: 4px; background: #31A8FF; }
+.dc-aspect .dca-fill.mid { background: #F5C451; }
+.dc-aspect .dca-fill.low { background: #FF7B72; }
+.dc-aspect .dca-n { text-align: right; font-weight: 700; color: #E8E8EC; }
+.dc-aspect-note { grid-column: 2 / -1; margin: -2px 0 3px 98px; font-size: 10px; color: #A0A0A8; line-height: 1.4; }
+.dc-recipe { padding: 8px 9px; border-radius: 10px; background: #17171A; border: 1px solid rgba(255, 255, 255, .07); display: grid; gap: 6px; }
+.dc-recipe h4 { margin: 0; font-size: 10.5px; font-weight: 800; color: #9CD3FF; }
+.dc-recipe-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.dc-step { font-size: 10.2px; padding: 3px 7px; border-radius: 7px; background: rgba(20, 115, 230, .14); color: #CFE4FF; border: 1px solid rgba(49, 168, 255, .22); }
+.dc-step b { color: #FFFFFF; }
+.dc-apply { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.dc-apply .btn { min-height: 38px; font-size: 11.5px; font-weight: 700; }
+.dc-apply-note { font-size: 10px; color: var(--muted); }
+.dc-seg { font-size: 10px; color: #A0A0A8; line-height: 1.45; }
+.dc-seg b { color: #E8E8EC; }
+.dc-empty { font-size: 10.5px; color: var(--muted); margin: 0; }
+
+/* ---- v17: LUT 선택 + 강도 (현상 패널) ---- */
+.pd-lut-row { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 8px; border-radius: 10px; background: #141416; border: 1px solid rgba(255, 255, 255, .07); }
+.pd-lut-pick { display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 6px; }
+.pd-lut-pick .select { width: 100%; min-height: 38px; }
+.pd-lut-strength input[type="range"] { flex: 1; min-width: 0; accent-color: #1473E6; }
+
+/* ---- v17: 부분 보정 마스크 ---- */
+.pd-mask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.pd-mask-add { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+.pd-mask-add .chip { font-size: 11px; }
+.pd-mask-list { display: grid; gap: 8px; margin-top: 6px; }
+.pd-mask-card { padding: 9px 10px; border-radius: 12px; background: #141416; border: 1px solid rgba(255, 255, 255, .08); display: grid; gap: 6px; }
+.pd-mask-card.is-off { opacity: .55; }
+.pd-mask-card-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pd-mask-name { font-size: 11.5px; font-weight: 800; color: #FFFFFF; }
+.pd-mask-type { font-size: 9.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: rgba(49, 168, 255, .14); color: #9CD3FF; }
+.pd-mask-card-head .btn { min-height: 32px; padding: 0 9px; font-size: 10.5px; }
+.pd-mask-card-head .m-on { margin-left: auto; }
+.pd-mask-grid { display: grid; grid-template-columns: 1fr; gap: 2px; }
+@media (min-width: 560px) { .pd-mask-grid { grid-template-columns: 1fr 1fr; column-gap: 12px; } }
+.pd-mask-empty { font-size: 10.5px; color: var(--muted); margin: 2px 0; }
+.pd-mask-card .sl-row { display: grid; grid-template-columns: 58px 1fr 46px; align-items: center; gap: 6px; font-size: 10.5px; }
+.pd-mask-card .sl-row input[type="range"] { min-width: 0; accent-color: #1473E6; }
+.pd-mask-card .sl-name { color: #A8A8B0; }
+
+/* ---- v17: 비포/애프터 분할 (현상 뷰어) ---- */
+.d-compare-line { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; background: rgba(255, 255, 255, .92); z-index: 6; cursor: ew-resize; touch-action: none; transform: translateX(-1px); }
+.d-compare-line[hidden] { display: none; }
+.d-compare-line span { position: absolute; top: 50%; left: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; border: 2px solid #FFFFFF; background: rgba(20, 115, 230, .85); box-shadow: 0 2px 10px rgba(0, 0, 0, .55); }
+.frame.is-compare .lr-tone-canvas { clip-path: inset(0 0 0 50%); -webkit-clip-path: inset(0 0 0 50%); }
+
+/* ---- v17: 100% 줌 (핀치 · 더블탭) ---- */
+.viewer.is-zoom .frame { overflow: hidden; touch-action: none; cursor: grab; }
+.viewer.is-zoom .frame.is-panning { cursor: grabbing; }
+.frame img, .frame .lr-tone-canvas, .frame .clip-overlay, .frame .face-overlay, .frame .heat-overlay, .frame .zebra-overlay { transform-origin: 0 0; will-change: transform; }
+.d-zoom-chip { position: absolute; right: 8px; bottom: 8px; z-index: 7; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, .7); color: #FFFFFF; border: 1px solid rgba(255, 255, 255, .18); }
+.d-zoom-chip[hidden] { display: none; }
+
+/* ---- v17: 필름스트립 (데스크톱 상세) ---- */
+.d-filmstrip { display: none; }
+.d-filmstrip button { flex: 0 0 auto; width: 58px; height: 58px; padding: 0; border-radius: 6px; border: 2px solid transparent; background: #0B0B0C; overflow: hidden; cursor: pointer; }
+.d-filmstrip button img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.d-filmstrip button.is-on { border-color: #1473E6; }
+.d-filmstrip button:focus-visible { outline: 2px solid #31A8FF; outline-offset: 1px; }
+
+/* ---- v17: LUT 비교 개선 · 커스텀 프리셋 ---- */
+.lut-cmp-mode { display: grid; grid-template-columns: 1fr 1fr; }
+.lut-pos { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); padding: 2px 8px; border-radius: 999px; background: rgba(0, 0, 0, .68); font-size: 10px; font-weight: 800; color: #FFFFFF; pointer-events: none; }
+.lut-compare.is-side { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; cursor: default; }
+.lut-compare.is-side .lut-canvas { position: static; inset: auto; width: 100%; height: auto; clip-path: none !important; -webkit-clip-path: none !important; pointer-events: auto; }
+.lut-compare.is-side .lut-handle, .lut-compare.is-side .lut-pos { display: none; }
+.lut-compare.is-side .lut-tag-before { left: 8px; }
+.lut-compare.is-side .lut-tag-after { right: 8px; }
+.lut-compare { transition: clip-path .04s linear; }
+.lut-custom { display: grid; gap: 6px; padding: 8px; border-radius: 12px; background: #141416; border: 1px solid rgba(255, 255, 255, .07); }
+.lut-custom-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.lut-custom-row .txt-input { min-height: 40px; min-width: 0; }
+.lut-custom-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.lut-custom-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 10px; min-height: 36px; border-radius: 999px; background: #1E1E21; border: 1px solid rgba(255, 255, 255, .1); color: #D8D8DC; font-size: 11px; font-weight: 700; }
+.lut-custom-chip.is-on { border-color: #1473E6; background: rgba(20, 115, 230, .18); color: #FFFFFF; }
+.lut-custom-chip button { border: 0; background: transparent; color: inherit; cursor: pointer; min-height: 30px; padding: 0 6px; font-size: 11px; }
+.lut-custom-chip .lcc-del { color: #FF8A80; }
+
+/* ---- v17: 종합 성장 보고서 ---- */
+.rp-bars { display: grid; gap: 6px; margin-top: 6px; }
+.rp-bar-row { display: grid; grid-template-columns: 96px 1fr 74px; align-items: center; gap: 7px; font-size: 11px; }
+.rp-bar-l { color: #C4C4CA; font-weight: 700; }
+.rp-bar-track { height: 8px; border-radius: 5px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.rp-bar-fill { height: 100%; border-radius: 5px; background: #31A8FF; }
+.rp-bar-fill.warm { background: #F5A35C; }
+.rp-bar-fill.mid { background: #8E9BFF; }
+.rp-bar-fill.low { background: #5A5A63; }
+.rp-bar-fill.good { background: #46A758; }
+.rp-bar-v { text-align: right; font-size: 10.5px; color: #E0E0E6; }
+.rp-bars-note { margin: 6px 0 0; font-size: 10.5px; color: var(--muted); line-height: 1.5; }
+.rp-pct-box { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; background: rgba(49, 168, 255, .08); border: 1px solid rgba(49, 168, 255, .25); margin-top: 6px; }
+.rp-pct-num { font-size: 24px; font-weight: 800; color: #9CD3FF; line-height: 1.05; white-space: nowrap; }
+.rp-pct-num small { display: block; font-size: 10px; font-weight: 700; color: #8FB8E0; margin-top: 3px; }
+.rp-pct-desc { font-size: 10.8px; color: #D2E4F5; line-height: 1.5; }
+.rp-caveat { margin: 6px 0 0; padding: 7px 9px; border-radius: 9px; background: rgba(245, 196, 81, .08); border: 1px solid rgba(245, 196, 81, .28); font-size: 10.3px; line-height: 1.55; color: #E9D6A6; }
+.rp-caveat b { color: #FFE2A0; }
+.rp-pot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
+@media (min-width: 720px) { .rp-pot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.rp-pot-cell { padding: 8px 9px; border-radius: 10px; background: #17171A; border: 1px solid rgba(255, 255, 255, .07); display: grid; gap: 2px; }
+.rp-pot-k { font-size: 10px; color: var(--muted); font-weight: 700; }
+.rp-pot-v { font-size: 15px; font-weight: 800; color: #FFFFFF; }
+.rp-pot-s { font-size: 10px; color: #A0A0A8; line-height: 1.4; }
+.rp-lead-list { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 4px; font-size: 11px; color: #D2D2D8; line-height: 1.5; }
+.rp-lead-list b { color: #FFFFFF; }
+.rp-learn-grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 6px; }
+@media (min-width: 720px) { .rp-learn-grid { grid-template-columns: 1fr 1fr; } }
+.rp-learn-card { padding: 9px 10px; border-radius: 11px; background: #17171A; border: 1px solid rgba(255, 255, 255, .07); display: grid; gap: 4px; }
+.rp-learn-card h4 { margin: 0; font-size: 11.5px; font-weight: 800; color: #9CD3FF; }
+.rp-learn-card ul { margin: 0; padding-left: 15px; display: grid; gap: 3px; }
+.rp-learn-card li { font-size: 10.7px; color: #D2D2D8; line-height: 1.5; }
+.rp-learn-card li b { color: #FFFFFF; }
+.rp-road-stage { display: grid; gap: 6px; margin-top: 8px; }
+.rp-stage { display: grid; grid-template-columns: 74px 1fr; gap: 8px; padding: 8px 9px; border-radius: 10px; background: #17171A; border: 1px solid rgba(255, 255, 255, .07); font-size: 10.8px; line-height: 1.5; }
+.rp-stage b { color: #9CD3FF; font-size: 11px; }
+.rp-stage.is-current { border-color: #1473E6; background: rgba(20, 115, 230, .12); }
+.rp-card-note { margin: 4px 0 0; font-size: 10.3px; color: var(--muted); line-height: 1.5; }
+
+/* ---- v17: ≥1024px 3단 적응형 — 좌측 라이브러리/필터 레일 · 중앙 캔버스/필름스트립 · 우측 현상/AI 비평 인스펙터 ---- */
+@media (min-width: 1024px) {
+  html[data-wide] #app { grid-template-columns: 256px minmax(0, 1fr) 340px; }
+  html[data-wide] .detail-sheet { max-width: 1220px; width: calc(100vw - 56px); }
+  html[data-wide] .detail-sheet .sheet-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 16px; align-items: start; }
+  html[data-wide] .detail-sheet .sheet-body > * { grid-column: 2; min-width: 0; }
+  html[data-wide] .detail-sheet .sheet-body > .viewer { grid-column: 1; grid-row: 1 / span 200; position: sticky; top: 0; align-self: start; max-height: none; margin: 0; padding: 10px; }
+  html[data-wide] .detail-sheet .sheet-body > .viewer .frame img { max-height: 62dvh; }
+  html[data-wide] .detail-sheet .sheet-body > .viewer .no-image { min-height: 200px; }
+  html[data-wide] .d-filmstrip { display: flex; gap: 5px; overflow-x: auto; padding: 6px 2px 2px; scrollbar-width: thin; }
+  html[data-wide] .d-hero, html[data-wide] .d-critique { margin: 10px 0 0 !important; }
+  html[data-wide] .lr-ed-strip { margin: 8px 0 0; }
+  html[data-wide] .d-compare-line { display: block; }
+}
+@media (min-width: 1280px) {
+  html[data-wide] #app { grid-template-columns: 272px minmax(0, 1fr) 360px; }
+  html[data-wide] .detail-sheet { max-width: 1320px; }
+  html[data-wide] .detail-sheet .sheet-body { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+}
+@media (max-width: 1023.98px) {
+  .d-filmstrip { display: none; }
+  .dc-aspect { grid-template-columns: 78px 1fr 24px; }
+  .dc-aspect-note { margin-left: 84px; }
+}
+
+/* 모바일 상세: 풀블리드 + 가로 스크롤 도구 스트립 + 스와이프/핀치 줌 */
+@media (max-width: 899.98px) {
+  .lr-editor.detail-sheet { border-radius: 0; height: 100dvh; max-height: 100dvh; width: 100vw; max-width: 100vw; inset: 0; }
+  .lr-editor .sheet-body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .lr-ed-strip { overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; }
+  .lr-ed-strip .lr-strip-btn { flex: 0 0 auto; scroll-snap-align: start; }
+  .dc-recipe-list { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+  .dc-step { flex: 0 0 auto; }
+}
+
+/* 리포트 인쇄(PDF) — 밝은 종이 테마 */
+@media print {
+  body.rp-printing #app > *:not(#viewReport) { display: none !important; }
+  body.rp-printing #app { display: block !important; height: auto !important; width: auto !important; overflow: visible !important; }
+  body.rp-printing #viewReport { display: block !important; overflow: visible !important; max-height: none !important; padding: 0 !important; background: #FFFFFF !important; color: #111111 !important; }
+  body.rp-printing #viewReport .lr-card, body.rp-printing #viewReport .rp-kpi, body.rp-printing #viewReport .rp-pot-cell, body.rp-printing #viewReport .rp-learn-card, body.rp-printing #viewReport .rp-stage { background: #FFFFFF !important; color: #111111 !important; border: 1px solid #CCCCCC !important; box-shadow: none !important; break-inside: avoid; }
+  body.rp-printing #viewReport h2, body.rp-printing #viewReport h3, body.rp-printing #viewReport h4, body.rp-printing #viewReport b, body.rp-printing #viewReport .rp-pct-num, body.rp-printing #viewReport .rp-pot-v, body.rp-printing #viewReport .rp-lead-list b, body.rp-printing #viewReport .rp-learn-card li b, body.rp-printing #viewReport .rp-stage b { color: #111111 !important; }
+  body.rp-printing #viewReport p, body.rp-printing #viewReport li, body.rp-printing #viewReport td, body.rp-printing #viewReport th, body.rp-printing #viewReport span { color: #222222 !important; }
+  body.rp-printing #viewReport .rp-export, body.rp-printing #viewReport .rp-raw, body.rp-printing #rpMissions { display: none !important; }
+  body.rp-printing #viewReport .rp-caveat { background: #FFF7E0 !important; color: #4A3A00 !important; border-color: #D9B64A !important; }
+  body.rp-printing #viewReport .rp-bar-track, body.rp-printing #viewReport .rp-bar-fill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.rp-printing #lrSubnav, body.rp-printing .tabbar, body.rp-printing .topbar { display: none !important; }
+}
+
+/* v17: 현상 비포/애프터 분할 — 오른쪽은 보정본(lrToneCanvas), 왼쪽은 원본(img)이 보이도록 */
+.viewer.show-tone.is-compare .frame img { opacity: 1; }
+.viewer.show-tone.is-compare .lr-tone-canvas { opacity: 1; }
+.lr-tone-canvas { transition: clip-path .04s linear; }
+.insp-cri-line { margin: 0 0 4px; font-size: 11px; font-weight: 700; color: #E8E8EC; line-height: 1.45; }
+.insp-cri-sub { margin: 0 0 3px; font-size: 10.3px; color: #B8B8BE; line-height: 1.45; }
+.insp-cri-sub b { color: #9CD3FF; margin-right: 4px; }
+
+/* v17 보정: 도구 스트립은 불투명 배경(본문이 비쳐 보이지 않게) · 데스크톱 필름스트립은 사진 아래 전체 폭 */
+.lr-ed-strip { background: #17171A; -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (min-width: 1024px) {
+  html[data-wide] .detail-sheet .sheet-body > .viewer { flex-direction: column; align-items: center; justify-content: flex-start; }
+  html[data-wide] .d-filmstrip { flex: 0 0 auto; width: 100%; justify-content: center; }
+  html[data-wide] .detail-sheet .frame { max-width: 100%; }
+}
+
+/* v17 보정2: 데스크톱 상세 — 스트립은 흐름 안에 고정(본문을 가리지 않게) · 뷰어는 사진 영역만 검정 */
+@media (min-width: 1024px) {
+  html[data-wide] .detail-sheet .lr-ed-strip { position: static; margin: 8px 0 0; }
+  html[data-wide] .detail-sheet .sheet-body > .viewer { background: transparent; border: 0; }
+  html[data-wide] .detail-sheet .sheet-body > .viewer .frame { background: #000; }
+}

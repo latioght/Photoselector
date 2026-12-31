@@ -60,15 +60,41 @@
     HSL_BANDS.forEach(function (b) { o[b.id] = { h: 0, s: 0, l: 0 }; });
     return o;
   }
+
+  /* v17: 부분 보정 마스크 정의
+   * type — radial(방사형) · linearTop(위/하늘 그라데이션) · linearBottom(아래 그라데이션) · subject(피사체 AI) · background(배경 AI) · sky(하늘 AI)
+   * params — 노출(EV −1.5~1.5) · 대비 · 채도 · 색온도 · 흐림(0~100) · 비네팅(−100~100), 모두 전역 현상 위에 마스크 가중치로 합성한다 */
+  var MASK_TYPES = {
+    radial: { label: '방사형 · 피사체 강조', short: '방사형', ai: false },
+    linearTop: { label: '선형 · 하늘/위', short: '선형 위', ai: false },
+    linearBottom: { label: '선형 · 아래', short: '선형 아래', ai: false },
+    subject: { label: '피사체 (AI)', short: '피사체 AI', ai: true },
+    background: { label: '배경 (AI)', short: '배경 AI', ai: true },
+    sky: { label: '하늘 (AI)', short: '하늘 AI', ai: true }
+  };
+  var MASK_SLIDERS = [
+    { key: 'ev', label: '노출', min: -1.5, max: 1.5, step: 0.05, def: 0, unit: 'EV' },
+    { key: 'contrast', label: '대비', min: -100, max: 100, step: 1, def: 0, unit: '' },
+    { key: 'sat', label: '채도', min: -100, max: 100, step: 1, def: 0, unit: '' },
+    { key: 'temp', label: '색온도', min: -100, max: 100, step: 1, def: 0, unit: '' },
+    { key: 'blur', label: '흐림', min: 0, max: 100, step: 1, def: 0, unit: '' },
+    { key: 'vignette', label: '비네팅', min: -100, max: 100, step: 1, def: 0, unit: '' }
+  ];
+  function defaultMaskParams() { var p = {}; MASK_SLIDERS.forEach(function (s) { p[s.key] = s.def; }); return p; }
+  function makeMask(type, idx) {
+    var t = MASK_TYPES[type] ? type : 'radial';
+    return { id: 'm' + Date.now().toString(36) + (idx || 0) + Math.floor(Math.random() * 1000), type: t, on: true, params: defaultMaskParams() };
+  }
   function defaultState() {
-    return { params: defaultParams(), curves: defaultCurves(), hsl: defaultHsl(), lutId: '', lutStrength: 60, levelDeg: 0 };
+    return { params: defaultParams(), curves: defaultCurves(), hsl: defaultHsl(), lutId: '', lutStrength: 60, levelDeg: 0, masks: [] };
   }
 
   var state = {
     inited: false, photoId: null, open: false, tab: 'light', ch: 'RGB',
     psi: defaultState(), auto: null, items: [], base: null, baseFor: null, baseCanvas: null,
     previewBusy: false, renderToken: 0, beforeScore: null, afterScore: null, lastRenderMs: 0, hslBand: 'red',
-    lastSave: null, cachedJson: null, dragIdx: -1
+    lastSave: null, cachedJson: null, dragIdx: -1,
+    compareOn: false, comparePos: 50
   };
 
   function $(id) { return document.getElementById(id); }
@@ -335,8 +361,185 @@
     if (opts.lut && root.PSLutPack && root.PSLutPack.applyLutToImageData) {
       root.PSLutPack.applyLutToImageData(img, opts.lut, opts.lutOpts || { intensity: psi.lutStrength || 60 });
     }
+    // v17: 부분 보정 마스크 — 전역 현상 위에 마스크 가중치로 합성
+    if (Array.isArray(psi.masks) && psi.masks.length) {
+      try { applyMasks(img, psi); } catch (eM) { if (root.console) console.warn('mask apply', eM); }
+    }
     state.lastRenderMs = Math.round(now() - t0);
     return img;
+  }
+
+  /* ================================================================== */
+  /* v17: 부분 보정 마스크 — 가중치 맵 계산 + 픽셀 합성                     */
+  /* ================================================================== */
+
+  function segMasksNow() {
+    if (!state.photoId || !root.PSAIVision || !root.PSAIVision.cachedMasks) return null;
+    try { return root.PSAIVision.cachedMasks(state.photoId); } catch (e) { return null; }
+  }
+
+  /* 128×128 마스크 채널을 캔버스(w×h) 해상도로 쌍선형 업샘플해 가중치(0~1) 배열을 만든다 */
+  function upsampleMask(src, sw, sh, w, h) {
+    var out = new Float32Array(w * h);
+    var sxRatio = sw / w, syRatio = sh / h;
+    for (var y = 0; y < h; y++) {
+      var fy = Math.max(0, Math.min(sh - 1, (y + 0.5) * syRatio - 0.5));
+      var y0 = Math.floor(fy), y1 = Math.min(sh - 1, y0 + 1), ty = fy - y0;
+      for (var x = 0; x < w; x++) {
+        var fx = Math.max(0, Math.min(sw - 1, (x + 0.5) * sxRatio - 0.5));
+        var x0 = Math.floor(fx), x1 = Math.min(sw - 1, x0 + 1), tx = fx - x0;
+        var a = src[y0 * sw + x0] * (1 - tx) + src[y0 * sw + x1] * tx;
+        var b = src[y1 * sw + x0] * (1 - tx) + src[y1 * sw + x1] * tx;
+        out[y * w + x] = (a * (1 - ty) + b * ty) / 255;
+      }
+    }
+    return out;
+  }
+
+  /* 마스크 종류별 가중치 맵(0~1) — 없으면 null (예: 세그멘테이션 미계산) */
+  function maskWeights(mask, w, h) {
+    var out = new Float32Array(w * h), x, y, i;
+    if (mask.type === 'radial') {
+      // 중앙 타원(반경 0.42) 안 = 1, 밖으로 부드럽게 0 — 피사체 강조용
+      var cx = w / 2, cy = h / 2, rx = w * 0.42, ry = h * 0.42;
+      for (y = 0, i = 0; y < h; y++) {
+        var dy = (y - cy) / ry;
+        for (x = 0; x < w; x++, i++) {
+          var dx = (x - cx) / rx, dist = Math.sqrt(dx * dx + dy * dy);
+          var t = clamp01((dist - 0.45) / 0.55);
+          out[i] = 1 - (t * t * (3 - 2 * t));
+        }
+      }
+      return out;
+    }
+    if (mask.type === 'linearTop' || mask.type === 'linearBottom') {
+      // 위(하늘) 또는 아래 그라데이션: 0%→1% 위치를 0.55h→0.15h(위) / 0.45h→0.92h(아래)로 선형·스무스 전환
+      var from = mask.type === 'linearTop' ? 0.58 : 0.42;
+      var to = mask.type === 'linearTop' ? 0.12 : 0.92;
+      for (y = 0, i = 0; y < h; y++) {
+        var yn = y / h;
+        var tt = clamp01((yn - from) / (to - from));
+        var wv = mask.type === 'linearBottom' ? tt : 1 - tt;
+        wv = wv * wv * (3 - 2 * wv);
+        for (x = 0; x < w; x++, i++) out[i] = wv;
+      }
+      return out;
+    }
+    var seg = segMasksNow();
+    if (!seg) return null;
+    if (mask.type === 'sky') {
+      out = upsampleMask(seg.sky, seg.w, seg.h, w, h);
+    } else {
+      var subj = upsampleMask(seg.subject, seg.w, seg.h, w, h);
+      // 사람이 검출된 사진(person 점유율 3%↑)은 ADE20K person 클래스와 살리언시를 합쳐 피사체를 보강
+      var summary = seg.summary || {};
+      if ((summary.personPct || 0) >= 3 && seg.label) {
+        var sw = seg.w, sh = seg.h, lab = seg.label;
+        for (var yy = 0; yy < h; yy++) {
+          var sy = Math.min(sh - 1, Math.floor(yy * sh / h));
+          for (var xx = 0; xx < w; xx++) {
+            var sx = Math.min(sw - 1, Math.floor(xx * sw / w));
+            if (lab[sy * sw + sx] === 12) { var idx = yy * w + xx; if (subj[idx] < 0.85) subj[idx] = 0.85 + 0.15 * subj[idx]; }
+          }
+        }
+      }
+      for (i = 0; i < w * h; i++) out[i] = mask.type === 'background' ? (1 - subj[i]) : subj[i];
+    }
+    // 가장자리 부드럽게 — 3×3 박스 블러 1회
+    var tmp = new Float32Array(out.length);
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        var sum = 0, cnt = 0;
+        for (var ky = -1; ky <= 1; ky++) {
+          var yy2 = y + ky; if (yy2 < 0 || yy2 >= h) continue;
+          for (var kx = -1; kx <= 1; kx++) {
+            var xx2 = x + kx; if (xx2 < 0 || xx2 >= w) continue;
+            sum += out[yy2 * w + xx2]; cnt++;
+          }
+        }
+        tmp[y * w + x] = sum / cnt;
+      }
+    }
+    return tmp;
+  }
+
+  /* RGB 박스 블러(반지름 r) — 마스크 '흐림'용 사본 */
+  function boxBlurRGB(d, w, h, r) {
+    var tmp = new Float32Array(w * h * 3), out = new Float32Array(w * h * 3);
+    var win = 2 * r + 1, x, y, k, c, i;
+    for (y = 0; y < h; y++) {
+      for (c = 0; c < 3; c++) {
+        var sum = 0;
+        for (k = -r; k <= r; k++) { var xx = Math.max(0, Math.min(w - 1, k)); sum += d[(y * w + xx) * 4 + c]; }
+        for (x = 0; x < w; x++) {
+          tmp[(y * w + x) * 3 + c] = sum / win;
+          var xOut = Math.min(w - 1, x + r + 1), xIn = Math.max(0, x - r);
+          sum += d[(y * w + xOut) * 4 + c] - d[(y * w + xIn) * 4 + c];
+        }
+      }
+    }
+    for (x = 0; x < w; x++) {
+      for (c = 0; c < 3; c++) {
+        var sum2 = 0;
+        for (k = -r; k <= r; k++) { var yy = Math.max(0, Math.min(h - 1, k)); sum2 += tmp[(yy * w + x) * 3 + c]; }
+        for (y = 0; y < h; y++) {
+          out[(y * w + x) * 3 + c] = sum2 / win;
+          var yOut = Math.min(h - 1, y + r + 1), yIn = Math.max(0, y - r);
+          sum2 += tmp[(yOut * w + x) * 3 + c] - tmp[(yIn * w + x) * 3 + c];
+        }
+      }
+    }
+    return out;
+  }
+
+  /* 활동 마스크를 현재 픽셀 위에 순서대로 합성한다. 원본 캔버스는 그대로 둔다 */
+  function applyMasks(img, psi) {
+    var w = img.width, h = img.height, d = img.data, n = w * h;
+    var cx = (w - 1) / 2, cy = (h - 1) / 2, maxD = Math.sqrt(cx * cx + cy * cy);
+    for (var mi = 0; mi < psi.masks.length; mi++) {
+      var mask = psi.masks[mi];
+      if (!mask || !mask.on) continue;
+      var mp = mask.params || {};
+      var ev = Number(mp.ev) || 0, ct = Number(mp.contrast) || 0, sat = Number(mp.sat) || 0;
+      var tp = Number(mp.temp) || 0, bl = Number(mp.blur) || 0, vg = Number(mp.vignette) || 0;
+      if (Math.abs(ev) < 0.01 && Math.abs(ct) < 0.5 && Math.abs(sat) < 0.5 && Math.abs(tp) < 0.5 && bl < 0.5 && Math.abs(vg) < 0.5) continue;
+      var weights = maskWeights(mask, w, h);
+      if (!weights) continue;
+      var kEv = Math.pow(2, ev), warm = tp / 100 * 0.16;
+      var rK = kEv * (1 + warm), gK = kEv, bK = kEv * (1 - warm);
+      var cK = 1 + ct / 100, sK = 1 + sat / 100, vig = vg / 100;
+      var blurred = bl >= 0.5 ? boxBlurRGB(d, w, h, Math.max(1, Math.round(bl / 100 * 9))) : null;
+      for (var y = 0, i = 0, px = 0; y < h; y++) {
+        for (var x = 0; x < w; x++, i++, px += 4) {
+          var wgt = weights[i];
+          if (wgt <= 0.004) continue;
+          var r0 = d[px], g0 = d[px + 1], b0 = d[px + 2];
+          var r = blurred ? blurred[i * 3] : r0, g = blurred ? blurred[i * 3 + 1] : g0, b = blurred ? blurred[i * 3 + 2] : b0;
+          r *= rK; g *= gK; b *= bK;
+          if (Math.abs(ct) >= 0.5) {
+            r = ((r / 255 - 0.5) * cK + 0.5) * 255;
+            g = ((g / 255 - 0.5) * cK + 0.5) * 255;
+            b = ((b / 255 - 0.5) * cK + 0.5) * 255;
+          }
+          if (Math.abs(sat) >= 0.5) {
+            var yy = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            r = yy + (r - yy) * sK; g = yy + (g - yy) * sK; b = yy + (b - yy) * sK;
+          }
+          if (Math.abs(vg) >= 0.5) {
+            var dx = x - cx, dy = y - cy;
+            var rr = Math.sqrt(dx * dx + dy * dy) / maxD;
+            var f = 1 + vig * 0.75 * Math.pow(clamp01((rr - 0.35) / 0.65), 1.6);
+            r *= f; g *= f; b *= f;
+          }
+          r = r < 0 ? 0 : (r > 255 ? 255 : r);
+          g = g < 0 ? 0 : (g > 255 ? 255 : g);
+          b = b < 0 ? 0 : (b > 255 ? 255 : b);
+          d[px] = Math.round(r0 + (r - r0) * wgt);
+          d[px + 1] = Math.round(g0 + (g - g0) * wgt);
+          d[px + 2] = Math.round(b0 + (b - b0) * wgt);
+        }
+      }
+    }
   }
 
   /* ================================================================== */
@@ -491,6 +694,7 @@
   function hasAnyEdit(psi) {
     var p = psi.params || {};
     for (var i = 0; i < SLIDERS.length; i++) if (Math.abs(Number(p[SLIDERS[i].key]) || 0) > 1e-4) return true;
+    if (Array.isArray(psi.masks) && psi.masks.some(function (m) { return m && m.on; })) return true;
     return !curvesNeutral(psi.curves || defaultCurves()) || !!psi.lutId || Math.abs(psi.levelDeg || 0) > 0.01 || hslAny(psi.hsl);
   }
   function hslAny(hsl) {
@@ -566,6 +770,7 @@
       viewer.classList.remove('show-tone');
       cv.width = 0; cv.height = 0;
       var inf0 = $('pdInfo'); if (inf0) inf0.textContent = '조정 없음 · 원본 그대로';
+      applyCompare();
       return;
     }
     var token = ++state.renderToken;
@@ -580,6 +785,32 @@
     var info = $('pdInfo');
     if (info) info.textContent = describePsi(state.psi) + ' · ' + state.lastRenderMs + 'ms (' + out.width + '×' + out.height + ')';
     state.previewBusy = false;
+    applyCompare();
+  }
+
+  /* v17: 비포/애프터 분할 — 원본 위에 보정본을 comparePos% 부터 덮어슴 */
+  function applyCompare() {
+    var viewer = $('dViewer'), line = $('dCompareLine'), cv = $('lrToneCanvas');
+    var on = !!(state.compareOn && state.open && cv && cv.width > 0 && hasAnyEdit(state.psi));
+    if (viewer) viewer.classList.toggle('is-compare', on);
+    if (line) { line.hidden = !on; line.style.left = state.comparePos + '%'; }
+    if (cv) {
+      var clip = on ? ('inset(0 0 0 ' + state.comparePos + '%)') : '';
+      cv.style.clipPath = clip; cv.style.webkitClipPath = clip;
+    }
+    var btn = $('pdCompareBtn');
+    if (btn) { btn.setAttribute('aria-pressed', on ? 'true' : 'false'); btn.classList.toggle('is-on', on); }
+  }
+  function setCompare(on) {
+    state.compareOn = !!on;
+    if (state.compareOn && !hasAnyEdit(state.psi)) { toast('먼저 Auto-Develop 또는 슬라이더로 현상을 조정해 주세요'); state.compareOn = false; }
+    applyCompare();
+  }
+  function setCompareFromX(clientX) {
+    var frame = $('dFrame'); if (!frame) return;
+    var r = frame.getBoundingClientRect(); if (!r.width) return;
+    state.comparePos = Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100));
+    applyCompare();
   }
 
   function describePsi(psi) {
@@ -592,6 +823,10 @@
     if (hslAny(psi.hsl)) bits.push('HSL');
     if (psi.lutId) bits.push('LUT ' + psi.lutId + ' ' + psi.lutStrength + '%');
     if (psi.levelDeg) bits.push('수평 ' + psi.levelDeg.toFixed(1) + '°');
+    if (Array.isArray(psi.masks) && psi.masks.length) {
+      var onM = psi.masks.filter(function (m) { return m && m.on; });
+      if (onM.length) bits.push('마스크 ' + onM.length + '개(' + onM.map(function (m) { return (MASK_TYPES[m.type] ? MASK_TYPES[m.type].short : m.type); }).join('·') + ')');
+    }
     return bits.length ? bits.join(' · ') : '조정 없음';
   }
 
@@ -727,6 +962,8 @@
     var on = {};
     state.items.forEach(function (it) { on[it.key] = it.on; });
     var psi = defaultState();
+    // v17: 자동 설계를 다시 계산해도 사용자가 만든 부분 보정 마스크는 그대로 유지
+    if (state.psi && Array.isArray(state.psi.masks)) psi.masks = state.psi.masks;
     if (on.exposure) psi.params.ev = A.params.ev;
     if (on.tone) { psi.params.highlights = A.params.highlights; psi.params.shadows = A.params.shadows; psi.params.whites = A.params.whites; psi.params.blacks = A.params.blacks; }
     if (on.contrast) { psi.params.contrast = A.params.contrast; if (!curveIsNeutral(A.curves.RGB)) psi.curves.RGB = A.curves.RGB.map(function (p) { return { x: p.x, y: p.y }; }); }
@@ -939,7 +1176,7 @@
     state.psi = defaultState();
     state.auto = null; state.items = [];
     state.afterScore = null;
-    syncSliders(); renderItems(); renderHsl(); drawCurve(); updateScoreChip();
+    syncSliders(); renderItems(); renderHsl(); drawCurve(); updateScoreChip(); renderMasks(); syncLutUI();
     var info = $('pdAutoInfo'); if (info) info.textContent = '';
     render();
     if (!silent) toast('현상 설정을 초기화했어요');
@@ -1000,6 +1237,15 @@
     if (typeof src.lutId === 'string' && root.PSLutPack && root.PSLutPack.PRESETS && root.PSLutPack.PRESETS.some(function (x) { return x.id === src.lutId; })) out.lutId = src.lutId;
     out.lutStrength = clamp(Number(src.lutStrength) || 0, 0, 100);
     out.levelDeg = clamp(Number(src.levelDeg) || 0, -15, 15);
+    if (Array.isArray(src.masks)) {
+      out.masks = src.masks.slice(0, 8).filter(function (m) { return m && MASK_TYPES[m.type]; }).map(function (m, i) {
+        var nm = makeMask(m.type, i);
+        nm.on = m.on !== false;
+        MASK_SLIDERS.forEach(function (s) { nm.params[s.key] = clamp(Number(m.params && m.params[s.key]) || 0, s.min, s.max); });
+        nm.id = (typeof m.id === 'string' && /^[a-zA-Z0-9_]{2,24}$/.test(m.id)) ? m.id : nm.id;
+        return nm;
+      });
+    }
     return out;
   }
 
@@ -1076,11 +1322,167 @@
     renderTimer = setTimeout(function () { renderTimer = null; render(); }, 90);
   }
 
+  /* ---------- v17: LUT 선택 · 강도 UI ---------- */
+
+  function renderLutSelect() {
+    var sel = $('pdLutSelect');
+    if (!sel) return;
+    var presets = (root.PSLutPack && root.PSLutPack.PRESETS) ? root.PSLutPack.PRESETS : [];
+    var h = '<option value="">없음 (LUT 안 함)</option>';
+    for (var i = 0; i < presets.length; i++) h += '<option value="' + esc(presets[i].id) + '">' + esc(presets[i].name) + '</option>';
+    sel.innerHTML = h;
+    sel.value = state.psi.lutId || '';
+  }
+  function syncLutUI() {
+    var sel = $('pdLutSelect'); if (sel) sel.value = state.psi.lutId || '';
+    var st = $('pdLutStrength'); if (st) st.value = String(Math.round(state.psi.lutStrength == null ? 60 : state.psi.lutStrength));
+    var sv = $('pdLutStrengthVal'); if (sv) sv.textContent = Math.round(state.psi.lutStrength == null ? 60 : state.psi.lutStrength) + '%';
+  }
+
+  /* ---------- v17: 부분 보정 마스크 UI ---------- */
+
+  function segSummaryNow() {
+    var seg = segMasksNow();
+    return seg && seg.summary ? seg.summary : null;
+  }
+
+  function renderSegInfo() {
+    var el = $('pdMaskSegInfo');
+    if (!el) return;
+    var seg = segMasksNow();
+    var sum = seg && seg.summary ? seg.summary : null;
+    if (sum) {
+      var topTxt = (sum.top || []).slice(0, 4).map(function (t) { return t.ko + ' ' + t.pct + '%'; }).join(' · ');
+      el.textContent = '세그멘테이션 완료 — ' + topTxt + ' · 주 피사체 ' + sum.subjectPct + '% · ' + (sum.ms ? sum.ms.total + 'ms' : '');
+    } else {
+      var hasAi = state.psi.masks.some(function (m) { return MASK_TYPES[m.type] && MASK_TYPES[m.type].ai; });
+      el.textContent = hasAi ? '피사체·배경·하늘 마스크를 쓰려면 “세그멘테이션 계산”을 눌러 주세요 — 이 사진에서만 1회 계산해 메모리에 보관합니다.' : 'AI 세그멘테이션(SegFormer-B0 ADE20K · U2NetP)은 피사체·배경·하늘 마스크를 만듭니다 — 필요한 사진에서만 계산합니다.';
+    }
+  }
+
+  function fmtMaskVal(s, v) {
+    if (s.key === 'ev') { var x = Math.round((Number(v) || 0) * 100) / 100; return (x > 0 ? '+' : '') + x.toFixed(2); }
+    var n = Math.round(Number(v) || 0); return (n > 0 && s.key !== 'blur' ? '+' : '') + n;
+  }
+
+  function renderMasks() {
+    var box = $('pdMaskList');
+    if (!box) return;
+    renderSegInfo();
+    var list = Array.isArray(state.psi.masks) ? state.psi.masks : [];
+    if (!list.length) {
+      box.innerHTML = '<p class="pd-mask-empty">아직 마스크가 없어요 — 위에서 추가하거나 AI 세그멘테이션을 먼저 계산하세요.</p>';
+      return;
+    }
+    var hasSeg = !!segMasksNow();
+    var h = '';
+    list.forEach(function (m) {
+      var mt = MASK_TYPES[m.type] || { label: m.type, short: m.type, ai: false };
+      var needSeg = mt.ai && !hasSeg;
+      h += '<div class="pd-mask-card' + (m.on ? '' : ' is-off') + '" data-mask-id="' + esc(m.id) + '">' +
+        '<div class="pd-mask-card-head">' +
+          '<span class="pd-mask-name">' + esc(mt.label) + '</span>' +
+          '<span class="pd-mask-type">' + (mt.ai ? 'AI 마스크' : '그라데이션') + '</span>' +
+          (needSeg ? '<span class="pd-mask-type" style="background:rgba(245,196,81,.16);color:#F5C451">세그멘테이션 필요</span>' : '') +
+          '<button type="button" class="btn btn-sm m-on" data-mask-toggle="' + esc(m.id) + '" aria-pressed="' + (m.on ? 'true' : 'false') + '">' + (m.on ? 'ON' : 'OFF') + '</button>' +
+          '<button type="button" class="btn btn-sm" data-mask-del="' + esc(m.id) + '">삭제</button>' +
+        '</div>' +
+        '<div class="pd-mask-grid">';
+      MASK_SLIDERS.forEach(function (s) {
+        var v = Number(m.params && m.params[s.key]) || 0;
+        h += '<label class="sl-row"><span class="sl-name">' + s.label + '</span>' +
+          '<input type="range" data-mask-slider="' + s.key + '" min="' + s.min + '" max="' + s.max + '" step="' + s.step + '" value="' + v + '" aria-label="' + esc(mt.short + ' ' + s.label) + '">' +
+          '<span class="sl-val mono">' + fmtMaskVal(s, v) + (s.key === 'ev' ? ' EV' : '') + '</span></label>';
+      });
+      h += '</div></div>';
+    });
+    box.innerHTML = h;
+  }
+
+  function addMask(type) {
+    if (!MASK_TYPES[type]) return;
+    var list = state.psi.masks || (state.psi.masks = []);
+    if (list.length >= 8) { toast('마스크는 최대 8개까지 추가할 수 있어요'); return; }
+    // 같은 종류의 마스크가 이미 있으면 그 카드를 안내
+    var dup = list.filter(function (m) { return m.type === type; })[0];
+    if (dup) { dup.on = true; renderMasks(); scheduleRender(true); toast(MASK_TYPES[type].label + ' 마스크를 다시 켰어요'); return; }
+    var m = makeMask(type, list.length);
+    // 기본값: 방사형은 피사체를 밝게 + 주변 비네팅, 하늘은 대비·색온도, 배경은 흐림
+    if (type === 'radial') { m.params.ev = 0.25; m.params.vignette = -25; }
+    else if (type === 'linearTop') { m.params.ev = -0.2; m.params.contrast = 10; }
+    else if (type === 'linearBottom') { m.params.vignette = -20; m.params.ev = -0.15; }
+    else if (type === 'subject') { m.params.ev = 0.25; m.params.contrast = 6; }
+    else if (type === 'background') { m.params.blur = 35; m.params.ev = -0.2; }
+    else if (type === 'sky') { m.params.ev = -0.25; m.params.contrast = 18; m.params.sat = 12; m.params.temp = -10; }
+    list.push(m);
+    renderMasks();
+    scheduleRender(true);
+    if (MASK_TYPES[type].ai && !segMasksNow()) computeSeg();
+    toast(MASK_TYPES[type].label + ' 마스크를 추가했어요');
+  }
+
+  var segBusy = false;
+  function computeSeg() {
+    var id = state.photoId;
+    if (!id) return Promise.resolve(null);
+    if (!root.PSAIVision || !root.PSAIVision.masksFor) { toast('세그멘테이션 모듈을 쓸 수 없어요'); return Promise.resolve(null); }
+    if (segBusy) return Promise.resolve(null);
+    segBusy = true;
+    var el = $('pdMaskSegInfo');
+    if (el) el.textContent = '세그멘테이션 계산 중… (SegFormer-B0 ADE20K + U2NetP, 첫 실행은 모델 로드로 수 초 걸릴 수 있어요)';
+    return root.PSAIVision.masksFor(id).then(function (r) {
+      segBusy = false;
+      if (!r || !r.ok) {
+        if (el) el.textContent = '세그멘테이션을 계산하지 못했어요 — ' + (r && r.reason ? r.reason : '알 수 없음');
+        toast('세그멘테이션 실패 — 방사형·선형 마스크는 그대로 쓸 수 있어요');
+        return r;
+      }
+      renderMasks();
+      scheduleRender(true);
+      toast('세그멘테이션 완료 — 피사체 ' + r.summary.subjectPct + '% · 하늘 ' + r.summary.skyPct + '%');
+      return r;
+    }).catch(function () { segBusy = false; if (el) el.textContent = '세그멘테이션 오류'; return null; });
+  }
+
+  /* ---------- v17: AI 비평에서 수치 레시피 일괄 적용 ---------- */
+
+  function applyRecipeFromCritique() {
+    var id = state.photoId;
+    if (!id) return false;
+    var photo = root.PSApp && root.PSApp.getPhoto ? root.PSApp.getPhoto(id) : null;
+    if (!photo) return false;
+    var panel = $('lrTonePanel');
+    if (panel) panel.hidden = false;
+    state.open = true;
+    var A = diagnose(photo);
+    state.auto = A;
+    state.items = A.items.map(function (it) { return Object.assign({}, it); });
+    if (A.items.length) {
+      state.beforeScore = photo.scores ? photo.scores.total : null;
+      applyItemsToPsi();
+    } else {
+      // 진단상 고칠 것이 없으면 현재 값 유지
+      state.afterScore = state.beforeScore;
+    }
+    syncSliders(); renderItems(); renderHsl(); renderMasks(); drawCurve(); updateScoreChip(); syncLutUI();
+    var info = $('pdAutoInfo');
+    if (info) info.textContent = 'AI 비평 레시피 적용: ' + A.summary;
+    var p2 = root.PSApp.getPhoto(id);
+    ensureBase(id, 900).then(function () {
+      render();
+      return rescore(p2 || photo, state.psi);
+    }).then(function (r) {
+      if (r) { state.beforeScore = r.before; state.afterScore = r.after; updateScoreChip(); updateAutoInfo(r); }
+    });
+    try { root.dispatchEvent(new CustomEvent('ps-develop-auto', { detail: { photoId: id, auto: A, from: 'critique' } })); } catch (e) {}
+    return true;
+  }
+
   /* ---------- 패널 열기 ---------- */
 
   function setTab(tab) {
     state.tab = tab;
-    var tabs = { light: 'pdTabLight', curve: 'pdTabCurve', hsl: 'pdTabHsl' };
+    var tabs = { light: 'pdTabLight', curve: 'pdTabCurve', hsl: 'pdTabHsl', mask: 'pdTabMask' };
     Object.keys(tabs).forEach(function (k) { var el = $(tabs[k]); if (el) el.hidden = k !== tab; });
     Array.prototype.forEach.call(document.querySelectorAll('.pd-tabs [data-pdtab]'), function (b) {
       var on = b.getAttribute('data-pdtab') === tab;
@@ -1088,6 +1490,7 @@
     });
     if (tab === 'curve') drawCurve();
     if (tab === 'hsl') renderHsl();
+    if (tab === 'mask') renderMasks();
   }
 
   function openPanel(mode) {
@@ -1108,7 +1511,7 @@
       var photo = root.PSApp && root.PSApp.getPhoto ? root.PSApp.getPhoto(id) : null;
       state.beforeScore = photo && photo.scores ? photo.scores.total : null;
       updateScoreChip();
-      syncSliders(); renderItems(); renderHsl(); drawCurve();
+      syncSliders(); renderItems(); renderHsl(); drawCurve(); renderLutSelect(); syncLutUI(); renderMasks();
       ensureBase(id, 900).then(function () { render(); });
     }
     try { panel.scrollIntoView({ block: 'nearest' }); } catch (e) {}
@@ -1122,7 +1525,7 @@
     state.hslBand = 'red'; state.ch = 'RGB'; state.tab = 'light';
     var panel = $('lrTonePanel'); if (panel) panel.hidden = true;
     state.open = false;
-    syncSliders(); renderItems(); renderHsl(); setTab('light');
+    syncSliders(); renderItems(); renderHsl(); setTab('light'); renderLutSelect(); syncLutUI(); renderMasks();
     if (id) {
       var p = root.PSApp && root.PSApp.getPhoto ? root.PSApp.getPhoto(id) : null;
       state.beforeScore = p && p.scores ? p.scores.total : null;
@@ -1132,8 +1535,9 @@
   function onDetailClose() {
     state.photoId = null; state.base = null; state.baseFor = null;
     var panel = $('lrTonePanel'); if (panel) panel.hidden = true;
-    var cv = $('lrToneCanvas'); if (cv) { cv.width = 0; cv.height = 0; }
+    var cv = $('lrToneCanvas'); if (cv) { cv.width = 0; cv.height = 0; cv.style.clipPath = ''; cv.style.webkitClipPath = ''; }
     state.open = false;
+    state.compareOn = false; applyCompare();
   }
 
   function bind() {
@@ -1209,6 +1613,81 @@
 
     root.addEventListener('ps-detail-open', onDetailOpen);
     root.addEventListener('ps-detail-close', onDetailClose);
+
+    /* v17: LUT 선택·강도 */
+    var lutSel = $('pdLutSelect');
+    if (lutSel) lutSel.addEventListener('change', function () {
+      state.psi.lutId = lutSel.value || '';
+      state.auto = null;
+      scheduleRender(true);
+    });
+    var lutSt = $('pdLutStrength');
+    if (lutSt) lutSt.addEventListener('input', function () {
+      state.psi.lutStrength = clamp(Number(lutSt.value) || 0, 0, 100);
+      var sv = $('pdLutStrengthVal'); if (sv) sv.textContent = Math.round(state.psi.lutStrength) + '%';
+      state.auto = null;
+      scheduleRender(false);
+    });
+
+    /* v17: 마스크 추가·토글·삭제·슬라이더 */
+    var maskAdd = $('pdMaskAdd');
+    if (maskAdd) maskAdd.addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('[data-mask-add]') : null;
+      if (b) addMask(b.getAttribute('data-mask-add'));
+    });
+    var segBtn = $('pdMaskSegBtn');
+    if (segBtn) segBtn.addEventListener('click', function () { computeSeg(); });
+    var maskList = $('pdMaskList');
+    if (maskList) {
+      maskList.addEventListener('click', function (ev) {
+        var tg = ev.target.closest ? ev.target.closest('[data-mask-toggle]') : null;
+        if (tg) {
+          var mid = tg.getAttribute('data-mask-toggle');
+          state.psi.masks.forEach(function (m) { if (m.id === mid) m.on = !m.on; });
+          renderMasks(); scheduleRender(true); return;
+        }
+        var dl = ev.target.closest ? ev.target.closest('[data-mask-del]') : null;
+        if (dl) {
+          var did = dl.getAttribute('data-mask-del');
+          state.psi.masks = state.psi.masks.filter(function (m) { return m.id !== did; });
+          renderMasks(); scheduleRender(true);
+        }
+      });
+      maskList.addEventListener('input', function (ev) {
+        var sl = ev.target;
+        if (!sl || !sl.getAttribute || !sl.getAttribute('data-mask-slider')) return;
+        var card = sl.closest ? sl.closest('[data-mask-id]') : null;
+        if (!card) return;
+        var mid = card.getAttribute('data-mask-id');
+        var key = sl.getAttribute('data-mask-slider');
+        var def = MASK_SLIDERS.filter(function (s) { return s.key === key; })[0];
+        var val = clamp(Number(sl.value) || 0, def ? def.min : -100, def ? def.max : 100);
+        state.psi.masks.forEach(function (m) { if (m.id === mid) m.params[key] = val; });
+        var lbl = sl.parentNode ? sl.parentNode.querySelector('.sl-val') : null;
+        if (lbl && def) lbl.textContent = fmtMaskVal(def, val) + (key === 'ev' ? ' EV' : '');
+        state.auto = null;
+        scheduleRender(false);
+      });
+    }
+    root.addEventListener('ps-aiseg', function (ev) {
+      if (!ev || !ev.detail) return;
+      if (ev.detail.photoId === state.photoId) { renderMasks(); scheduleRender(true); }
+    });
+
+    /* v17: 현상 비포/애프터 분할 토글 + 분할선 드래그 */
+    var cmpBtn = $('pdCompareBtn');
+    if (cmpBtn) cmpBtn.addEventListener('click', function () { setCompare(!state.compareOn); });
+    var cmpLine = $('dCompareLine');
+    if (cmpLine) {
+      var cmpDrag = false;
+      cmpLine.addEventListener('pointerdown', function (ev) {
+        cmpDrag = true; try { cmpLine.setPointerCapture(ev.pointerId); } catch (e) {}
+        setCompareFromX(ev.clientX); ev.preventDefault(); ev.stopPropagation();
+      });
+      cmpLine.addEventListener('pointermove', function (ev) { if (cmpDrag) setCompareFromX(ev.clientX); });
+      var cmpUp = function () { cmpDrag = false; };
+      cmpLine.addEventListener('pointerup', cmpUp); cmpLine.addEventListener('pointercancel', cmpUp);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
@@ -1224,7 +1703,13 @@
     diagnose: diagnose, recommendLut: recommendLut, rescore: rescore, imageStats: imageStats,
     normalizePsi: normalizePsi, saveJsonToStore: saveJsonToStore, loadJsonFor: loadJsonFor, readStore: readStore,
     openPanel: openPanel, runAuto: runAuto, resetAll: resetAll, render: render, savePng: savePng, setTab: setTab, applyItemsToPsi: applyItemsToPsi,
-    describePsi: describePsi, drawCurve: drawCurve, renderItems: renderItems
+    describePsi: describePsi, drawCurve: drawCurve, renderItems: renderItems,
+    /* v17: 마스크 · LUT 선택/강도 · AI 비평 레시피 일괄 적용 */
+    MASK_TYPES: MASK_TYPES, MASK_SLIDERS: MASK_SLIDERS, makeMask: makeMask, defaultMaskParams: defaultMaskParams,
+    maskWeights: maskWeights, applyMasks: applyMasks, maskWeightsFor: function (m, w, h) { return maskWeights(m, w, h); },
+    addMask: addMask, renderMasks: renderMasks, computeSeg: computeSeg, renderSegInfo: renderSegInfo,
+    applyRecipeFromCritique: applyRecipeFromCritique, renderLutSelect: renderLutSelect, syncLutUI: syncLutUI,
+    setCompare: setCompare, applyCompare: applyCompare
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.PSProDevelop;
 })(typeof window !== 'undefined' ? window : globalThis);
