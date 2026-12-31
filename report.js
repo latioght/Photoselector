@@ -583,7 +583,10 @@
     var compAdvice = [];
     if (compN) {
       var usedDims = compDims.filter(function (d) { return d.avg != null; }).slice().sort(function (a, b) { return a.use - b.use; });
-      if (usedDims.length) compAdvice.push('◆ 가장 적게 쓰는 구도: ' + usedDims[0].ko + ' (사진 ' + pct1(usedDims[0].use) + '에서만 68점 이상) — 다음 출사에서 의식적으로 1번씩 시도해 보세요.');
+      if (usedDims.length) {
+        var u0 = usedDims[0];
+        compAdvice.push('◆ 가장 적게 쓰는 구도: ' + u0.ko + (u0.use <= 0.001 ? ' — 68점 이상인 사진이 아직 한 장도 없어요.' : ' (사진 ' + pct1(u0.use) + '에서만 68점 이상)') + ' 다음 출사에서 의식적으로 1번씩 시도해 보세요.');
+      }
       var domStyle = usable.slice().sort(function (a, b) { return b.dom - a.dom; })[0];
       if (domStyle && domStyle.dom >= 0.55) compAdvice.push('◆ 주로 쓰는 구도는 ' + domStyle.ko + ' (' + pct1(domStyle.dom) + ') — 구도 다양성 지수 ' + Math.round(compDiv * 100) + '/100.');
       else compAdvice.push('◆ 구도 다양성 지수 ' + Math.round(compDiv * 100) + '/100 — 여러 구도를 골고루 쓰고 있어요.');
