@@ -42,7 +42,7 @@
     inited: false, failed: false, reason: '',
     workers: [], workerCount: 0, seq: 1, jobs: {}, queue: [], runs: 0, failCount: 0, timeouts: 0,
     lastMs: 0, lastBreak: null, totalMs: 0,
-    segRuns: 0, segFailCount: 0, segLastMs: 0, segLoadMs: 0
+    segRuns: 0, segFailCount: 0, segLastMs: 0, segLoadMs: 0, segActive: false
   };
   var maskCache = {};          // photoId → { w:128, h:128, label, sky, subject, summary }
   var MASK_LIMIT = 12;         // 메모리 절약: 최근 12장 마스크만 보관 (LRU)
@@ -99,6 +99,7 @@
     wk.__busy = false; wk.__job = null;
     var j = jobId != null ? state.jobs[jobId] : null;
     if (jobId != null) delete state.jobs[jobId];
+    if (j && j.kind === 'seg') state.segActive = false;
     if (j) {
       if (j.kind === 'seg') state.segFailCount++; else state.failCount++;
       try { j.resolve({ ok: false, fallback: true, reason: msg }); } catch (e) {}
@@ -116,6 +117,7 @@
     var job = jobId != null ? state.jobs[jobId] : null;
     if (jobId != null) delete state.jobs[jobId];
     if (job) {
+      if (job.kind === 'seg') state.segActive = false;
       if (!d.ok) {
         if (job.kind === 'seg') state.segFailCount++; else state.failCount++;
         job.resolve({ ok: false, fallback: true, reason: d.error || 'inference failed' });
@@ -140,7 +142,16 @@
       var free = null;
       for (var i = 0; i < state.workers.length; i++) { if (!state.workers[i].__busy) { free = state.workers[i]; break; } }
       if (!free) return;
-      var job = state.queue.shift();
+      /* v17: 세그멘테이션은 한 번에 한 워커에서만 실행 — 두 워커가 동시에 SegFormer+U2NetP 를 올려
+       * 메모리가 치솟는 것을 막는다(총 피크 = 모델 1벌). 다른 종류 작업은 나머지 워커에서 그대로 병렬. */
+      var pick = -1;
+      for (var qi = 0; qi < state.queue.length; qi++) {
+        if (state.queue[qi].kind === 'seg' && state.segActive) continue;
+        pick = qi; break;
+      }
+      if (pick === -1) return;
+      var job = state.queue.splice(pick, 1)[0];
+      if (job.kind === 'seg') state.segActive = true;
       free.__busy = true; free.__job = job.id;
       state.jobs[job.id] = job;
       (function (wk0, j0) {

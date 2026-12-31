@@ -542,7 +542,7 @@
       { id: 'frame', ko: '프레임 인 프레임', keys: ['frame_in_frame'] },
       { id: 'center', ko: '중앙 집중', keys: ['center'] }
     ];
-    var compN = 0, compSums = {}, compUse = {}, styleCount = {};
+    var compN = 0, compSums = {}, compUse = {}, styleCount = {}, compRows = [];
     COMP_DIMS.forEach(function (d) { compSums[d.id] = 0; compUse[d.id] = 0; styleCount[d.id] = 0; });
     var c30s = { structure: 0, balance: 0, hygiene: 0, space: 0 };
     var occClose = 0, occWide = 0, occMid = 0, occN = 0;
@@ -551,16 +551,16 @@
       if (c30 && c30.k) {
         compN++;
         ['structure', 'balance', 'hygiene', 'space'].forEach(function (kk) { if (c30[kk] != null) c30s[kk] += c30[kk]; });
-        var bestId = null, bestV = -1;
+        var row = {};
         COMP_DIMS.forEach(function (d) {
           var vs = d.keys.map(function (k) { return c30.k[k]; }).filter(function (v) { return v != null; });
           var v = vs.length ? vs.reduce(function (a, b) { return a + b; }, 0) / vs.length : null;
           if (v == null) return;
+          row[d.id] = v;
           compSums[d.id] += v;
           if (v >= 68) compUse[d.id]++;
-          if (v > bestV) { bestV = v; bestId = d.id; }
         });
-        if (bestId) styleCount[bestId]++;
+        compRows.push(row);
       }
       if (r.ai && r.ai.occupancy != null) {
         occN++;
@@ -568,16 +568,27 @@
       }
     });
     var compDims = COMP_DIMS.map(function (d) {
-      return { id: d.id, ko: d.ko, avg: compN ? r1(compSums[d.id] / compN) : null, use: compN ? compUse[d.id] / compN : 0, dom: compN ? styleCount[d.id] / compN : 0 };
+      return { id: d.id, ko: d.ko, avg: compN ? r1(compSums[d.id] / compN) : null, use: compN ? compUse[d.id] / compN : 0, dom: 0, sat: compN ? (compSums[d.id] / compN) >= 95 : false };
     });
-    var compDiv = compN ? entropyNorm(COMP_DIMS.map(function (d) { return styleCount[d.id]; })) : 0;
+    /* v17: 지배 구도는 '포화(평균 95점↑)' 차원을 빼고 판정한다 — 한 지표가 항상 100점이면 다양성 지수가 0으로 왜곡되기 때문. */
+    var usable = compDims.filter(function (d) { return d.avg != null && !d.sat; });
+    if (!usable.length) usable = compDims.filter(function (d) { return d.avg != null; });
+    compRows.forEach(function (row) {
+      var bestId = null, bestV = -1;
+      usable.forEach(function (d) { if (row[d.id] != null && row[d.id] > bestV) { bestV = row[d.id]; bestId = d.id; } });
+      if (bestId) styleCount[bestId]++;
+    });
+    compDims.forEach(function (d) { d.dom = compN ? styleCount[d.id] / compN : 0; });
+    var compDiv = (compN && usable.length) ? entropyNorm(usable.map(function (d) { return styleCount[d.id]; })) : 0;
     var compAdvice = [];
     if (compN) {
       var usedDims = compDims.filter(function (d) { return d.avg != null; }).slice().sort(function (a, b) { return a.use - b.use; });
       if (usedDims.length) compAdvice.push('◆ 가장 적게 쓰는 구도: ' + usedDims[0].ko + ' (사진 ' + pct1(usedDims[0].use) + '에서만 68점 이상) — 다음 출사에서 의식적으로 1번씩 시도해 보세요.');
-      var domStyle = compDims.slice().sort(function (a, b) { return b.dom - a.dom; })[0];
+      var domStyle = usable.slice().sort(function (a, b) { return b.dom - a.dom; })[0];
       if (domStyle && domStyle.dom >= 0.55) compAdvice.push('◆ 주로 쓰는 구도는 ' + domStyle.ko + ' (' + pct1(domStyle.dom) + ') — 구도 다양성 지수 ' + Math.round(compDiv * 100) + '/100.');
       else compAdvice.push('◆ 구도 다양성 지수 ' + Math.round(compDiv * 100) + '/100 — 여러 구도를 골고루 쓰고 있어요.');
+      var satNames = compDims.filter(function (d) { return d.sat; }).map(function (d) { return d.ko; });
+      if (satNames.length) compAdvice.push('◆ ' + satNames.join('·') + ' 지표는 대부분 95점 이상으로 포화 상태 — 다양성 지수 계산에서 제외했습니다(이 구도를 이미 충분히 쓰고 있다는 뜻).');
       if (occN) compAdvice.push('◆ 화면 점유율: 클로즈업(35%↑) ' + pct1(occClose / occN) + ' · 미디엄 ' + pct1(occMid / occN) + ' · 와이드(12%↓) ' + pct1(occWide / occN) + (occClose === 0 ? ' — 클로즈업이 없어 피사체 디테일을 살린 컷을 추가해 보세요.' : (occWide === 0 ? ' — 넓은 와이드 컷이 없어 공간감 연습을 추천해요.' : '')));
     } else compAdvice.push('◆ 구도 30지표가 있는 내 사진이 아직 없어 구도 다양성을 계산하지 못했어요 — 사진을 추가하면 분석됩니다.');
 
